@@ -2710,6 +2710,16 @@ async fn select_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, Str
     .map_err(|e| e.to_string())
 }
 
+/// Alegerea executabilului unui emulator: fără filtru de extensie (pe Linux, `pcsx2-qt` sau
+/// `duckstation-qt` n-au extensie, iar un filtru le-ar ascunde)
+#[tauri::command]
+async fn select_emulator_executable(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_file().map(|p| p.to_string()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 const EPIC_BASIC_AUTH: &str =
 "Basic MzRhMDJjZjhmNDQxNGUyOWIxNTkyMTg3NmRhMzZmOWE6ZGFhZmJjY2M3Mzc3NDUwMzlkZmZlNTNkOTRmYzc2Y2Y=";
 
@@ -6882,6 +6892,7 @@ fn main() {
         create_rom_folders,
         open_rom_folder,
         get_launch_log,
+        select_emulator_executable,
         set_main_window_minimized,
         check_epic_updates,
         set_high_refresh_rate,

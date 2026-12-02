@@ -61,19 +61,36 @@ The folder names follow the ES-DE / RetroDECK convention, so existing ROM collec
 
 ### How emulators are found
 
-You can install emulators any way you like; NexusDeck finds them when the Emulator Manager opens:
+NexusDeck looks for emulators every time the Emulator Manager opens, in this order:
 
-- **Distribution packages / AUR**: by executable name in `PATH` (`retroarch`, `duckstation-qt`,
-  `pcsx2-qt`, `dolphin-emu`, `rpcs3`, `PPSSPPSDL`, `cemu`, `Ryujinx`, `melonDS`, `xemu`, `xenia_canary`).
-- **Flatpak**: system-wide and per-user installations.
-- **AppImage**: in `~/Applications`, `~/AppImages`, `~/.local/bin`, `~/Emulation/tools` or `~/Desktop`,
-  when the file name contains the emulator's name (for example `PCSX2-v2.2.0.AppImage`).
-- **Xenia for Windows** (`xenia_canary.exe`): in those folders, `~/Games`, `~/.local/share/xenia` or
-  `~/Emulation`, including one level of subfolders (for example `~/Applications/xenia/xenia_canary.exe`).
+1. **The executable you chose**: the folder button next to each emulator lets you pick its executable
+   yourself, for emulators installed anywhere else. The ✕ button next to a chosen emulator returns to
+   automatic detection.
+2. **`PATH`**: distribution packages and the AUR on Linux (`retroarch`, `duckstation-qt`, `pcsx2-qt`,
+   `dolphin-emu`, `rpcs3`, `PPSSPPSDL`, `cemu`, `Ryujinx`, `melonDS`, `xemu`, `xenia_canary`), Scoop on
+   Windows.
+3. **Flatpak** (Linux): system-wide and per-user installations.
+4. **Usual install folders**:
+   - **Windows**: `C:\RetroArch-Win64`, `Program Files`, `Program Files (x86)`, `%LOCALAPPDATA%` and
+     `%LOCALAPPDATA%\Programs`, Scoop's `apps` folder, `C:\Emulators`, `C:\Emulation`, `C:\Games`, and
+     your `Emulation`, `Emulators`, `Games`, `Desktop`, `Downloads` and `Documents` folders, including
+     subfolders, for portable emulators you just unpacked. The Windows executable names are recognized
+     (for example `duckstation-qt-x64-ReleaseLTCG.exe`, `PPSSPPWindows64.exe`, `Dolphin.exe`).
+   - **Linux**: `xenia_canary.exe` in `~/Applications`, `~/AppImages`, `~/.local/bin`, `~/Emulation/tools`,
+     `~/Desktop`, `~/Games`, `~/.local/share/xenia` or `~/Emulation`, including one level of subfolders
+     (for example `~/Applications/xenia/xenia_canary.exe`).
+5. **AppImage** (Linux): in `~/Applications`, `~/AppImages`, `~/.local/bin`, `~/Emulation/tools` or
+   `~/Desktop`, when the file name contains the emulator's name (for example `PCSX2-v2.2.0.AppImage`).
+
+**RetroArch** keeps its cores, `system` folder (BIOS) and settings next to its executable on Windows and
+in portable installations (with `retroarch.cfg` next to the executable); NexusDeck uses that folder in
+those cases, and `~/.config/retroarch` (or the Flatpak's folder) otherwise. **DuckStation** and **PCSX2**
+use `Documents\DuckStation\bios` and `Documents\PCSX2\bios` on Windows, or a `bios` folder next to the
+executable in portable mode.
 
 ### Installing from Flathub
 
-In the Emulator Manager, emulators that aren't installed have an **Install** button. NexusDeck installs
+On Linux, emulators that aren't installed have an **Install** button in the Emulator Manager. NexusDeck installs
 them for your user from Flathub (`flatpak install --user`), adding the Flathub remote if needed, and shows
 the progress. This needs `flatpak` on your system.
 
@@ -85,8 +102,9 @@ through `umu-run` (Proton) if installed, or Wine otherwise, in its own prefix
 ## Emulator Manager
 
 - **ROM folder**: the root folder for all systems (default `~/ROMs`). **Browse** to change it.
-- **Emulators**: installed emulators (with how they're installed: Native, Flatpak, AppImage, Wine), and
-  install buttons for the rest.
+- **Emulators**: installed emulators (with how they're installed: Native, Flatpak, AppImage, Wine, or
+  *chosen manually*), install buttons for the rest on Linux, and the button for choosing each emulator's
+  executable.
 - **Systems**: one row per system with its folder and the emulator used. The dropdown changes the
   emulator for the whole system. Warnings appear when something is missing:
   - *no emulator installed*;

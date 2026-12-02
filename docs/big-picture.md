@@ -45,10 +45,17 @@ In the middle: the selected game (title, source or emulator, playtime) with its 
 
 | Tab | Contents |
 |---|---|
-| **Installed** | All installed games from every source |
+| **Installed** | All installed games from every source, starting with **Continue** |
 | **Favorites** | Your favorites |
 | **Steam**, **Epic**, **GOG** | Two levels: installed games, then the rest of the library |
 | **Emulation** | Two levels: systems, then their games |
+
+### Continue
+
+The **Installed** tab starts with the 5 games you launched most recently, from any source, marked
+**Continue** and followed by a divider and the rest of your games in alphabetical order. Since the carousel
+opens on its first card, the game you played last is selected when you enter Big Picture. Games appear here
+once you have launched them with NexusDeck 1.4.6 or later.
 
 ### Steam, Epic and GOG
 

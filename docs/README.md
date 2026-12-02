@@ -40,6 +40,7 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 
 **Big Picture**
 - Controller-first fullscreen interface with Xbox, PlayStation and Nintendo button glyphs
+- A **Continue** row with the games you played last
 - Two-level navigation for stores (installed games first) and emulation (systems, then games)
 - On-screen keyboard, game options, per-game properties
 - Quick settings: volume, brightness, night light, Wi-Fi, Bluetooth, updates, power options

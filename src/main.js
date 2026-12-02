@@ -110,6 +110,9 @@ let availableRunners = [];
 let editingGameId = null;
 let isBigPicture = false;
 let bpIndex = 0;
+// Câte jocuri din începutul caruselului (tabul Instalate) sunt din rândul „Continuă”
+const BP_RECENT_MAX = 5;
+let bpRecentCount = 0;
 let bpTab = "installed";
 let activeTab = "installed";
 let activeSource = "all";
@@ -224,6 +227,14 @@ if (window.__TAURI__?.event?.listen) {
         showToast(t("toast.game_closed", { sec: playtime_seconds }), "info");
       }
     } else {
+      // Ultima lansare: ordinea rândului „Continuă” din Big Picture
+      if (status === "playing" && runningGames[game_id] !== "playing") {
+        const played = games.find((g) => g.id === game_id);
+        if (played) {
+          played.last_played = Date.now();
+          saveGamesToDisk();
+        }
+      }
       runningGames[game_id] = status;
       if (status === "playing" && !windowMinimizedForGame && getLauncherPrefs().minimizeOnLaunch !== false) {
         windowMinimizedForGame = true;
@@ -3677,6 +3688,20 @@ async function scanRomsIntoLibrary({ silent = false } = {}) {
 }
 
 // ---------- Emulator Manager ----------
+// Executabilul unui emulator instalat într-un loc pe care detecția nu-l cunoaște
+async function pickEmulatorExecutable(emulatorId) {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  const path = await invoke("select_emulator_executable").catch(() => null);
+  if (!path) return;
+  await saveEmulationConfig((cfg) => {
+    cfg.emulator_paths = cfg.emulator_paths || {};
+    cfg.emulator_paths[emulatorId] = path;
+  });
+  const found = emulationOverview?.emulators?.find((e) => e.id === emulatorId && e.manual);
+  showToast(found ? t("emu.pick_saved", { name: emuEmulatorName(emulatorId) }) : t("emu.pick_invalid"), found ? "success" : "error");
+}
+
 async function saveEmulationConfig(mutator) {
   const invoke = getInvoke();
   if (!invoke || !emulationOverview) return;
@@ -3703,11 +3728,17 @@ function renderEmulatorManager() {
   const detected = document.getElementById("emu-detected-list");
   if (detected) {
     const installedIds = new Map((ov.emulators || []).map((e) => [e.id, e]));
-    detected.innerHTML = (ov.known_emulators || []).map(([id, name]) => {
+    // Lângă fiecare emulator: alegerea manuală a executabilului (sau anularea ei)
+    const pickBtn = (id, name, inst) => inst?.manual
+      ? `<button type="button" data-emu-unpick="${escapeHtml(id)}" class="p-1 rounded-md text-slate-500 hover:text-red-400 transition cursor-pointer" title="${escapeHtml(t("emu.unpick_title", { name }))}"><i data-lucide="x-circle" class="w-3.5 h-3.5"></i></button>`
+      : `<button type="button" data-emu-pick="${escapeHtml(id)}" class="p-1 rounded-md text-slate-500 hover:text-slate-200 transition cursor-pointer" title="${escapeHtml(t("emu.pick_title", { name }))}"><i data-lucide="folder-search" class="w-3.5 h-3.5"></i></button>`;
+    detected.innerHTML = (ov.known_emulators || []).map(([id, name]) => `<span class="inline-flex items-center gap-0.5">${emulatorChip(id, name)}${pickBtn(id, name, installedIds.get(id))}</span>`).join("");
+    function emulatorChip(id, name) {
       const inst = installedIds.get(id);
       if (inst) {
+        const kind = inst.manual ? `${inst.kind} · ${t("emu.manual_path")}` : inst.kind;
         return `<span class="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5" style="border-color: rgba(16,185,129,0.45); color: #34d399;" title="${escapeHtml(inst.target)}">
-          <i data-lucide="check-circle-2" class="w-3 h-3"></i>${escapeHtml(name)} · ${escapeHtml(inst.kind)}</span>`;
+          <i data-lucide="check-circle-2" class="w-3 h-3"></i>${escapeHtml(name)} · ${escapeHtml(kind)}</span>`;
       }
       // Fără pachet Flatpak (Xenia): doar o indicație de instalare manuală
       if (Array.isArray(ov.installable) && !ov.installable.includes(id)) {
@@ -3715,6 +3746,11 @@ function renderEmulatorManager() {
         const hint = t(hintKey) !== hintKey ? t(hintKey) : t("emu.manual_install", { name });
         return `<span class="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-help" style="border-color: rgba(100,116,139,0.35); color: #64748b;" title="${escapeHtml(hint)}">
           <i data-lucide="info" class="w-3 h-3"></i>${escapeHtml(name)} · ${escapeHtml(t("emu.manual"))}</span>`;
+      }
+      // Pe Windows nu există Flathub: emulatorul e doar „negăsit”, cu alegerea manuală alături
+      if (isWindows) {
+        return `<span class="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-help" style="border-color: rgba(100,116,139,0.35); color: #64748b;" title="${escapeHtml(t("emu.not_found_hint", { name }))}">
+          <i data-lucide="search-x" class="w-3 h-3"></i>${escapeHtml(name)} · ${escapeHtml(t("emu.not_found"))}</span>`;
       }
       const busy = emuInstalling === id;
       const canInstall = ov.flatpak_available && !emuInstalling;
@@ -3724,7 +3760,15 @@ function renderEmulatorManager() {
         style="border-color: ${busy ? "rgba(251,146,60,0.6)" : "rgba(100,116,139,0.35)"}; color: ${busy ? "#fb923c" : "#64748b"}; opacity: ${canInstall || busy ? 1 : 0.6};"
         title="${escapeHtml(title)}">
         <i data-lucide="${busy ? "loader-2" : "download"}" class="w-3 h-3 ${busy ? "animate-spin" : ""}"></i>${escapeHtml(name)}${busy ? "" : ` · ${escapeHtml(t("emu.install"))}`}</button>`;
-    }).join("");
+    }
+    detected.querySelectorAll("[data-emu-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => pickEmulatorExecutable(btn.dataset.emuPick));
+    });
+    detected.querySelectorAll("[data-emu-unpick]").forEach((btn) => {
+      btn.addEventListener("click", () => saveEmulationConfig((cfg) => {
+        if (cfg.emulator_paths) delete cfg.emulator_paths[btn.dataset.emuUnpick];
+      }));
+    });
     detected.querySelectorAll("[data-emu-install]").forEach((btn) => {
       btn.addEventListener("click", () => installEmulator(btn.dataset.emuInstall));
     });
@@ -5522,9 +5566,22 @@ function setBpFocus(card, on) {
 function getBpGamesFiltered() {
   let bpGames = games.filter(g => !isToolOrRuntime(g.title) && !g.hidden);
 
+  bpRecentCount = 0;
   if (bpTab === "installed") {
     bpGames = bpGames.filter(checkInstalled);
     bpGames.sort((a, b) => a.title.localeCompare(b.title));
+    // „Continuă”: ultimele jocuri jucate, primele în carusel (fără căutare activă)
+    if (bpSearchQuery.trim() === "") {
+      const recent = bpGames
+        .filter((g) => g.last_played)
+        .sort((a, b) => b.last_played - a.last_played)
+        .slice(0, BP_RECENT_MAX);
+      if (recent.length > 0) {
+        const recentIds = new Set(recent.map((g) => g.id));
+        bpRecentCount = recent.length;
+        return clampBpIndex([...recent, ...bpGames.filter((g) => !recentIds.has(g.id))]);
+      }
+    }
   } else if (bpTab === "favorites") {
     bpGames = bpGames.filter(g => g.favorite);
     bpGames.sort((a, b) => a.title.localeCompare(b.title));
@@ -5991,7 +6048,27 @@ function renderBigPicture() {
       moveBpFocus(idx);
     });
 
+    if (idx < bpRecentCount) {
+      // Eticheta „Continuă” pe jocurile jucate recent
+      const badge = document.createElement("span");
+      badge.className = "absolute top-4 left-4 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider shadow-lg";
+      badge.style.cssText = "background: var(--nd-accent); color: var(--nd-btn-text, #ffffff);";
+      badge.textContent = t("bp.continue");
+      card.firstElementChild?.appendChild(badge);
+    }
     fragment.appendChild(card);
+    if (idx === bpRecentCount - 1 && idx < bpGames.length - 1) {
+      // Separator între „Continuă” și restul bibliotecii (nu e card, deci nu intră în navigare)
+      // <section>, nu <div> / <aside>: CSS-ul dă stil de card div-urilor din carusel și stil de panou <aside>-urilor
+      const divider = document.createElement("section");
+      divider.className = "shrink-0 flex flex-col items-center justify-center gap-3 px-1 pointer-events-none select-none";
+      divider.style.cssText = "align-self: stretch; background: transparent;";
+      const line = `<section style="width: 1px; flex: 1 1 0; background: linear-gradient(to bottom, transparent, var(--nd-border), transparent);"></section>`;
+      divider.innerHTML = `${line}
+        <span class="bg-transparent text-[10px] font-black uppercase tracking-widest" style="writing-mode: vertical-rl; transform: rotate(180deg); color: var(--nd-text-secondary);">${escapeHtml(t("bp.all_games"))}</span>
+        ${line}`;
+      fragment.appendChild(divider);
+    }
   });
 
   const endSpacer = document.createElement("div");

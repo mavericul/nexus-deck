@@ -17,7 +17,11 @@ use std::path::{Path, PathBuf};
 pub struct EmulatorDef {
     pub id: &'static str,
     /// Executabile Windows căutate în folderele de emulatoare; pe Linux rulează prin Wine / Proton
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     pub windows_exes: &'static [&'static str],
+    /// Numele executabilelor în versiunea de Windows (instalări obișnuite sau portabile)
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub win_names: &'static [&'static str],
     pub name: &'static str,
     /// Executabile căutate în PATH (în ordine)
     pub bins: &'static [&'static str],
@@ -33,6 +37,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "retroarch",
         windows_exes: &[],
+        win_names: &["retroarch.exe"],
         name: "RetroArch",
         bins: &["retroarch"],
         flatpaks: &["org.libretro.RetroArch"],
@@ -42,6 +47,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "duckstation",
         windows_exes: &[],
+        win_names: &["duckstation-qt-x64-ReleaseLTCG.exe", "duckstation-qt-x64.exe", "duckstation.exe"],
         name: "DuckStation",
         bins: &["duckstation-qt", "duckstation"],
         flatpaks: &["org.duckstation.DuckStation"],
@@ -51,6 +57,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "pcsx2",
         windows_exes: &[],
+        win_names: &["pcsx2-qt.exe", "pcsx2.exe"],
         name: "PCSX2",
         bins: &["pcsx2-qt", "pcsx2"],
         flatpaks: &["net.pcsx2.PCSX2"],
@@ -62,6 +69,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "rpcs3",
         windows_exes: &[],
+        win_names: &["rpcs3.exe"],
         name: "RPCS3",
         bins: &["rpcs3"],
         flatpaks: &["net.rpcs3.RPCS3"],
@@ -71,6 +79,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "ppsspp",
         windows_exes: &[],
+        win_names: &["PPSSPPWindows64.exe", "PPSSPPWindows.exe"],
         name: "PPSSPP",
         bins: &["PPSSPPSDL", "ppsspp", "PPSSPPQt"],
         flatpaks: &["org.ppsspp.PPSSPP"],
@@ -80,6 +89,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "dolphin",
         windows_exes: &[],
+        win_names: &["Dolphin.exe"],
         name: "Dolphin",
         bins: &["dolphin-emu"],
         flatpaks: &["org.DolphinEmu.dolphin-emu"],
@@ -89,6 +99,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "cemu",
         windows_exes: &[],
+        win_names: &["Cemu.exe"],
         name: "Cemu",
         bins: &["cemu", "Cemu"],
         flatpaks: &["info.cemu.Cemu"],
@@ -98,6 +109,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "ryujinx",
         windows_exes: &[],
+        win_names: &["Ryujinx.exe"],
         name: "Ryujinx",
         bins: &["Ryujinx", "ryujinx"],
         flatpaks: &["io.github.ryubing.Ryujinx", "org.ryujinx.Ryujinx"],
@@ -107,6 +119,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "melonds",
         windows_exes: &[],
+        win_names: &["melonDS.exe"],
         name: "melonDS",
         bins: &["melonDS", "melonds"],
         flatpaks: &["net.kuribo64.melonDS"],
@@ -116,6 +129,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
     EmulatorDef {
         id: "xemu",
         windows_exes: &[],
+        win_names: &["xemu.exe"],
         name: "xemu",
         bins: &["xemu"],
         flatpaks: &["app.xemu.xemu"],
@@ -126,6 +140,7 @@ pub const EMULATORS: &[EmulatorDef] = &[
         id: "xenia",
         // Xenia Canary: build-ul de Linux (experimental) sau cel de Windows, prin Proton (umu) / Wine
         windows_exes: &["xenia_canary.exe", "xenia.exe"],
+        win_names: &["xenia_canary.exe", "xenia.exe"],
         name: "Xenia",
         bins: &["xenia_canary", "xenia-canary", "xenia"],
         flatpaks: &[],
@@ -255,11 +270,13 @@ pub struct SystemConfig {
 pub struct EmulationConfig {
     pub rom_root: String,
     pub systems: HashMap<String, SystemConfig>,
+    /// Executabil ales manual pentru un emulator (ID emulator -> cale), prioritar față de detecție
+    pub emulator_paths: HashMap<String, String>,
 }
 
 impl Default for EmulationConfig {
     fn default() -> Self {
-        Self { rom_root: "~/ROMs".to_string(), systems: HashMap::new() }
+        Self { rom_root: "~/ROMs".to_string(), systems: HashMap::new(), emulator_paths: HashMap::new() }
     }
 }
 
@@ -322,6 +339,8 @@ pub struct InstalledEmulator {
     pub kind: InstallKind,
     /// Calea executabilului / AppImage-ului sau ID-ul Flatpak
     pub target: String,
+    /// Ales manual în Emulator Manager (nu detectat)
+    pub manual: bool,
 }
 
 fn find_in_path(bin: &str) -> Option<PathBuf> {
@@ -362,38 +381,78 @@ fn appimage_dirs() -> Vec<PathBuf> {
     ]
 }
 
-/// Caută un executabil Windows de emulator în folderele obișnuite și cu un nivel de subfoldere
-/// (ex. `~/Applications/xenia_canary/xenia_canary.exe`).
-fn find_windows_exe(names: &[&str]) -> Option<PathBuf> {
-    if names.is_empty() {
-        return None;
-    }
-    let home = dirs::home_dir()?;
-    let mut roots = appimage_dirs();
-    roots.push(home.join("Games"));
-    roots.push(home.join(".local/share/xenia"));
-    roots.push(home.join("Emulation"));
-    let matches = |dir: &Path| -> Option<PathBuf> {
-        let entries = fs::read_dir(dir).ok()?;
-        entries.flatten().map(|e| e.path()).find(|p| {
-            p.is_file()
-                && p.file_name()
-                    .map(|n| names.iter().any(|want| n.to_string_lossy().eq_ignore_ascii_case(want)))
-                    .unwrap_or(false)
-        })
-    };
-    for root in roots {
-        if let Some(hit) = matches(&root) {
-            return Some(hit);
-        }
-        let Ok(entries) = fs::read_dir(&root) else { continue };
-        for sub in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
-            if let Some(hit) = matches(&sub) {
-                return Some(hit);
+/// Indexează executabilele din câteva foldere (cu `depth` niveluri de subfoldere): nume în minuscule ->
+/// cale. Primul găsit câștigă, deci rădăcinile se dau în ordinea priorității.
+fn index_files(roots: &[(PathBuf, usize)]) -> HashMap<String, PathBuf> {
+    fn walk(dir: &Path, depth: usize, out: &mut HashMap<String, PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let path = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_file() || ft.is_symlink() {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                out.entry(name).or_insert(path);
+            } else if ft.is_dir() && depth > 0 {
+                walk(&path, depth - 1, out);
             }
         }
     }
-    None
+    let mut out = HashMap::new();
+    for (root, depth) in roots {
+        walk(root, *depth, &mut out);
+    }
+    out
+}
+
+/// Unde se instalează de obicei emulatoarele pe Windows (inclusiv cele portabile, doar dezarhivate)
+#[cfg(target_os = "windows")]
+fn windows_search_roots() -> Vec<(PathBuf, usize)> {
+    let mut roots: Vec<(PathBuf, usize)> = Vec::new();
+    let env_dir = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    for drive in ["C:\\RetroArch-Win64", "C:\\RetroArch"] {
+        roots.push((PathBuf::from(drive), 0));
+    }
+    for k in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(d) = env_dir(k) {
+            roots.push((d, 1));
+        }
+    }
+    if let Some(d) = env_dir("LOCALAPPDATA") {
+        roots.push((d.join("Programs"), 1));
+        roots.push((d, 1));
+    }
+    if let Some(home) = dirs::home_dir() {
+        roots.push((home.join("scoop").join("apps"), 2));
+        for sub in ["Emulation", "Emulators", "Games", "Desktop", "Downloads", "Documents"] {
+            roots.push((home.join(sub), 2));
+        }
+    }
+    for d in ["C:\\Emulators", "C:\\Emulation", "C:\\Games"] {
+        roots.push((PathBuf::from(d), 2));
+    }
+    roots
+}
+
+/// Unde căutăm pe Linux executabilele Windows ale emulatoarelor (Xenia), rulate apoi prin Wine / Proton
+#[cfg(not(target_os = "windows"))]
+fn linux_windows_exe_roots() -> Vec<(PathBuf, usize)> {
+    let mut roots: Vec<(PathBuf, usize)> = appimage_dirs().into_iter().map(|d| (d, 1)).collect();
+    if let Some(home) = dirs::home_dir() {
+        roots.push((home.join("Games"), 1));
+        roots.push((home.join(".local/share/xenia"), 1));
+        roots.push((home.join("Emulation"), 1));
+    }
+    roots
+}
+
+/// Felul instalării unui executabil ales manual, după extensie
+fn manual_install_kind(path: &Path) -> InstallKind {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "appimage" => InstallKind::AppImage,
+        "exe" if !cfg!(target_os = "windows") => InstallKind::Wine,
+        _ => InstallKind::Native,
+    }
 }
 
 /// Argumentele `--filesystem=…` pentru `flatpak run`, ca emulatorul să poată deschide jocul.
@@ -436,6 +495,10 @@ fn wine_path(path: &str) -> String {
 }
 
 pub fn detect_emulators() -> Vec<InstalledEmulator> {
+    detect_emulators_with(&load_config().emulator_paths)
+}
+
+fn detect_emulators_with(manual_paths: &HashMap<String, String>) -> Vec<InstalledEmulator> {
     let flatpaks = installed_flatpaks();
     let appimages: Vec<PathBuf> = appimage_dirs()
         .into_iter()
@@ -447,48 +510,55 @@ pub fn detect_emulators() -> Vec<InstalledEmulator> {
                 .unwrap_or(false)
         })
         .collect();
+    // Executabilele din folderele obișnuite, indexate o singură dată pentru toate emulatoarele
+    #[cfg(target_os = "windows")]
+    let exe_index = index_files(&windows_search_roots());
+    #[cfg(not(target_os = "windows"))]
+    let exe_index = index_files(&linux_windows_exe_roots());
+
+    let make = |emu: &EmulatorDef, kind: InstallKind, target: String, manual: bool| InstalledEmulator {
+        id: emu.id.into(),
+        name: emu.name.into(),
+        kind,
+        target,
+        manual,
+    };
 
     let mut found = Vec::new();
     for emu in EMULATORS {
+        // 1. Executabilul ales manual în Emulator Manager
+        if let Some(path) = manual_paths.get(emu.id).map(|p| expand_tilde(p)).filter(|p| p.is_file()) {
+            found.push(make(emu, manual_install_kind(&path), path.to_string_lossy().to_string(), true));
+            continue;
+        }
+        // 2. În PATH (pachetele distribuției, Scoop pe Windows)
         if let Some(path) = emu.bins.iter().find_map(|b| find_in_path(b)) {
-            found.push(InstalledEmulator {
-                id: emu.id.into(),
-                name: emu.name.into(),
-                kind: InstallKind::Native,
-                target: path.to_string_lossy().to_string(),
-            });
+            found.push(make(emu, InstallKind::Native, path.to_string_lossy().to_string(), false));
             continue;
         }
+        // 3. Flatpak
         if let Some(fp) = emu.flatpaks.iter().find(|f| flatpaks.contains(**f)) {
-            found.push(InstalledEmulator {
-                id: emu.id.into(),
-                name: emu.name.into(),
-                kind: InstallKind::Flatpak,
-                target: fp.to_string(),
-            });
+            found.push(make(emu, InstallKind::Flatpak, fp.to_string(), false));
             continue;
         }
-        if let Some(exe) = find_windows_exe(emu.windows_exes) {
-            found.push(InstalledEmulator {
-                id: emu.id.into(),
-                name: emu.name.into(),
-                // Pe Windows executabilul rulează direct
-                kind: if cfg!(target_os = "windows") { InstallKind::Native } else { InstallKind::Wine },
-                target: exe.to_string_lossy().to_string(),
-            });
+        // 4. Executabilul în folderele obișnuite: pe Windows versiunea de Windows a emulatorului,
+        //    pe Linux doar cele fără variantă nativă (Xenia), rulate prin Wine / Proton
+        #[cfg(target_os = "windows")]
+        let names = emu.win_names;
+        #[cfg(not(target_os = "windows"))]
+        let names = emu.windows_exes;
+        if let Some(exe) = names.iter().find_map(|n| exe_index.get(&n.to_lowercase())) {
+            let kind = if cfg!(target_os = "windows") { InstallKind::Native } else { InstallKind::Wine };
+            found.push(make(emu, kind, exe.to_string_lossy().to_string(), false));
             continue;
         }
+        // 5. AppImage
         if let Some(app) = appimages.iter().find(|p| {
             p.file_name()
                 .map(|n| n.to_string_lossy().to_lowercase().contains(emu.appimage_hint))
                 .unwrap_or(false)
         }) {
-            found.push(InstalledEmulator {
-                id: emu.id.into(),
-                name: emu.name.into(),
-                kind: InstallKind::AppImage,
-                target: app.to_string_lossy().to_string(),
-            });
+            found.push(make(emu, InstallKind::AppImage, app.to_string_lossy().to_string(), false));
         }
     }
     found
@@ -515,17 +585,24 @@ pub fn resolve_emulator<'a>(
 // CORE-URI RETROARCH ȘI BIOS
 // -----------------------------------------------------------------------------
 
-fn retroarch_config_dirs(kind: &InstallKind) -> Vec<PathBuf> {
+/// Folderul de configurare al RetroArch-ului (acolo sunt și `cores/` și `system/`). Pe Windows și la
+/// instalările portabile (cu `retroarch.cfg` lângă executabil) e folderul executabilului.
+fn retroarch_config_dirs(emu: &InstalledEmulator) -> Vec<PathBuf> {
     let Some(home) = dirs::home_dir() else { return Vec::new() };
-    match kind {
-        InstallKind::Flatpak => vec![home.join(".var/app/org.libretro.RetroArch/config/retroarch")],
-        _ => vec![home.join(".config/retroarch")],
+    if emu.kind == InstallKind::Flatpak {
+        return vec![home.join(".var/app/org.libretro.RetroArch/config/retroarch")];
     }
+    if let Some(exe_dir) = Path::new(&emu.target).parent() {
+        if cfg!(target_os = "windows") || exe_dir.join("retroarch.cfg").is_file() {
+            return vec![exe_dir.to_path_buf()];
+        }
+    }
+    vec![home.join(".config/retroarch")]
 }
 
-fn retroarch_core_dirs(kind: &InstallKind) -> Vec<PathBuf> {
-    let mut dirs_out: Vec<PathBuf> = retroarch_config_dirs(kind).into_iter().map(|d| d.join("cores")).collect();
-    if *kind != InstallKind::Flatpak {
+fn retroarch_core_dirs(emu: &InstalledEmulator) -> Vec<PathBuf> {
+    let mut dirs_out: Vec<PathBuf> = retroarch_config_dirs(emu).into_iter().map(|d| d.join("cores")).collect();
+    if emu.kind != InstallKind::Flatpak && !cfg!(target_os = "windows") {
         dirs_out.push(PathBuf::from("/usr/lib/libretro"));
         dirs_out.push(PathBuf::from("/usr/lib/x86_64-linux-gnu/libretro"));
         dirs_out.push(PathBuf::from("/usr/lib64/libretro"));
@@ -540,8 +617,8 @@ input_quit_gamepad_combo = \"4\"\n\
 quit_press_twice = \"false\"\n";
 
 /// Scrie fișierul de setări în folderul de configurare al RetroArch-ului (accesibil și din Flatpak).
-fn retroarch_nexusdeck_config(kind: &InstallKind) -> Option<PathBuf> {
-    let dir = retroarch_config_dirs(kind).into_iter().next()?;
+fn retroarch_nexusdeck_config(emu: &InstalledEmulator) -> Option<PathBuf> {
+    let dir = retroarch_config_dirs(emu).into_iter().next()?;
     fs::create_dir_all(&dir).ok()?;
     let path = dir.join("nexusdeck.cfg");
     if fs::read_to_string(&path).ok().as_deref() != Some(RETROARCH_NEXUSDECK_CFG) {
@@ -551,14 +628,14 @@ fn retroarch_nexusdeck_config(kind: &InstallKind) -> Option<PathBuf> {
 }
 
 /// Calea core-ului RetroArch pentru sistem (cel ales sau primul găsit din listă).
-pub fn find_retroarch_core(sys: &SystemDef, preferred: Option<&str>, kind: &InstallKind) -> Option<PathBuf> {
+pub fn find_retroarch_core(sys: &SystemDef, preferred: Option<&str>, emu: &InstalledEmulator) -> Option<PathBuf> {
     let ext = if cfg!(target_os = "windows") { "dll" } else { "so" };
     let mut candidates: Vec<&str> = Vec::new();
     if let Some(p) = preferred.filter(|p| !p.is_empty()) {
         candidates.push(p);
     }
     candidates.extend(sys.cores.iter().copied());
-    let dirs_list = retroarch_core_dirs(kind);
+    let dirs_list = retroarch_core_dirs(emu);
     candidates.iter().find_map(|core| {
         dirs_list
             .iter()
@@ -568,12 +645,24 @@ pub fn find_retroarch_core(sys: &SystemDef, preferred: Option<&str>, kind: &Inst
 }
 
 /// Folderele în care căutăm BIOS-urile (RetroArch `system`, plus folderele emulatoarelor dedicate).
-fn bios_dirs(sys: &SystemDef) -> Vec<PathBuf> {
+fn bios_dirs(sys: &SystemDef, installed: &[InstalledEmulator]) -> Vec<PathBuf> {
     let Some(home) = dirs::home_dir() else { return Vec::new() };
     let mut out = vec![
         home.join(".config/retroarch/system"),
         home.join(".var/app/org.libretro.RetroArch/config/retroarch/system"),
     ];
+    // Folderele emulatoarelor găsite (Windows, instalări portabile, căi alese manual)
+    for emu in installed {
+        match emu.id.as_str() {
+            "retroarch" => out.extend(retroarch_config_dirs(emu).into_iter().map(|d| d.join("system"))),
+            "duckstation" | "pcsx2" => {
+                if let Some(dir) = standalone_bios_dir(emu) {
+                    out.push(dir);
+                }
+            }
+            _ => {}
+        }
+    }
     match sys.id {
         "psx" => {
             out.push(home.join(".local/share/duckstation/bios"));
@@ -588,6 +677,26 @@ fn bios_dirs(sys: &SystemDef) -> Vec<PathBuf> {
     out
 }
 
+/// Folderul de BIOS al DuckStation / PCSX2: Flatpak, Linux, Windows (Documente) sau portabil
+/// (fișierul `portable.txt` / `portable.ini` lângă executabil înseamnă că totul stă acolo).
+fn standalone_bios_dir(emu: &InstalledEmulator) -> Option<PathBuf> {
+    let home = dirs::home_dir()?;
+    let exe_dir = Path::new(&emu.target).parent().map(Path::to_path_buf);
+    if let Some(dir) = exe_dir.as_ref().filter(|d| d.join("portable.txt").is_file() || d.join("portable.ini").is_file()) {
+        return Some(dir.join("bios"));
+    }
+    let flatpak = emu.kind == InstallKind::Flatpak;
+    Some(match (emu.id.as_str(), flatpak) {
+        ("duckstation", true) => home.join(".var/app/org.duckstation.DuckStation/config/duckstation/bios"),
+        ("pcsx2", true) => home.join(".var/app/net.pcsx2.PCSX2/config/PCSX2/bios"),
+        ("duckstation", false) if cfg!(target_os = "windows") => dirs::document_dir()?.join("DuckStation").join("bios"),
+        ("pcsx2", false) if cfg!(target_os = "windows") => dirs::document_dir()?.join("PCSX2").join("bios"),
+        ("duckstation", false) => home.join(".local/share/duckstation/bios"),
+        ("pcsx2", false) => home.join(".config/PCSX2/bios"),
+        _ => return None,
+    })
+}
+
 /// Folderul în care emulatorul folosit pentru sistem își caută BIOS-ul.
 pub fn bios_target_dir(system_id: &str) -> Result<PathBuf, String> {
     let sys = system_def(system_id).ok_or("Sistem necunoscut.")?;
@@ -599,23 +708,17 @@ pub fn bios_target_dir(system_id: &str) -> Result<PathBuf, String> {
     let preferred = cfg.systems.get(sys.id).and_then(|c| c.emulator.clone());
     let emu = resolve_emulator(sys, preferred.as_deref(), &installed)
         .ok_or("Niciun emulator instalat pentru acest sistem.")?;
-    let home = dirs::home_dir().ok_or("Folderul home nu a fost găsit.")?;
-    let flatpak = emu.kind == InstallKind::Flatpak;
     Ok(match emu.id.as_str() {
-        "retroarch" => retroarch_config_dirs(&emu.kind)
+        "retroarch" => retroarch_config_dirs(emu)
             .into_iter()
             .next()
             .ok_or("Folderul RetroArch nu a fost găsit.")?
             .join("system"),
-        "duckstation" if flatpak => home.join(".var/app/org.duckstation.DuckStation/config/duckstation/bios"),
-        "duckstation" => home.join(".local/share/duckstation/bios"),
-        "pcsx2" if flatpak => home.join(".var/app/net.pcsx2.PCSX2/config/PCSX2/bios"),
-        "pcsx2" => home.join(".config/PCSX2/bios"),
+        "duckstation" | "pcsx2" => standalone_bios_dir(emu).ok_or("Folderul de BIOS nu a fost găsit.")?,
         _ => return Err("Emulatorul ales nu folosește un folder de BIOS cunoscut.".into()),
     })
 }
 
-/// Numele sub care se copiază BIOS-ul: emulatoarele caută numele exacte cu litere mici
 /// Numele sub care se copiază BIOS-ul: emulatoarele caută numele exact (cu majuscule cu tot, ex.
 /// `bios_CD_U.bin` la Sega CD), deci un fișier care se potrivește fără a ține cont de majuscule primește
 /// numele din listă. Altfel (PS2: orice nume; sau un nume necunoscut) rămâne neschimbat.
@@ -652,11 +755,11 @@ pub fn import_bios(system_id: &str, src: &Path) -> Result<PathBuf, String> {
 }
 
 /// None = sistemul nu are nevoie de BIOS; Some(true/false) = găsit / lipsă.
-pub fn bios_status(sys: &SystemDef) -> Option<bool> {
+pub fn bios_status(sys: &SystemDef, installed: &[InstalledEmulator]) -> Option<bool> {
     if sys.bios_any.is_empty() {
         return None;
     }
-    let dirs_list = bios_dirs(sys);
+    let dirs_list = bios_dirs(sys, installed);
     let wildcard = sys.bios_any == ["*"];
     let found = dirs_list.iter().any(|d| {
         if wildcard {
@@ -945,7 +1048,7 @@ pub fn build_launch_command(
 
     if emu.id == "retroarch" {
         let core_pref = core_override.filter(|c| !c.is_empty()).or(sys_cfg.core.as_deref());
-        let core = find_retroarch_core(sys, core_pref, &emu.kind).ok_or_else(|| {
+        let core = find_retroarch_core(sys, core_pref, emu).ok_or_else(|| {
             format!(
                 "RetroArch nu are instalat niciun core pentru {} ({}). Instalează-l din RetroArch: Online Updater → Core Downloader.",
                 sys.name,
@@ -954,7 +1057,7 @@ pub fn build_launch_command(
         })?;
         args.push("-L".into());
         args.push(core.to_string_lossy().to_string());
-        if let Some(extra) = retroarch_nexusdeck_config(&emu.kind) {
+        if let Some(extra) = retroarch_nexusdeck_config(emu) {
             args.push("--appendconfig".into());
             args.push(extra.to_string_lossy().to_string());
         }
@@ -997,7 +1100,7 @@ pub fn retroarch_cores_dir() -> Result<PathBuf, String> {
         .iter()
         .find(|e| e.id == "retroarch")
         .ok_or("RetroArch nu este instalat.")?;
-    retroarch_config_dirs(&ra.kind)
+    retroarch_config_dirs(ra)
         .into_iter()
         .next()
         .map(|d| d.join("cores"))
@@ -1189,7 +1292,7 @@ pub fn overview() -> EmulationOverview {
             let folder = system_folder(&cfg, sys);
             let emu = resolve_emulator(sys, sys_cfg.emulator.as_deref(), &installed);
             let has_core = emu.filter(|e| e.id == "retroarch").map(|e| {
-                find_retroarch_core(sys, sys_cfg.core.as_deref(), &e.kind).is_some()
+                find_retroarch_core(sys, sys_cfg.core.as_deref(), e).is_some()
             });
             SystemOverview {
                 id: sys.id.into(),
@@ -1204,7 +1307,7 @@ pub fn overview() -> EmulationOverview {
                     .filter(|id| installed.iter().any(|e| e.id == **id))
                     .map(|s| s.to_string())
                     .collect(),
-                bios_ok: bios_status(sys),
+                bios_ok: bios_status(sys, &installed),
                 bios_files: sys.bios_any.iter().filter(|f| **f != "*").map(|f| f.to_string()).collect(),
                 has_retroarch_core: has_core,
                 cores: sys.cores.iter().map(|c| c.to_string()).collect(),
@@ -1237,6 +1340,58 @@ pub fn scan_all() -> Vec<ScannedRom> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nd_{}_{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn manual_emulator_path_wins_and_keeps_its_kind() {
+        let d = temp_dir("manual");
+        let app = d.join("PCSX2-v2.2.AppImage");
+        fs::write(&app, b"x").unwrap();
+        let mut paths = HashMap::new();
+        paths.insert("pcsx2".to_string(), app.to_string_lossy().to_string());
+        // o cale care nu mai există e ignorată
+        paths.insert("dolphin".to_string(), d.join("missing").to_string_lossy().to_string());
+        let found = detect_emulators_with(&paths);
+        let _ = fs::remove_dir_all(&d);
+        let pcsx2 = found.iter().find(|e| e.id == "pcsx2").expect("pcsx2 manual");
+        assert!(pcsx2.manual);
+        assert_eq!(pcsx2.kind, InstallKind::AppImage);
+        assert!(found.iter().all(|e| e.id != "dolphin" || !e.manual));
+    }
+
+    #[test]
+    fn executables_are_indexed_case_insensitively_up_to_the_depth() {
+        let d = temp_dir("index");
+        fs::create_dir_all(d.join("PCSX2 Nightly/bin")).unwrap();
+        fs::write(d.join("PCSX2 Nightly/pcsx2-qt.exe"), b"x").unwrap();
+        fs::write(d.join("PCSX2 Nightly/bin/Deep.exe"), b"x").unwrap();
+        let shallow = index_files(&[(d.clone(), 1)]);
+        let deep = index_files(&[(d.clone(), 2)]);
+        let _ = fs::remove_dir_all(&d);
+        assert!(shallow.contains_key("pcsx2-qt.exe"));
+        assert!(!shallow.contains_key("deep.exe"));
+        assert!(deep.contains_key("deep.exe"));
+    }
+
+    #[test]
+    fn portable_installs_keep_their_files_next_to_the_executable() {
+        let d = temp_dir("portable");
+        fs::write(d.join("retroarch.cfg"), b"").unwrap();
+        fs::write(d.join("portable.txt"), b"").unwrap();
+        let ra = InstalledEmulator { id: "retroarch".into(), name: "RetroArch".into(), kind: InstallKind::Native, target: d.join("retroarch").to_string_lossy().to_string(), manual: true };
+        let ds = InstalledEmulator { id: "duckstation".into(), name: "DuckStation".into(), kind: InstallKind::Native, target: d.join("duckstation-qt").to_string_lossy().to_string(), manual: true };
+        let ra_dirs = retroarch_config_dirs(&ra);
+        let ds_bios = standalone_bios_dir(&ds);
+        let _ = fs::remove_dir_all(&d);
+        assert_eq!(ra_dirs, vec![d.clone()]);
+        assert_eq!(ds_bios, Some(d.join("bios")));
+    }
 
     #[test]
     fn flatpak_gets_access_to_the_system_folder() {
@@ -1367,8 +1522,8 @@ mod tests {
     #[test]
     fn emulator_resolution_prefers_user_choice_then_system_order() {
         let installed = vec![
-            InstalledEmulator { id: "retroarch".into(), name: "RetroArch".into(), kind: InstallKind::Native, target: "/usr/bin/retroarch".into() },
-            InstalledEmulator { id: "duckstation".into(), name: "DuckStation".into(), kind: InstallKind::Flatpak, target: "org.duckstation.DuckStation".into() },
+            InstalledEmulator { id: "retroarch".into(), name: "RetroArch".into(), kind: InstallKind::Native, target: "/usr/bin/retroarch".into(), manual: false },
+            InstalledEmulator { id: "duckstation".into(), name: "DuckStation".into(), kind: InstallKind::Flatpak, target: "org.duckstation.DuckStation".into(), manual: false },
         ];
         let psx = system_def("psx").unwrap();
         assert_eq!(resolve_emulator(psx, None, &installed).unwrap().id, "duckstation");
