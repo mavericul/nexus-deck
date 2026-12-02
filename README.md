@@ -85,5 +85,9 @@ cargo tauri build
 
 ---
 
+## 📖 Documentation
+
+The full user guide is in [`docs/`](docs/README.md): getting started, the library, game settings, Wine & Proton runners, Epic Games, emulation, Big Picture mode, save backups, customization and troubleshooting.
+
 ## 📄 License
 Distributed under the MIT License. See `LICENSE` for more information.
