@@ -1,0 +1,87 @@
+# Customization
+
+## Theme Centre
+
+Open it with **Theme Centre** in the top bar. It has two tabs.
+
+### Theme gallery
+
+- **Preset themes**: click one to apply it.
+- **Custom themes**: the themes you saved. **Customize in Studio** edits one, **Delete theme** removes it.
+- **Import .json** / **Export .json**: share themes as files. Exported themes include the background
+  pattern and the pattern icons.
+
+In Big Picture, switch themes from **Settings → Theme**.
+
+### Studio
+
+Build your own theme, with a live preview:
+
+| Setting | |
+|---|---|
+| **Base Contrast** | Dark or light mode |
+| **Main Background** | The app's background |
+| **Panels & Sidebar** | Panels, sidebar and cards |
+| **Accent & Buttons** | The main accent color |
+| **Secondary Highlight** | The second accent color |
+| **Card Hover Glow** | The glow around hovered and selected cards |
+| **Logo Gradient** | The three colors of the logo |
+| **Background Pattern** | None, Dots, Grid, Diagonal, Crosshatch, Scanlines, Carbon or Tech Plus |
+| **Pattern icons** | Up to 3 [Lucide](https://lucide.dev) icons repeated as a grid in the background. Pick them from the suggestions, browse all icons by category, or search by name or tag. |
+
+Give the theme a name and **Save theme**. **Reset Theme** returns to the default.
+
+The **light/dark** button in the top bar switches the base contrast of the current theme.
+
+## Launcher configuration
+
+Open **Management → Launcher Config** in the sidebar.
+
+### General
+
+| Option | |
+|---|---|
+| **Start in Big Picture Mode** | NexusDeck opens directly in [Big Picture](big-picture.md). |
+| **Minimize on Game Launch** | The window minimizes when a game starts and comes back when the last running game closes. On by default. |
+| **Close Window Keeps App Running** | Closing the window hides NexusDeck in the system tray instead of quitting. |
+| **Start in Background** | NexusDeck starts hidden in the system tray. |
+| **System Language** | English or Română. |
+| **Application Updates** | Check for and install NexusDeck updates. See [Getting started](getting-started.md#updating-nexusdeck). |
+| **System Dependencies Wizard** | Check and install Wine, Winetricks, GameMode, MangoHud and legendary (Linux). See [Getting started](getting-started.md#dependency-wizard). |
+
+### Performance
+
+| Option | |
+|---|---|
+| **Enable Feral GameMode Globally** | Master switch: when off, no game starts with GameMode, whatever its own setting. When on, each game's setting applies. The same switch as **Global Feral GameMode** in Big Picture's quick settings. |
+| **Enable MangoHud Overlay Globally** | The same, for MangoHud. |
+| **VKD3D / DXVK Async Pipeline Shader Compiling** | When enabled (default), NexusDeck sets `DXVK_ASYNC=1` for Windows games on Linux, so shaders compile in the background and cause less stutter. It works with DXVK builds that support it (dxvk-async / dxvk-gplasync); other builds ignore the variable. A game's own `DXVK_ASYNC` variable takes priority. |
+
+### Paths & Libraries
+
+| Option | |
+|---|---|
+| **Default Games Installation Directory** | The folder suggested when you install an Epic game. Empty means legendary's default. |
+| **Default Wine Prefix Directory** | Where new prefixes are created: by the setup installer (`<folder>/<game>`) and for Epic installs (`<folder>/Epic/<game>`). Empty means `~/Games/Prefixes`. Existing games keep their prefix. |
+
+### Interface
+
+| Option | |
+|---|---|
+| **Glassmorphism Visual Effects** | Translucent, blurred panels. Turn it off if the interface feels slow. |
+| **Top Bar Resource Monitor** | CPU, RAM and GameMode indicators in the top bar. |
+| **Font Size** | Small, Medium (default), Large, Extra Large. |
+| **Interface Scaling** | Zoom the whole interface. |
+
+## System tray
+
+With the tray enabled, NexusDeck's tray icon offers:
+
+- **Open NexusDeck**
+- **Quick Launch**: your 6 most played installed games, to start them without opening the window
+- **Quit NexusDeck**
+
+## Language
+
+NexusDeck is available in **English** and **Română**. Change it in **Launcher Config → General → System
+Language**. The change applies immediately, including in Big Picture.

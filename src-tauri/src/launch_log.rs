@@ -102,11 +102,13 @@ impl LaunchLog {
         }
         let mut envs: Vec<String> = cmd
             .get_envs()
+            // Variabilele scoase preventiv apar doar dacă NexusDeck chiar le avea (ex. rulat ca AppImage)
+            .filter(|(k, v)| v.is_some() || std::env::var_os(k).is_some())
             .map(|(k, v)| {
                 let key = k.to_string_lossy().to_string();
                 match v {
                     None => format!("  -{}", key),
-                    Some(_) if is_secret_key(&key) => format!("  {}=<ascuns>", key),
+                    Some(_) if is_secret_key(&key) => format!("  {}=<hidden>", key),
                     Some(val) => format!("  {}={}", key, val.to_string_lossy()),
                 }
             })
@@ -217,7 +219,7 @@ pub fn redact(text: &str) -> String {
             i += 1;
         }
         if i > start {
-            out.push_str("<ascuns>");
+            out.push_str("<hidden>");
         }
     }
     out
@@ -269,7 +271,7 @@ mod tests {
         assert!(!out.contains("0a1b2c"));
         assert!(!out.contains("eg1~XYZ"));
         assert!(!out.contains("tok.en"));
-        assert!(out.contains("-AUTH_PASSWORD=<ascuns>"));
+        assert!(out.contains("-AUTH_PASSWORD=<hidden>"));
         assert!(out.contains(r#""x": 1"#));
         // Textul obișnuit (și cel non-ASCII) rămâne neatins
         assert_eq!(redact("err: fișier lipsă"), "err: fișier lipsă");

@@ -1,0 +1,130 @@
+# Big Picture mode
+
+Big Picture (called **NexusTV** on screen) is a fullscreen interface for playing on a TV or a handheld with
+a controller. The keyboard works too.
+
+## Entering and leaving
+
+- **Enter**: the **Big Picture** button in the top bar, the **F** key, or the **Start / Menu** button on
+  the controller. To always start in Big Picture, turn on **Start in Big Picture Mode** in
+  [Launcher Config](customization.md#launcher-configuration).
+- **Leave**: **Exit to Desktop (ESC)** at the top right, **Escape** or **F** on the keyboard, **Start /
+  Menu** on the controller, or **B** on the main screen.
+
+## Controls
+
+| Controller | Keyboard | Action |
+|---|---|---|
+| D-pad / left stick | Arrow keys / WASD | Move |
+| **A** | Enter | Launch the game, open a system or a section, confirm |
+| **B** | Escape / Backspace | Back: close a menu, clear the search, go back one level, leave Big Picture |
+| **X** | — | Game options |
+| **Y** | — | Search (on-screen keyboard) |
+| **LB / RB** | Q / E | Previous / next tab |
+| **View / Select** | — | Quick settings |
+| **Start / Menu** | F | Leave Big Picture |
+
+The hints at the bottom of the screen and in every menu show the buttons of the controller you're using:
+
+| Controller | Bottom | Right | Left | Top | Select |
+|---|---|---|---|---|---|
+| Xbox and others | A | B | X | Y | VIEW |
+| PlayStation | ✕ | ○ | □ | △ | CREATE / SHARE |
+| Nintendo Switch | B | A | Y | X | − |
+
+Actions follow the **position** of the button, as in Steam: the bottom button confirms and the right one
+goes back, on every controller.
+
+## The main screen
+
+At the top: the tabs, search, Wi-Fi / Ethernet status, battery, clock, **Settings** and **Exit**.
+In the middle: the selected game (title, source or emulator, playtime) with its main button: **Play**,
+**Install**, **Installing %** or **Playing**. At the bottom: the carousel of games.
+
+### Tabs
+
+| Tab | Contents |
+|---|---|
+| **Installed** | All installed games from every source |
+| **Favorites** | Your favorites |
+| **Steam**, **Epic**, **GOG** | Two levels: installed games, then the rest of the library |
+| **Emulation** | Two levels: systems, then their games |
+
+### Steam, Epic and GOG
+
+The carousel shows the installed games, followed by a **Not installed** card with the number of games you
+own but haven't installed. Open it with **A** to browse those games, and install one from its options.
+**B** brings you back to the installed games. When an installation finishes, the game moves to the first
+level by itself.
+
+### Emulation
+
+The carousel first shows one card per system that has games. **A** opens a system and shows its games;
+**B** goes back to the systems. A line above the title shows where you are (*Emulation › PlayStation*).
+See [Emulation](emulation.md#quitting-a-game-with-the-controller) for quitting a game with the controller.
+
+## Search
+
+**Y** opens the on-screen keyboard:
+
+| Button | Action |
+|---|---|
+| D-pad | Move between keys |
+| **A** | Type the selected key |
+| **X** | Backspace |
+| **Y** | Space |
+| **B** / Start | Close the keyboard |
+
+The library is filtered as you type. In the Steam, Epic, GOG and Emulation tabs, search looks through all
+the games of the tab, installed or not. **B** on the main screen clears the search.
+
+## Game options
+
+**X** on a game opens its options:
+
+- **Play** or **Install**
+- **Update game**, for Epic games with an update available
+- **Add to / Remove from Favorites**
+- **Manage**:
+  - **Hide this game** / **Unhide this game**
+  - **Browse local files**
+  - **Last launch log**: scroll with the D-pad (LB / RB jump a page), **A** copies the log, **B** closes it
+  - **Uninstall** (not for emulated games)
+  - **Remove from library**
+- **Properties...**
+- **Cancel**
+
+**Uninstall** and **Remove from library** need a second press to confirm, so one wrong press can't
+delete a game.
+
+### Properties
+
+Per-game settings, changed with the controller. **Left / Right** changes a value, **A** toggles or applies,
+**B** goes back without saving, **Save Changes** saves.
+
+- **Windows games on Linux**: runner, GameMode, MangoHud, DXVK, vkd3d-proton, Esync, Fsync, FSR,
+  BattlEye, Easy Anti-Cheat, launch arguments.
+- **Emulated games**: emulator, RetroArch core, GameMode, MangoHud.
+- **On Windows**: launch arguments.
+
+## Quick settings
+
+**View / Select**, or the **Settings** button, opens the quick settings panel. **Up / Down** move through
+the items, **Left / Right** adjust sliders or switch tabs, **LB / RB** switch tabs, **A** activates an item
+and **B** closes the panel.
+
+| Tab | Items |
+|---|---|
+| **Quick Access** | Screen brightness, master volume, mute, night light, FPS overlay, global MangoHud, global GameMode |
+| **Network & BT** | Wi-Fi on/off (shows the network name), Bluetooth on/off (Linux) |
+| **System** | Check for updates / Download & Restart, check dependencies, reload the interface |
+| **Theme** | Switch between preset and custom themes |
+| **Power** | Exit Big Picture, restart NexusDeck, quit, sleep, restart the system, shut down |
+
+Restarting and shutting down the system ask for confirmation. On Windows, the brightness, volume, Wi-Fi,
+Bluetooth and dependency items are hidden.
+
+- **Night light** tints the screen to reduce blue light.
+- **FPS overlay** shows how fast the interface is drawn.
+- **Global MangoHud / GameMode** are master switches: when off, no game starts with MangoHud or GameMode,
+  whatever its own setting. They are the same switches as in **Launcher Config → Performance**.

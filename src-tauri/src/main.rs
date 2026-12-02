@@ -302,6 +302,27 @@ async fn set_high_refresh_rate(app: AppHandle, enabled: bool) -> Result<bool, St
     }
 }
 
+/// „Minimize on Game Launch”: minimizează fereastra cât rulează un joc și o readuce în față după
+#[tauri::command]
+fn set_main_window_minimized(app: AppHandle, minimized: bool) -> Result<(), String> {
+    if minimized {
+        if let Some(window) = app.get_webview_window("main") {
+            window.minimize().map_err(|e| e.to_string())?;
+        }
+    } else {
+        show_main_window(&app);
+    }
+    Ok(())
+}
+
+/// Folderul de bază pentru prefixurile noi: cel ales în Launcher Config sau `~/Games/Prefixes`
+fn prefix_base_dir(custom: Option<&str>) -> PathBuf {
+    match custom.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => PathBuf::from(resolve_tilde(c)),
+        None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Games").join("Prefixes"),
+    }
+}
+
 /// Jocurile Epic instalate prin NexusDeck care au o actualizare disponibilă
 #[tauri::command]
 async fn check_epic_updates() -> Result<Vec<epic_cloud::EpicUpdate>, String> {
@@ -3811,6 +3832,7 @@ const EPIC_BASIC_AUTH: &str =
         game_title: String,
         install_dir: String,
         update: Option<bool>,
+        prefix_base: Option<String>,
     ) -> Result<(), String> {
         // Actualizarea unui joc deja instalat: `--update-only`, fără dezinstalare înainte și FĂRĂ
         // curățare la anulare (curățarea rulează `legendary uninstall`, care ar șterge jocul).
@@ -4097,15 +4119,13 @@ const EPIC_BASIC_AUTH: &str =
                         // Prefixul Wine/Proton se pregătește doar pe Linux; pe Windows jocul rulează nativ
                         #[cfg(target_os = "windows")]
                         let (completed_prefix, best_runner): (Option<String>, String) = {
-                            let _ = exe_str;
+                            let _ = (exe_str, &prefix_base);
                             (None, "native".to_string())
                         };
                         #[cfg(not(target_os = "windows"))]
                         let (completed_prefix, best_runner): (Option<String>, String) = {
                             let home_dir = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-                            let prefix_dir = home_dir
-                            .join("Games")
-                            .join("Prefixes")
+                            let prefix_dir = prefix_base_dir(prefix_base.as_deref())
                             .join("Epic")
                             .join(&clean_app_name);
                             let _ = fs::create_dir_all(&prefix_dir);
@@ -6069,9 +6089,9 @@ async fn run_game_installer(
     installer_path: String,
     game_title: String,
     runner_path: String,
+    prefix_base: Option<String>,
 ) -> Result<InstallResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let home_dir = dirs::home_dir().ok_or("Nu s-a putut detecta directorul HOME")?;
         // Doar caractere sigure: un titlu ca ".." sau gol dădea ~/Games sau ~/Games/Prefixes
         // (folderul comun al TUTUROR prefixelor) ca prefix al jocului.
         let mut sanitized_title: String = game_title
@@ -6087,7 +6107,7 @@ async fn run_game_installer(
                 .unwrap_or(0);
             sanitized_title = format!("game_{}", ts);
         }
-        let prefix_dir = home_dir.join("Games").join("Prefixes").join(&sanitized_title);
+        let prefix_dir = prefix_base_dir(prefix_base.as_deref()).join(&sanitized_title);
 
         if let Err(e) = fs::create_dir_all(&prefix_dir) {
             return Err(format!("Eroare la crearea directorului prefix: {}", e));
@@ -6862,6 +6882,7 @@ fn main() {
         create_rom_folders,
         open_rom_folder,
         get_launch_log,
+        set_main_window_minimized,
         check_epic_updates,
         set_high_refresh_rate,
         open_launch_log,

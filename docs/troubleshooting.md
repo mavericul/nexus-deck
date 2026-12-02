@@ -1,0 +1,98 @@
+# Troubleshooting
+
+## The launch log
+
+Every launch is recorded. When a game doesn't start, crashes, or behaves oddly, start here.
+
+- **Desktop**: right-click the game → **Last launch log**.
+- **Big Picture**: **X** → **Manage** → **Last launch log**.
+- When a launch fails, the error notification tells you where to find the log.
+
+The log contains:
+
+- the game and the time it started;
+- the exact command (Wine, Proton/umu-run, legendary, the emulator, Gamescope…) and working folder;
+- the environment variables NexusDeck set or removed;
+- everything the game, Wine or the emulator printed;
+- how the process ended (exit code or signal), or the error if the launch failed before anything started.
+
+**Copy** puts the log on the clipboard and **Open file** opens it in your text editor. Login data (Epic
+`-AUTH_PASSWORD`, `-epicusername`, tokens, authorization headers) is replaced with `<hidden>`,
+so you can share the log safely. Logs are kept in `~/.local/share/nexusdeck/logs/`, one per game, limited
+to 4 MB and replaced at every launch.
+
+## Common problems
+
+### A Windows game doesn't start or crashes (Linux)
+
+1. Check the launch log for the last lines before the crash.
+2. Try another runner, preferably a recent GE-Proton ([Runners](runners.md)).
+3. DirectX 12 games need **vkd3d-proton** (on by default); DirectX 9–11 games usually run better with
+   **DXVK**. See [Game settings](game-settings.md#advanced-options--wine-tweaks-linux).
+4. Missing runtimes (Visual C++, .NET) can be installed into the prefix with **Run .EXE in Prefix** or
+   Winetricks.
+5. Check the game on [ProtonDB](https://www.protondb.com) for game-specific tips.
+
+### "`legendary` is not installed"
+
+Install legendary (`pip install legendary-gl` or your distribution's package), or use the
+[dependency wizard](getting-started.md#dependency-wizard).
+
+### An Epic game shows "Buy now" in the Rockstar launcher
+
+Launch Rockstar games (Red Dead Redemption 2, GTA V) from NexusDeck, which sets up the ownership check. If
+you installed them with Heroic, make sure Heroic's settings for the game work in Heroic first: NexusDeck
+uses them.
+
+### Epic cloud saves aren't synced
+
+- Check that the game supports cloud saves on Epic.
+- Look for lines starting with `[NexusDeck] salvări Epic` in the terminal output (when NexusDeck is
+  started from a terminal): they show legendary's answer.
+- Games whose save location legendary can't work out are skipped.
+- Games installed through Heroic are synced by Heroic, not NexusDeck.
+
+### An emulated game doesn't start
+
+- **The emulator closes immediately**: open the launch log. A missing BIOS, core or firmware is the most
+  common cause; the [Emulator Manager](emulation.md#emulator-manager) shows what's missing for each system.
+- **Flatpak emulators**: NexusDeck gives them access to the ROM folder for each launch. If your ROMs are
+  elsewhere, make sure the system's ROM folder is set correctly.
+- **xemu asks for its system files at every start**: give the Flatpak permanent access to the folder
+  holding them, then choose them again in xemu (see [Emulation](emulation.md#bios-files)), and close xemu
+  normally so it saves its settings.
+- **RetroArch core missing**: **Install core** in the Emulator Manager.
+
+### MangoHud doesn't show in a Flatpak emulator
+
+Flatpak apps need the MangoHud extension from Flathub:
+
+```bash
+flatpak install --user flathub org.freedesktop.Platform.VulkanLayer.MangoHud
+```
+
+GameMode can't reach into Flatpak apps through `gamemoderun`; RetroArch has its own GameMode option
+(**Settings → Power Management → GameMode**).
+
+### Select + Start doesn't close the emulator
+
+- RetroArch: the combo is pressed together, not held.
+- Other emulators: hold both buttons for about 1.5 seconds. This works on Linux only.
+- Your user needs read access to the controller (`/dev/input/event*`). On desktop distributions this is
+  granted automatically for game controllers.
+
+### The interface runs at 60 FPS on a high refresh rate monitor (Linux)
+
+The interface is drawn by WebKitGTK, the web engine Tauri uses on Linux. NexusDeck already removes
+WebKitGTK's own preference for 60 FPS, but WebKitGTK falls back to a fixed 60 FPS timer when it can't sync
+with your display (for example with NVIDIA's proprietary driver, or when it can't match the monitor on
+Wayland). On Windows the interface follows the monitor's refresh rate.
+
+### The interface feels slow
+
+Turn off **Glassmorphism Visual Effects** in **Launcher Config → Interface**.
+
+### The dependency wizard keeps opening
+
+It opens at startup while a dependency is missing. Install it, or tick **Don't show automatically on
+startup**.

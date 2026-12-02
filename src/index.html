@@ -1371,7 +1371,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.4.4</span>
+          <span>v1.4.5</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -2307,7 +2307,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.4.4</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.4.5</span>
       </div>
     </div>
     <button
@@ -2363,9 +2363,10 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
             <div class="p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
               <label class="font-bold text-white text-sm block" data-i18n="modal.cfg.shader_compile">VKD3D / DXVK Async Pipeline Shader Compiling</label>
-              <select class="custom-select w-full rounded-lg p-2.5 font-medium text-xs">
-                <option data-i18n="modal.cfg.shader_enabled">Enabled (Reduces Stutter)</option>
-                <option data-i18n="modal.cfg.shader_disabled">Disabled (Native Sync)</option>
+              <div class="text-slate-400 text-[11px]" data-i18n="modal.cfg.shader_desc">Sets DXVK_ASYNC=1 for Windows games.</div>
+              <select id="cfg-shader-async" class="custom-select w-full rounded-lg p-2.5 font-medium text-xs">
+                <option value="on" data-i18n="modal.cfg.shader_enabled">Enabled (Reduces Stutter)</option>
+                <option value="off" data-i18n="modal.cfg.shader_disabled">Disabled (Native Sync)</option>
               </select>
             </div>
           </div>
@@ -2373,17 +2374,19 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <div id="cfg-content-paths" class="cfg-content hidden space-y-4">
             <div class="p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
               <label class="font-bold text-white text-sm block" data-i18n="modal.cfg.default_games_dir">Default Games Installation Directory</label>
+              <div class="text-slate-400 text-[11px]" data-i18n="modal.cfg.default_games_dir_desc">Suggested folder for new Epic game installs.</div>
               <div class="flex gap-2">
-                <input type="text" id="cfg-path-games" value="/home/andrei/Games" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 font-mono text-xs">
-                <button class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded-lg font-bold text-white" data-i18n="modal.game.browse">Browse</button>
+                <input type="text" id="cfg-path-games" placeholder="~/Games" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 font-mono text-xs">
+                <button id="btn-cfg-browse-games" type="button" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded-lg font-bold text-white" data-i18n="modal.game.browse">Browse</button>
               </div>
             </div>
 
             <div class="p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
               <label class="font-bold text-white text-sm block" data-i18n="modal.cfg.default_prefix_dir">Default Wine Prefix Directory</label>
+              <div class="text-slate-400 text-[11px]" data-i18n="modal.cfg.default_prefix_dir_desc">New prefixes (setup installer, Epic installs) are created here. Existing games keep their prefix.</div>
               <div class="flex gap-2">
-                <input type="text" id="cfg-path-prefix" value="/home/andrei/.wine" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 font-mono text-xs">
-                <button class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded-lg font-bold text-white" data-i18n="modal.game.browse">Browse</button>
+                <input type="text" id="cfg-path-prefix" placeholder="~/Games/Prefixes" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 font-mono text-xs">
+                <button id="btn-cfg-browse-prefix" type="button" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded-lg font-bold text-white" data-i18n="modal.game.browse">Browse</button>
               </div>
             </div>
           </div>
@@ -2654,7 +2657,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             <h3 class="text-xl font-black text-white tracking-wider">NEXUS<span class="text-cyan-400">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
             <span class="inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/50">
-              v1.4.4
+              v1.4.5
             </span>
           </div>
 
@@ -2669,7 +2672,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             </div>
             <div class="linux-only flex justify-between items-center">
               <span class="text-slate-400" data-i18n="modal.about.runner">Runner Integration:</span>
-              <span class="font-mono text-emerald-400 font-bold">Wine / Proton</span>
+              <span class="font-mono text-emerald-400 font-bold">Wine / Proton / Lutris</span>
             </div>
           </div>
 

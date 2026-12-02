@@ -122,6 +122,8 @@ let selectedGenre = "all";
 let selectedSort = "name-asc";
 let selectedTagFilter = "all";
 let selectedCtxGame = null;
+// Fereastra a fost minimizată de „Minimize on Game Launch” (o readucem după joc)
+let windowMinimizedForGame = false;
 let selectedPrefixGame = null;
 let searchDebounceTimeout = null;
 
@@ -204,6 +206,11 @@ if (window.__TAURI__?.event?.listen) {
 
     if (status === "stopped") {
       delete runningGames[game_id];
+      // Fereastra minimizată la pornirea jocului revine în față când nu mai rulează niciun joc
+      if (windowMinimizedForGame && Object.keys(runningGames).length === 0) {
+        windowMinimizedForGame = false;
+        getInvoke()?.("set_main_window_minimized", { minimized: false }).catch(() => {});
+      }
 
       const game = games.find(g => g.id === game_id);
       if (game && playtime_seconds > 2) {
@@ -218,6 +225,10 @@ if (window.__TAURI__?.event?.listen) {
       }
     } else {
       runningGames[game_id] = status;
+      if (status === "playing" && !windowMinimizedForGame && getLauncherPrefs().minimizeOnLaunch !== false) {
+        windowMinimizedForGame = true;
+        getInvoke()?.("set_main_window_minimized", { minimized: true }).catch(() => {});
+      }
     }
 
     renderGames();
@@ -2413,10 +2424,12 @@ async function activateBpSettingsItem(dir = 1) {
         bpSysCall("toggle_system_mute", { muted: nextMuted });
       } else if (item.id === "global_mangohud") {
         bpSystemState.globalMangohud = !bpSystemState.globalMangohud;
-        getInvoke()?.("set_global_mangohud", { enabled: bpSystemState.globalMangohud }).catch(() => {});
+        syncLauncherGlobalsUi();
+
       } else if (item.id === "global_gamemode") {
         bpSystemState.globalGamemode = !bpSystemState.globalGamemode;
-        getInvoke()?.("set_global_gamemode", { enabled: bpSystemState.globalGamemode }).catch(() => {});
+        syncLauncherGlobalsUi();
+
       } else if (item.id === "night_light") {
         bpSystemState.nightLight = !bpSystemState.nightLight;
         if (typeof applyBpNightLightOverlay === "function") applyBpNightLightOverlay();
@@ -2946,7 +2959,73 @@ function saveUiSettings() {
     startInBp: chkStartBp ? chkStartBp.checked : false
   };
 
-  localStorage.setItem("nexusdeck_ui_config", JSON.stringify(config));
+  // Păstrăm și preferințele de lansare salvate de setupLauncherPrefs (aceeași cheie)
+  localStorage.setItem("nexusdeck_ui_config", JSON.stringify({ ...getLauncherPrefs(), ...config }));
+}
+
+// ---------- Preferințe de lansare (Launcher Config: General / Performance / Paths) ----------
+const LAUNCHER_PREF_DEFAULTS = { minimizeOnLaunch: true, shaderAsync: true, gamesDir: "", prefixDir: "" };
+
+function getLauncherPrefs() {
+  const saved = safeJsonParse(localStorage.getItem("nexusdeck_ui_config"), null) || {};
+  return { ...LAUNCHER_PREF_DEFAULTS, ...saved };
+}
+
+function saveLauncherPref(key, value) {
+  const saved = safeJsonParse(localStorage.getItem("nexusdeck_ui_config"), null) || {};
+  saved[key] = value;
+  try { localStorage.setItem("nexusdeck_ui_config", JSON.stringify(saved)); } catch (_) {}
+}
+
+function setupLauncherPrefs() {
+  const prefs = getLauncherPrefs();
+  const chkMin = document.getElementById("cfg-min-launch");
+  if (chkMin) {
+    chkMin.checked = prefs.minimizeOnLaunch !== false;
+    chkMin.addEventListener("change", () => saveLauncherPref("minimizeOnLaunch", chkMin.checked));
+  }
+
+  // GameMode / MangoHud global: aceleași întrerupătoare ca în setările rapide din Big Picture
+  const globals = [["cfg-global-gamemode", "globalGamemode"], ["cfg-global-mangohud", "globalMangohud"]];
+  globals.forEach(([id, key]) => {
+    const chk = document.getElementById(id);
+    if (!chk) return;
+    chk.checked = bpSystemState[key] !== false;
+    chk.addEventListener("change", () => {
+      bpSystemState[key] = chk.checked;
+      saveBpSystemState();
+      if (bpSettingsState?.open) renderBpSettingsDrawer();
+    });
+  });
+
+  const selShader = document.getElementById("cfg-shader-async");
+  if (selShader) {
+    selShader.value = prefs.shaderAsync === false ? "off" : "on";
+    selShader.dispatchEvent(new Event("change"));
+    selShader.addEventListener("change", () => saveLauncherPref("shaderAsync", selShader.value !== "off"));
+  }
+
+  [["cfg-path-games", "gamesDir", "btn-cfg-browse-games"], ["cfg-path-prefix", "prefixDir", "btn-cfg-browse-prefix"]].forEach(([inputId, key, btnId]) => {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.value = prefs[key] || "";
+    input.addEventListener("change", () => saveLauncherPref(key, input.value.trim()));
+    document.getElementById(btnId)?.addEventListener("click", async () => {
+      const folder = await getInvoke()?.("select_folder_dialog").catch(() => null);
+      if (folder) {
+        input.value = folder;
+        saveLauncherPref(key, folder);
+      }
+    });
+  });
+}
+
+// Global: Big Picture și Launcher Config pot schimba aceleași întrerupătoare
+function syncLauncherGlobalsUi() {
+  const gm = document.getElementById("cfg-global-gamemode");
+  const mh = document.getElementById("cfg-global-mangohud");
+  if (gm) gm.checked = bpSystemState.globalGamemode !== false;
+  if (mh) mh.checked = bpSystemState.globalMangohud !== false;
 }
 
 function setupUiSettingsListeners() {
@@ -3044,6 +3123,8 @@ function setupUiSettingsListeners() {
   chkStartBp?.addEventListener("change", () => {
     saveUiSettings();
   });
+
+  setupLauncherPrefs();
 }
 
 function isGameRunning() {
@@ -5260,7 +5341,20 @@ async function launchGame(game) {
   enrichProtonDbRatings();
 
   try {
-    const res = await invoke("launch_game", { game });
+    // Întrerupătoarele generale din setările rapide Big Picture: oprite, MangoHud / GameMode nu se
+    // pornesc pentru niciun joc; pornite, se aplică setarea fiecărui joc.
+    // Compilarea asincronă a shaderelor (DXVK async / gplasync, ex. în GE-Proton): mai puține sacadări
+    const envWithAsync = { ...(game.env_vars || {}) };
+    if (!isWindows && !isEmulatedGame(game) && getLauncherPrefs().shaderAsync !== false && envWithAsync.DXVK_ASYNC === undefined) {
+      envWithAsync.DXVK_ASYNC = "1";
+    }
+    const launchCfg = {
+      ...game,
+      env_vars: envWithAsync,
+      use_mangohud: Boolean(game.use_mangohud) && bpSystemState.globalMangohud !== false,
+      use_gamemode: Boolean(game.use_gamemode) && bpSystemState.globalGamemode !== false
+    };
+    const res = await invoke("launch_game", { game: launchCfg });
     console.log("Launched:", res);
   } catch (err) {
     delete runningGames[game.id];
@@ -7361,7 +7455,7 @@ async function refreshLegendaryStatus() {
   try {
     const status = await invoke("check_legendary_status");
     const pathInput = document.getElementById("epic-install-path");
-    if (pathInput && !pathInput.value) pathInput.value = status.default_dir;
+    if (pathInput && !pathInput.value) pathInput.value = getLauncherPrefs().gamesDir || status.default_dir;
 
     const warnBox = document.getElementById("legendary-missing-warning");
     const startBtn = document.getElementById("btn-epic-install-start");
@@ -7801,7 +7895,8 @@ function setupEventListeners() {
                   const res = await invoke("run_game_installer", {
                     installerPath,
                     gameTitle: title,
-                    runnerPath
+                    runnerPath,
+                    prefixBase: getLauncherPrefs().prefixDir || null
                   });
 
                   if (res.success && res.detected_exe) {
@@ -7985,6 +8080,7 @@ function setupEventListeners() {
                         appName: game.id,
                         gameTitle: game.title,
                         installDir,
+                        prefixBase: getLauncherPrefs().prefixDir || null,
                       });
                       showToast(t("toast.epic_started", { title: game.title }), "info");
                     } catch (err) {
@@ -8009,6 +8105,7 @@ function setupEventListeners() {
                           gameTitle: pausedEpicDownload.title,
                           installDir: pausedEpicDownload.installDir,
                           update: Boolean(pausedEpicDownload.update),
+                          prefixBase: getLauncherPrefs().prefixDir || null,
                         });
                       } catch (err) {
                         showToast(t("toast.error_generic", { err }), "error");
