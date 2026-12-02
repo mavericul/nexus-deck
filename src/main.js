@@ -236,6 +236,18 @@ if (window.__TAURI__?.event?.listen) {
     showToast(`${text}\n${t(isBigPicture ? "log.failed_hint_bp" : "log.failed_hint")}`, "error", 10000);
   });
 
+    window.__TAURI__.event.listen("epic-cloud-sync", (event) => {
+      const { game_id, direction, outcome } = event.payload || {};
+      const title = games.find((g) => g.id === game_id)?.title || game_id;
+      if (outcome === "downloaded") {
+        showToast(t("epic.saves_downloaded", { title }), "success");
+      } else if (outcome === "uploaded") {
+        showToast(t("epic.saves_uploaded", { title }), "success");
+      } else if (outcome && typeof outcome === "object" && outcome.failed !== undefined) {
+        showToast(t(direction === "upload" ? "epic.saves_upload_failed" : "epic.saves_download_failed", { title, err: outcome.failed }), "warning", 8000);
+      }
+    });
+
     window.__TAURI__.event.listen("epic-install-progress", async (event) => {
       const data = event.payload;
       const gameId = `epic_${data.app_name}`;
@@ -303,6 +315,8 @@ if (window.__TAURI__?.event?.listen) {
         showToast(t("toast.epic_paused", { title: data.title }), "info");
       } else if (data.status === "completed") {
         delete installingGames[gameId];
+        const wasUpdate = Boolean(pausedEpicDownload?.update);
+        epicUpdates.delete(gameId);
         pausedEpicDownload = null;
         localStorage.removeItem("nexus_paused_epic");
 
@@ -324,7 +338,7 @@ if (window.__TAURI__?.event?.listen) {
         }
         renderGames();
         if (isBigPicture) renderBigPicture();
-        showToast(t("toast.epic_installed", { title: data.title }), "success");
+        showToast(t(wasUpdate ? "epic.updated" : "toast.epic_installed", { title: data.title }), "success");
       } else if (data.status === "error" || data.status === "cancelled") {
         delete installingGames[gameId];
         if (data.status === "cancelled") {
@@ -2585,6 +2599,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   await loadGames();
+  // Actualizările Epic: verificate în fundal, după pornire (legendary are nevoie de câteva secunde)
+  setTimeout(() => checkEpicUpdates(), 8000);
   renderGames();
   renderSidebarTags();
   updateSourceSidebarUi();
@@ -4171,6 +4187,7 @@ function showContextMenu(e, game) {
   if (hideTextEl) {
     hideTextEl.textContent = game.hidden ? t("ctx.unhide") : t("ctx.hide");
   }
+  document.getElementById("ctx-epic-update")?.classList.toggle("hidden", !hasEpicUpdate(game));
 
   const ctxMenu = document.getElementById("custom-context-menu");
   if (!ctxMenu) return;
@@ -4534,6 +4551,7 @@ function renderGames() {
       getSourceBadgeText(game),
       game.protondb_tier || "",
       game.steam_app_id || "",
+      hasEpicUpdate(game) ? 1 : 0,
     ].join("\u0000");
   };
 
@@ -4559,6 +4577,8 @@ function renderGames() {
       statusBadge = `<span class="text-cyan-400 font-bold flex items-center gap-1 shrink-0 ml-1 animate-pulse"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> <span data-installing-badge="${escapeHtml(game.id)}">${label}</span></span>`;
     } else if (!inst) {
       statusBadge = `<span class="text-slate-400 font-bold flex items-center gap-1 shrink-0 ml-1"><i data-lucide="download-cloud" class="w-3.5 h-3.5"></i> ${t("game.status.uninstalled")}</span>`;
+    } else if (hasEpicUpdate(game)) {
+      statusBadge = `<span class="text-amber-400 font-bold flex items-center gap-1 shrink-0 ml-1" title="${escapeHtml(t("epic.update_tooltip", epicUpdates.get(game.id)))}"><i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i> ${t("epic.update_badge")}</span>`;
     }
 
     let mainActionButton = `<button class="btn-play p-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-xl shadow-emerald-500/40"><i data-lucide="play" class="w-5 h-5 fill-current"></i></button>`;
@@ -5145,6 +5165,11 @@ function openEditModal(game = null) {
   if (chkGm) chkGm.checked = game ? (game.use_gamemode !== undefined ? game.use_gamemode : true) : true;
   const chkMh = document.getElementById("chk-mangohud");
   if (chkMh) chkMh.checked = game ? (game.use_mangohud !== undefined ? game.use_mangohud : true) : true;
+  // Salvări în cloud: doar pentru jocurile Epic, pornit implicit
+  const isEpicGame = Boolean(game && (game.id || "").startsWith("epic_"));
+  document.getElementById("epic-cloud-row")?.classList.toggle("hidden", !isEpicGame);
+  const chkCloud = document.getElementById("chk-epic-cloud-saves");
+  if (chkCloud) chkCloud.checked = !isEpicGame || game.epic_cloud_saves !== false;
 
   const selRunner = document.getElementById("select-runner");
   if (selRunner) {
@@ -5932,6 +5957,7 @@ function getBpMainMenuItems(game) {
   const isInst = checkInstalled(game);
   return [
     { id: "play", label: isInst ? t("bp.opt.play") : t("bp.opt.install"), icon: isInst ? "▸" : "↓" },
+    ...(hasEpicUpdate(game) ? [{ id: "epic_update", label: t("epic.update_action") }] : []),
     { id: "favorite", label: game.favorite ? t("bp.opt.rem_fav") : t("bp.opt.add_fav") },
     { id: "manage", label: t("bp.opt.manage"), hasSubmenu: true },
     { id: "properties", label: t("bp.opt.properties") },
@@ -6192,6 +6218,11 @@ async function confirmBpGameDetailsSelection() {
     const selected = mainItems[bpMenuState.mainIdx];
     if (!selected) return;
 
+    if (selected.id === "epic_update") {
+      closeBpGameDetails();
+      startEpicUpdate(game);
+      return;
+    }
     if (selected.id === "play") {
       closeBpGameDetails();
       if (checkInstalled(game)) {
@@ -7183,6 +7214,49 @@ function mergeEpicSyncResult(result) {
 
 let pendingEpicInstallGame = null;
 
+// ---------- Epic: actualizări și salvări în cloud ----------
+// ID joc („epic_<app>”) -> { installed, available } pentru jocurile cu actualizare disponibilă
+const epicUpdates = new Map();
+
+function hasEpicUpdate(game) {
+  return Boolean(game && epicUpdates.has(game.id) && checkInstalled(game));
+}
+
+async function checkEpicUpdates() {
+  const invoke = getInvoke();
+  if (!invoke || !games.some((g) => g.id.startsWith("epic_") && checkInstalled(g))) return;
+  try {
+    const list = await invoke("check_epic_updates");
+    epicUpdates.clear();
+    (list || []).forEach((u) => epicUpdates.set(`epic_${u.app_name}`, u));
+    renderGames();
+    if (isBigPicture) renderBigPicture();
+    if (epicUpdates.size > 0) showToast(t("epic.updates_found", { count: epicUpdates.size }), "info");
+  } catch (e) {
+    console.warn("Verificarea actualizărilor Epic a eșuat:", e);
+  }
+}
+
+// Actualizarea folosește aceeași descărcare (și aceeași bară de progres) ca instalarea
+async function startEpicUpdate(game) {
+  const invoke = getInvoke();
+  if (!invoke || !game) return;
+  if (pausedEpicDownload && !pausedEpicDownload.paused) {
+    showToast(t("epic.download_busy"), "error");
+    return;
+  }
+  pausedEpicDownload = { gameId: game.id, title: game.title, installDir: "", percent: 0, paused: false, update: true };
+  localStorage.setItem("nexus_paused_epic", JSON.stringify(pausedEpicDownload));
+  try {
+    await invoke("install_epic_game", { appName: game.id, gameTitle: game.title, installDir: "", update: true });
+    showToast(t("epic.update_started", { title: game.title }), "info");
+  } catch (err) {
+    pausedEpicDownload = null;
+    localStorage.removeItem("nexus_paused_epic");
+    showToast(String(err), "error");
+  }
+}
+
 async function openEpicInstallModal(game) {
   pendingEpicInstallGame = game;
   const modal = document.getElementById("epic-install-modal");
@@ -7430,6 +7504,10 @@ function setupEventListeners() {
         document.getElementById("custom-context-menu")?.classList.add("hidden");
       });
 
+      document.getElementById("ctx-epic-update")?.addEventListener("click", () => {
+        if (selectedCtxGame) startEpicUpdate(selectedCtxGame);
+        document.getElementById("custom-context-menu")?.classList.add("hidden");
+      });
       document.getElementById("ctx-launch-log")?.addEventListener("click", () => {
         if (selectedCtxGame) openLaunchLogModal(selectedCtxGame);
         document.getElementById("custom-context-menu")?.classList.add("hidden");
@@ -7930,6 +8008,7 @@ function setupEventListeners() {
                           appName: pausedEpicDownload.gameId,
                           gameTitle: pausedEpicDownload.title,
                           installDir: pausedEpicDownload.installDir,
+                          update: Boolean(pausedEpicDownload.update),
                         });
                       } catch (err) {
                         showToast(t("toast.error_generic", { err }), "error");
@@ -7951,8 +8030,11 @@ function setupEventListeners() {
                     if (!invoke) return;
 
                     const wasPaused = Boolean(pausedEpicDownload?.paused);
-                    const appName = pausedEpicDownload?.gameId || null;
-                    const installDir = pausedEpicDownload?.installDir || null;
+                    // La o actualizare NU trimitem jocul / folderul: curățarea descărcărilor parțiale
+                    // ar dezinstala jocul deja instalat
+                    const isUpdate = Boolean(pausedEpicDownload?.update);
+                    const appName = isUpdate ? null : (pausedEpicDownload?.gameId || null);
+                    const installDir = isUpdate ? null : (pausedEpicDownload?.installDir || null);
 
                     const badge = document.getElementById("dl-status-badge");
                     const speedEl = document.getElementById("dl-speed");
@@ -8175,6 +8257,9 @@ function setupEventListeners() {
                             game.cover_url = cover_url;
                             game.use_gamemode = use_gamemode;
                             game.use_mangohud = use_mangohud;
+                            if (game.id.startsWith("epic_")) {
+                              game.epic_cloud_saves = document.getElementById("chk-epic-cloud-saves")?.checked !== false;
+                            }
                             game.env_vars = env_vars;
                             game.gamescope = gamescope;
                             if (isEmulatedGame(game)) {
@@ -8455,6 +8540,7 @@ function setupSourceSidebarListeners() {
         renderSidebarTags();
         if (isBigPicture) renderBigPicture();
         showToast(t("toast.epic_resynced", { name: result.display_name, count: added }), "success");
+        checkEpicUpdates();
       } catch (err) {
         showToast(String(err), "error");
       }

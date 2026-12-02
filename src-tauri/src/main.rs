@@ -21,6 +21,7 @@ use flate2::read::GzDecoder;
 use tar::Archive;
 mod backup;
 mod emulation;
+mod epic_cloud;
 mod launch_log;
 #[cfg(target_os = "linux")]
 mod refresh_rate;
@@ -299,6 +300,20 @@ async fn set_high_refresh_rate(app: AppHandle, enabled: bool) -> Result<bool, St
         let _ = (app, enabled);
         Ok(true)
     }
+}
+
+/// Jocurile Epic instalate prin NexusDeck care au o actualizare disponibilă
+#[tauri::command]
+async fn check_epic_updates() -> Result<Vec<epic_cloud::EpicUpdate>, String> {
+    if !command_exists("legendary") {
+        return Ok(Vec::new());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let _ = sync_session_to_legendary();
+        epic_cloud::check_updates()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Jurnalul ultimei lansări a unui joc (finalul lui, cu datele de autentificare mascate)
@@ -3795,7 +3810,11 @@ const EPIC_BASIC_AUTH: &str =
         app_name: String,
         game_title: String,
         install_dir: String,
+        update: Option<bool>,
     ) -> Result<(), String> {
+        // Actualizarea unui joc deja instalat: `--update-only`, fără dezinstalare înainte și FĂRĂ
+        // curățare la anulare (curățarea rulează `legendary uninstall`, care ar șterge jocul).
+        let is_update = update.unwrap_or(false);
         // Rezervare atomică: verificarea și marcarea se fac într-un singur pas
         if state
             .install_running
@@ -3818,8 +3837,10 @@ const EPIC_BASIC_AUTH: &str =
 
         let clean_app_name = app_name.trim_start_matches("epic_").to_string();
         let resolved_dir = resolve_tilde(&install_dir);
-        fs::create_dir_all(&resolved_dir)
-        .map_err(|e| format!("Nu s-a putut crea folderul de instalare: {}", e))?;
+        if !is_update {
+            fs::create_dir_all(&resolved_dir)
+            .map_err(|e| format!("Nu s-a putut crea folderul de instalare: {}", e))?;
+        }
 
         let pid_arc = state.active_pid.clone();
         let paused_arc = state.is_paused.clone();
@@ -3845,7 +3866,7 @@ const EPIC_BASIC_AUTH: &str =
             );
 
             let local_before = detect_local_epic_installs();
-            if let Some((existing_exe, _)) = local_before.get(&clean_app_name) {
+            if let Some((existing_exe, _)) = local_before.get(&clean_app_name).filter(|_| !is_update) {
                 if !std::path::Path::new(existing_exe).exists() {
                     let _ = Command::new("legendary")
                     .args(["uninstall", &clean_app_name, "--keep-files", "-y"])
@@ -3867,14 +3888,18 @@ const EPIC_BASIC_AUTH: &str =
             .unwrap_or_default();
 
             let mut cmd = Command::new("legendary");
-            cmd.args([
-                "install",
-                &clean_app_name,
-                "--base-path",
-                &resolved_dir,
-                "-y",
-            ])
-            .stdout(Stdio::null())
+            if is_update {
+                cmd.args(["install", &clean_app_name, "--update-only", "-y"]);
+            } else {
+                cmd.args([
+                    "install",
+                    &clean_app_name,
+                    "--base-path",
+                    &resolved_dir,
+                    "-y",
+                ]);
+            }
+            cmd.stdout(Stdio::null())
             .stderr(Stdio::piped());
 
             #[cfg(unix)]
@@ -4031,7 +4056,9 @@ const EPIC_BASIC_AUTH: &str =
 
             if was_stopped {
                 let known_subdir = subdir_arc.lock().unwrap().take();
-                cleanup_epic_partial_files(&clean_app_name, Some(&resolved_dir), known_subdir);
+                if !is_update {
+                    cleanup_epic_partial_files(&clean_app_name, Some(&resolved_dir), known_subdir);
+                }
 
                 let _ = app_handle.emit(
                     "epic-install-progress",
@@ -4041,7 +4068,11 @@ const EPIC_BASIC_AUTH: &str =
                                         title: game_title,
                                         percent: 0.0,
                                         speed: String::new(),
-                                        message: "Descărcare anulată și fișierele parțiale au fost șterse.".into(),
+                                        message: if is_update {
+                                            "Actualizare anulată; jocul rămâne la versiunea instalată.".into()
+                                        } else {
+                                            "Descărcare anulată și fișierele parțiale au fost șterse.".into()
+                                        },
                                         exe_path: None,
                                         wine_prefix: None,
                                         runner_path: None,
@@ -4938,6 +4969,28 @@ fn launch_is_current(game_id: &str, generation: u64) -> bool {
         .unwrap_or(false)
 }
 
+// Acțiuni de rulat la închiderea unui joc (ex. urcarea salvărilor Epic în cloud), după ID-ul jocului
+type SessionEndHook = Box<dyn FnOnce() + Send>;
+fn session_end_hooks() -> &'static Mutex<HashMap<String, SessionEndHook>> {
+    static HOOKS: OnceLock<Mutex<HashMap<String, SessionEndHook>>> = OnceLock::new();
+    HOOKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn run_session_end_hook(game_id: &str) {
+    let hook = session_end_hooks().lock().unwrap_or_else(|e| e.into_inner()).remove(game_id);
+    if let Some(hook) = hook {
+        std::thread::spawn(hook);
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct EpicCloudSyncPayload {
+    game_id: String,
+    /// "download" (înainte de lansare) sau "upload" (după închidere)
+    direction: &'static str,
+    outcome: epic_cloud::SyncOutcome,
+}
+
 // Încheie sesiunea doar dacă lansarea e încă cea curentă. Returnează true dacă a încheiat-o.
 fn finish_launch(
     app: &AppHandle,
@@ -4954,6 +5007,7 @@ fn finish_launch(
     meta.remove(game_id);
     running.lock().unwrap_or_else(|e| e.into_inner()).remove(game_id);
     drop(meta);
+    run_session_end_hook(game_id);
 
     let _ = app.emit(
         "game-status-changed",
@@ -5116,6 +5170,37 @@ fn launch_game_inner(
         let heroic_config = heroic_legendary_config_for(clean_app_name);
         if heroic_config.is_none() {
             let _ = sync_session_to_legendary();
+        }
+
+        // Salvări în cloud (doar jocurile instalate prin NexusDeck; Heroic le sincronizează singur):
+        // înainte de lansare se descarcă salvarea din cloud dacă e mai nouă, după închidere se urcă.
+        if heroic_config.is_none() && game["epic_cloud_saves"].as_bool() != Some(false) {
+            #[cfg(target_os = "windows")]
+            let sync_prefix: Option<String> = None;
+            #[cfg(not(target_os = "windows"))]
+            let sync_prefix: Option<String> = Some(epic_effective_prefix(&game_id, raw_wine_prefix));
+
+            let outcome = epic_cloud::sync_saves(clean_app_name, sync_prefix.as_deref(), false);
+            let _ = app_handle.emit(
+                "epic-cloud-sync",
+                EpicCloudSyncPayload { game_id: game_id.clone(), direction: "download", outcome },
+            );
+
+            let hook_app = app_handle.clone();
+            let hook_game = game_id.clone();
+            let hook_name = clean_app_name.to_string();
+            session_end_hooks().lock().unwrap_or_else(|e| e.into_inner()).insert(
+                game_id.clone(),
+                Box::new(move || {
+                    // Jocul poate scrie salvarea în ultimele momente: o mică pauză înainte de urcare
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    let outcome = epic_cloud::sync_saves(&hook_name, sync_prefix.as_deref(), true);
+                    let _ = hook_app.emit(
+                        "epic-cloud-sync",
+                        EpicCloudSyncPayload { game_id: hook_game, direction: "upload", outcome },
+                    );
+                }),
+            );
         }
 
         #[cfg(target_os = "windows")]
@@ -5893,6 +5978,8 @@ fn kill_game_process_blocking(
         let pid = running.lock().unwrap_or_else(|e| e.into_inner()).remove(&game_id);
         (pid, elapsed)
     };
+
+    run_session_end_hook(&game_id);
 
     #[allow(unused_mut)]
     let mut killed_any = removed_pid.is_some();
@@ -6775,6 +6862,7 @@ fn main() {
         create_rom_folders,
         open_rom_folder,
         get_launch_log,
+        check_epic_updates,
         set_high_refresh_rate,
         open_launch_log,
         import_bios,

@@ -1371,7 +1371,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.4.3</span>
+          <span>v1.4.4</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -1874,6 +1874,11 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
               <input type="checkbox" id="chk-mangohud" checked class="rounded"> <span data-i18n="modal.game.mangohud">Enable MangoHud (needs installation)</span>
             </label>
           </div>
+          <div id="epic-cloud-row" class="hidden flex items-center gap-6 pt-2">
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300" data-i18n-title="epic.cloud_saves_hint" title="Downloads the newer cloud save before launch and uploads it after you quit.">
+              <input type="checkbox" id="chk-epic-cloud-saves" checked class="rounded"> <span data-i18n="epic.cloud_saves">Sync saves with the Epic cloud</span>
+            </label>
+          </div>
 <!-- Secțiune Avansată Interactivă -->
 <div class="mt-4 pt-4 border-t border-slate-800/60">
   <button type="button" id="btn-toggle-advanced" class="w-full flex items-center justify-between text-xs font-bold text-indigo-400 uppercase tracking-wider bg-slate-900/80 hover:bg-slate-900 px-3 py-2.5 rounded-xl border border-slate-800/80 transition">
@@ -2302,7 +2307,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.4.3</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.4.4</span>
       </div>
     </div>
     <button
@@ -2440,6 +2445,9 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
         <i data-lucide="folder-open" class="w-4 h-4 text-amber-400"></i> <span data-i18n="ctx.browse">Browse Game Files</span>
       </button>
 
+      <button id="ctx-epic-update" class="hidden w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 hover:text-white flex items-center gap-2.5">
+        <i data-lucide="arrow-up-circle" class="w-4 h-4 text-amber-400"></i> <span data-i18n="epic.update_action">Update game</span>
+      </button>
       <button id="ctx-launch-log" class="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 hover:text-white flex items-center gap-2.5">
         <i data-lucide="scroll-text" class="w-4 h-4 text-slate-400"></i> <span data-i18n="ctx.launch_log">Last launch log</span>
       </button>
@@ -2646,7 +2654,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             <h3 class="text-xl font-black text-white tracking-wider">NEXUS<span class="text-cyan-400">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
             <span class="inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/50">
-              v1.4.3
+              v1.4.4
             </span>
           </div>
 
@@ -2661,7 +2669,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             </div>
             <div class="linux-only flex justify-between items-center">
               <span class="text-slate-400" data-i18n="modal.about.runner">Runner Integration:</span>
-              <span class="font-mono text-emerald-400 font-bold">Wine / Proton / Lutris</span>
+              <span class="font-mono text-emerald-400 font-bold">Wine / Proton</span>
             </div>
           </div>
 
