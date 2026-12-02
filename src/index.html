@@ -1371,7 +1371,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.4.6</span>
+          <span>v1.5.0</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -1811,6 +1811,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
       <span data-i18n="backup_section_title">Save Backups</span>
     </h4>
   </div>
+  <p id="backup-emu-note" class="hidden text-[11px] text-amber-400/90 leading-snug" data-i18n="backup_emu_note">For emulated games, this is the emulator's save folder: it holds the saves of all its games, and a restore brings all of them back to that moment.</p>
 
   <div>
     <label data-i18n="backup_save_path_label" class="block text-slate-400 mb-1">Save Folder Path</label>
@@ -1998,6 +1999,15 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
       </div>
       <div id="env-vars-list" class="space-y-2"></div>
     </div>
+<!-- Comenzi înainte de lansare / după închidere -->
+<div class="pt-3 border-t border-slate-800/80 space-y-2">
+  <div class="text-xs font-bold text-slate-300 uppercase tracking-wider" data-i18n="modal.game.hooks_title">Launch Scripts</div>
+  <p class="text-[11px] text-slate-500" data-i18n="modal.game.hooks_desc">Shell commands. The game's ID, title, executable and prefix are available as $NEXUSDECK_GAME_ID, $NEXUSDECK_GAME_TITLE, $NEXUSDECK_GAME_EXE and $NEXUSDECK_WINEPREFIX.</p>
+  <label class="block text-slate-400 text-xs" data-i18n="modal.game.pre_launch">Before launch (NexusDeck waits for it, up to 2 minutes)</label>
+  <input type="text" id="inp-pre-launch" spellcheck="false" placeholder="e.g. ~/scripts/mount-nas.sh" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-300 font-mono text-xs">
+  <label class="block text-slate-400 text-xs" data-i18n="modal.game.post_exit">After the game closes</label>
+  <input type="text" id="inp-post-exit" spellcheck="false" placeholder="e.g. notify-send &quot;$NEXUSDECK_GAME_TITLE closed&quot;" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-300 font-mono text-xs">
+</div>
 <!-- Profile Import / Export -->
 <div class="pt-3 border-t border-slate-800/80 grid grid-cols-2 gap-3">
   <button
@@ -2307,7 +2317,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.4.6</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.0</span>
       </div>
     </div>
     <button
@@ -2591,6 +2601,38 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
       </div>
     </div>
 
+    <div id="gog-login-modal" class="modal-overlay hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="modal-box w-full max-w-md glass-panel rounded-2xl border border-slate-700/80 p-6 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <i data-lucide="box" class="w-5 h-5 text-pink-400"></i> <span data-i18n="modal.gog.title">Login to GOG</span>
+          </h2>
+          <button id="close-gog-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+
+        <div class="space-y-3 text-xs text-slate-300">
+          <p class="text-slate-400 leading-relaxed" data-i18n="modal.gog.desc">
+            Open the GOG login page and sign in. You will land on an empty page: copy its whole address from the address bar and paste it below.
+          </p>
+
+          <a id="btn-open-gog-auth" href="https://auth.gog.com/auth?client_id=46899977096215655&amp;redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&amp;response_type=code&amp;layout=client2" target="_blank" class="w-full py-2.5 bg-pink-600 hover:bg-pink-500 font-bold text-white rounded-xl flex items-center justify-center gap-2 transition">
+            <i data-lucide="external-link" class="w-4 h-4"></i> <span data-i18n="modal.gog.open_btn">Open GOG Login Page</span>
+          </a>
+
+          <div class="pt-2">
+            <label class="block text-slate-400 mb-1 font-semibold" data-i18n="modal.gog.code_label">Paste the page address (or the code):</label>
+            <input type="text" id="inp-gog-code" placeholder="https://embed.gog.com/on_login_success?origin=client&amp;code=..." class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white font-mono text-xs">
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button id="btn-submit-gog-auth" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-5 py-2 rounded-xl transition text-xs flex items-center gap-1.5">
+            <i data-lucide="check" class="w-4 h-4"></i> <span data-i18n="modal.epic.submit">Authenticate & Fetch Library</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- INSTALLER MODAL -->
     <div id="installer-modal" class="modal-overlay hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
       <div class="modal-box w-full max-w-lg glass-panel rounded-2xl border border-slate-700/80 p-6 space-y-4 shadow-2xl">
@@ -2657,7 +2699,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             <h3 class="text-xl font-black text-white tracking-wider">NEXUS<span class="text-cyan-400">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
             <span class="inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/50">
-              v1.4.6
+              v1.5.0
             </span>
           </div>
 

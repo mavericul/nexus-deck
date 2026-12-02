@@ -697,6 +697,113 @@ fn standalone_bios_dir(emu: &InstalledEmulator) -> Option<PathBuf> {
     })
 }
 
+/// Citește o valoare din `retroarch.cfg` (`cheie = "valoare"`)
+fn retroarch_cfg_value(cfg_dir: &Path, key: &str) -> Option<String> {
+    let text = fs::read_to_string(cfg_dir.join("retroarch.cfg")).ok()?;
+    text.lines().find_map(|line| {
+        let (k, v) = line.split_once('=')?;
+        (k.trim() == key).then(|| v.trim().trim_matches('"').to_string())
+    })
+}
+
+/// Folderul de salvări al emulatorului folosit pentru un sistem (memory card-uri, `saves` etc.),
+/// pentru backup. E comun tuturor jocurilor acelui emulator. `None` dacă nu se poate stabili
+/// (ex. RetroArch configurat să salveze lângă ROM-uri, sau emulatoare care fac asta implicit).
+pub fn emulator_save_dir(system_id: &str, emulator_override: Option<&str>) -> Option<PathBuf> {
+    let sys = system_def(system_id)?;
+    let cfg = load_config();
+    let installed = detect_emulators();
+    let preferred = emulator_override
+        .filter(|e| !e.is_empty())
+        .map(str::to_string)
+        .or_else(|| cfg.systems.get(sys.id).and_then(|c| c.emulator.clone()));
+    let emu = resolve_emulator(sys, preferred.as_deref(), &installed)?;
+    save_dir_candidates(emu, sys.id).into_iter().find(|d| d.is_dir())
+}
+
+fn save_dir_candidates(emu: &InstalledEmulator, system_id: &str) -> Vec<PathBuf> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    let docs = dirs::document_dir().unwrap_or_else(|| home.join("Documents"));
+    let exe_dir = Path::new(&emu.target).parent().map(Path::to_path_buf).unwrap_or_default();
+    let flatpak = emu.kind == InstallKind::Flatpak;
+    let mut out = Vec::new();
+    match emu.id.as_str() {
+        "retroarch" => {
+            for cfg_dir in retroarch_config_dirs(emu) {
+                match retroarch_cfg_value(&cfg_dir, "savefile_directory").as_deref() {
+                    // „default” = salvările stau lângă ROM-uri: nu facem backup la folderul cu jocuri
+                    Some("default") | Some("") => {}
+                    Some(v) if v.starts_with(":/") || v.starts_with(":\\") => out.push(cfg_dir.join(&v[2..])),
+                    Some(v) => out.push(expand_tilde(v)),
+                    None => out.push(cfg_dir.join("saves")),
+                }
+            }
+        }
+        "duckstation" => {
+            out.push(exe_dir.join("memcards"));
+            if flatpak {
+                out.push(home.join(".var/app/org.duckstation.DuckStation/config/duckstation/memcards"));
+            }
+            out.push(home.join(".local/share/duckstation/memcards"));
+            out.push(docs.join("DuckStation").join("memcards"));
+        }
+        "pcsx2" => {
+            out.push(exe_dir.join("memcards"));
+            if flatpak {
+                out.push(home.join(".var/app/net.pcsx2.PCSX2/config/PCSX2/memcards"));
+            }
+            out.push(home.join(".config/PCSX2/memcards"));
+            out.push(docs.join("PCSX2").join("memcards"));
+        }
+        "ppsspp" => {
+            out.push(exe_dir.join("memstick/PSP/SAVEDATA"));
+            if flatpak {
+                out.push(home.join(".var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA"));
+            }
+            out.push(home.join(".config/ppsspp/PSP/SAVEDATA"));
+            out.push(docs.join("PPSSPP").join("PSP").join("SAVEDATA"));
+        }
+        "dolphin" => {
+            let sub = if system_id == "wii" { "Wii/title" } else { "GC" };
+            out.push(exe_dir.join("User").join(sub));
+            if flatpak {
+                out.push(home.join(".var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu").join(sub));
+            }
+            out.push(home.join(".local/share/dolphin-emu").join(sub));
+            out.push(docs.join("Dolphin Emulator").join(sub));
+        }
+        "cemu" => {
+            out.push(exe_dir.join("mlc01/usr/save"));
+            if flatpak {
+                out.push(home.join(".var/app/info.cemu.Cemu/data/Cemu/mlc01/usr/save"));
+            }
+            out.push(home.join(".local/share/Cemu/mlc01/usr/save"));
+        }
+        "ryujinx" => {
+            out.push(exe_dir.join("portable/bis/user/save"));
+            if flatpak {
+                out.push(home.join(".var/app/io.github.ryubing.Ryujinx/config/Ryujinx/bis/user/save"));
+            }
+            out.push(home.join(".config/Ryujinx/bis/user/save"));
+            if let Some(appdata) = dirs::config_dir() {
+                out.push(appdata.join("Ryujinx/bis/user/save"));
+            }
+        }
+        "rpcs3" => {
+            out.push(exe_dir.join("dev_hdd0/home/00000001/savedata"));
+            if flatpak {
+                out.push(home.join(".var/app/net.rpcs3.RPCS3/config/rpcs3/dev_hdd0/home/00000001/savedata"));
+            }
+            out.push(home.join(".config/rpcs3/dev_hdd0/home/00000001/savedata"));
+        }
+        // melonDS, xemu, Xenia: salvările stau lângă ROM sau într-o imagine de disc
+        _ => {}
+    }
+    // Calea executabilului e goală pentru Flatpak: candidații relativi la ea nu au sens
+    out.retain(|p| p.is_absolute());
+    out
+}
+
 /// Folderul în care emulatorul folosit pentru sistem își caută BIOS-ul.
 pub fn bios_target_dir(system_id: &str) -> Result<PathBuf, String> {
     let sys = system_def(system_id).ok_or("Sistem necunoscut.")?;
@@ -1340,6 +1447,21 @@ pub fn scan_all() -> Vec<ScannedRom> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retroarch_save_folder_follows_its_config() {
+        let d = std::env::temp_dir().join(format!("nd_rasave_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("saves")).unwrap();
+        fs::write(d.join("retroarch.cfg"), "savefile_directory = \":/saves\"\n").unwrap();
+        let ra = InstalledEmulator { id: "retroarch".into(), name: "RetroArch".into(), kind: InstallKind::Native, target: d.join("retroarch").to_string_lossy().to_string(), manual: true };
+        let found = save_dir_candidates(&ra, "snes");
+        fs::write(d.join("retroarch.cfg"), "savefile_directory = \"default\"\n").unwrap();
+        let next_to_roms = save_dir_candidates(&ra, "snes");
+        let _ = fs::remove_dir_all(&d);
+        assert_eq!(found, vec![d.join("saves")]);
+        assert!(next_to_roms.is_empty(), "salvările lângă ROM-uri nu se salvează (folderul ar conține jocurile)");
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("nd_{}_{}", tag, std::process::id()));

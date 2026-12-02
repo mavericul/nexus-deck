@@ -22,11 +22,14 @@ use tar::Archive;
 mod backup;
 mod emulation;
 mod epic_cloud;
+mod gog;
 mod launch_log;
 #[cfg(target_os = "linux")]
 mod refresh_rate;
 #[cfg(target_os = "linux")]
 mod exit_combo;
+#[cfg(target_os = "windows")]
+mod exit_combo_windows;
 mod quick_settings;
 
 
@@ -321,6 +324,128 @@ fn prefix_base_dir(custom: Option<&str>) -> PathBuf {
         Some(c) => PathBuf::from(resolve_tilde(c)),
         None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Games").join("Prefixes"),
     }
+}
+
+// -----------------------------------------------------------------------------
+// GOG
+// -----------------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct GogSyncResult {
+    username: String,
+    games: Vec<gog::GogGame>,
+}
+
+#[tauri::command]
+fn gog_status() -> Option<String> {
+    gog::load_session().map(|s| s.username)
+}
+
+#[tauri::command]
+async fn login_gog(state: tauri::State<'_, AppHttpClient>, code: String) -> Result<GogSyncResult, String> {
+    let session = gog::login(&state.client, &code).await?;
+    let games = gog::library(&state.client).await?;
+    Ok(GogSyncResult { username: session.username, games })
+}
+
+#[tauri::command]
+async fn sync_gog_games(state: tauri::State<'_, AppHttpClient>) -> Result<GogSyncResult, String> {
+    let games = gog::library(&state.client).await?;
+    let username = gog::load_session().map(|s| s.username).unwrap_or_default();
+    Ok(GogSyncResult { username, games })
+}
+
+#[tauri::command]
+fn logout_gog() {
+    gog::logout();
+}
+
+/// Descarcă instalatorul oficial GOG și îl rulează silențios. Progresul: evenimentul `gog-install-progress`.
+#[tauri::command]
+async fn install_gog_game(
+    app_handle: AppHandle,
+    state: tauri::State<'_, AppHttpClient>,
+    product_id: String,
+    game_title: String,
+    install_dir: Option<String>,
+    prefix_base: Option<String>,
+) -> Result<gog::GogGame, String> {
+    if product_id.is_empty() || !product_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("ID GOG invalid.".into());
+    }
+    let base_dir = match install_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(resolve_tilde(d)),
+        None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Games").join("GOG"),
+    };
+    #[cfg(target_os = "windows")]
+    let (wine_prefix, wine_bin): (Option<PathBuf>, Option<String>) = {
+        let _ = &prefix_base;
+        (None, None)
+    };
+    #[cfg(not(target_os = "windows"))]
+    let (wine_prefix, wine_bin) = {
+        let runners = collect_available_runners();
+        let best = runners
+            .iter()
+            .find(|r| r.name.starts_with("Proton GE"))
+            .or_else(|| runners.iter().find(|r| r.name.starts_with("NexusDeck GE")))
+            .or_else(|| runners.iter().find(|r| r.name.starts_with("Lutris")))
+            .or_else(|| runners.first())
+            .map(|r| r.path.clone());
+        (Some(prefix_base_dir(prefix_base.as_deref()).join("GOG").join(&product_id)), best)
+    };
+    let req = gog::InstallRequest { product_id: product_id.clone(), title: game_title.clone(), base_dir, wine_prefix, wine_bin };
+    let handle = app_handle.clone();
+    let emit = move |p: gog::GogInstallProgress| {
+        let _ = handle.emit("gog-install-progress", p);
+    };
+    let result = gog::install(&state.client, req, emit.clone()).await;
+    let base = gog::GogInstallProgress {
+        product_id,
+        title: game_title,
+        status: String::new(),
+        percent: 0.0,
+        message: String::new(),
+        game: None,
+    };
+    match &result {
+        Ok(game) => emit(gog::GogInstallProgress { status: "completed".into(), percent: 100.0, game: Some(game.clone()), ..base }),
+        Err(e) if e == "cancelled" => emit(gog::GogInstallProgress { status: "cancelled".into(), ..base }),
+        Err(e) => emit(gog::GogInstallProgress { status: "error".into(), message: e.clone(), ..base }),
+    }
+    result
+}
+
+#[tauri::command]
+fn cancel_gog_install() {
+    gog::request_cancel();
+}
+
+/// Șterge un joc GOG instalat prin NexusDeck (folderul jocului și prefixul lui)
+#[tauri::command]
+async fn uninstall_gog_game(install_path: String, wine_prefix: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = PathBuf::from(&install_path);
+        if !dir.is_dir() {
+            return Err("Folderul jocului nu există.".to_string());
+        }
+        let is_gog_dir = fs::read_dir(&dir)
+            .map(|rd| rd.flatten().any(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                (n.starts_with("goggame-") && n.ends_with(".info")) || n == "start.sh" || n == "gameinfo"
+            }))
+            .unwrap_or(false);
+        if !is_gog_dir {
+            return Err("Folderul nu pare a fi un joc GOG; nu a fost șters.".to_string());
+        }
+        remove_dir_if_safe(&dir);
+        if let Some(prefix) = wine_prefix.filter(|p| p.contains("/GOG/")) {
+            remove_dir_if_safe(Path::new(&prefix));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Jocurile Epic instalate prin NexusDeck care au o actualizare disponibilă
@@ -4894,6 +5019,30 @@ fn find_layer_dirs(runner_path: &str, subdir: &str, lutris_name: &str) -> Option
 }
 
 #[cfg(not(target_os = "windows"))]
+/// Wine-ul din Proton (`files/bin/wine`) rulat direct, fără scriptul `proton`: bibliotecile vkd3d ale
+/// lui Wine (`libvkd3d-1.dll`, cerut de wined3d, deci de d3d9/d3d11 fără DXVK) stau în `files/lib/vkd3d`,
+/// pe care doar scriptul îl adaugă în WINEDLLPATH. Fără el, jocurile DirectX picau cu c0000135.
+fn proton_wine_dll_path(runner: &str) -> Option<String> {
+    let files = Path::new(runner).parent()?.parent()?;
+    let dirs: Vec<String> = ["lib64/vkd3d", "lib/vkd3d"]
+        .iter()
+        .map(|d| files.join(d))
+        .filter(|d| d.is_dir())
+        .map(|d| d.to_string_lossy().to_string())
+        .collect();
+    if dirs.is_empty() {
+        return None;
+    }
+    let mut all = dirs;
+    if let Ok(existing) = std::env::var("WINEDLLPATH") {
+        if !existing.is_empty() {
+            all.push(existing);
+        }
+    }
+    Some(all.join(":"))
+}
+
+#[cfg(not(target_os = "windows"))]
 /// Copiază DLL-urile stratului în prefix doar unde lipsesc sau unde e substitutul lui Wine.
 /// Un DLL real existent (pus de Lutris, de winetricks sau de utilizator) nu se atinge.
 fn install_layer_into_prefix(prefix: &Path, dlls: &[&str], x64_src: &Path, x32_src: Option<&Path>) {
@@ -5001,15 +5150,101 @@ fn launch_is_current(game_id: &str, generation: u64) -> bool {
 
 // Acțiuni de rulat la închiderea unui joc (ex. urcarea salvărilor Epic în cloud), după ID-ul jocului
 type SessionEndHook = Box<dyn FnOnce() + Send>;
-fn session_end_hooks() -> &'static Mutex<HashMap<String, SessionEndHook>> {
-    static HOOKS: OnceLock<Mutex<HashMap<String, SessionEndHook>>> = OnceLock::new();
+fn session_end_hooks() -> &'static Mutex<HashMap<String, Vec<SessionEndHook>>> {
+    static HOOKS: OnceLock<Mutex<HashMap<String, Vec<SessionEndHook>>>> = OnceLock::new();
     HOOKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn add_session_end_hook(game_id: &str, hook: SessionEndHook) {
+    session_end_hooks()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(game_id.to_string())
+        .or_default()
+        .push(hook);
+}
+
 fn run_session_end_hook(game_id: &str) {
-    let hook = session_end_hooks().lock().unwrap_or_else(|e| e.into_inner()).remove(game_id);
-    if let Some(hook) = hook {
+    let hooks = session_end_hooks().lock().unwrap_or_else(|e| e.into_inner()).remove(game_id);
+    for hook in hooks.unwrap_or_default() {
         std::thread::spawn(hook);
+    }
+}
+
+/// Comenzile utilizatorului înainte de lansare / după închidere (prin `sh -c` sau `cmd /C`), cu
+/// informații despre joc în variabile de mediu. Întoarce (reușită, ieșire).
+fn run_user_hook_command(command: &str, env: &[(String, String)], timeout: std::time::Duration) -> (bool, String) {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", command]);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = {
+        use std::os::unix::process::CommandExt;
+        let mut c = Command::new("sh");
+        c.args(["-c", command]);
+        // Grup de procese propriu: la depășirea timpului se opresc și programele pornite de comandă
+        c.process_group(0);
+        c
+    };
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return (false, format!("nu a putut porni: {}", e)),
+    };
+    let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
+    let readers = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut text = String::new();
+        if let Some(o) = out.as_mut() {
+            let _ = o.read_to_string(&mut text);
+        }
+        if let Some(e) = err.as_mut() {
+            let _ = e.read_to_string(&mut text);
+        }
+        text
+    });
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if start.elapsed() > timeout => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    extern "C" {
+                        fn kill(pid: i32, sig: i32) -> i32;
+                    }
+                    // pid negativ = tot grupul de procese (SIGKILL = 9)
+                    unsafe {
+                        kill(-(child.id() as i32), 9);
+                    }
+                }
+                #[cfg(target_os = "windows")]
+                let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &child.id().to_string()]).output();
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => break None,
+        }
+    };
+    let mut text = readers.join().unwrap_or_default();
+    match status {
+        Some(st) if st.success() => (true, text),
+        Some(st) => {
+            text.push_str(&format!("\n(comanda s-a încheiat cu {})", describe_exit(&st)));
+            (false, text)
+        }
+        None => {
+            text.push_str(&format!("\n(comanda a fost oprită după {} s)", timeout.as_secs()));
+            (false, text)
+        }
     }
 }
 
@@ -5219,8 +5454,8 @@ fn launch_game_inner(
             let hook_app = app_handle.clone();
             let hook_game = game_id.clone();
             let hook_name = clean_app_name.to_string();
-            session_end_hooks().lock().unwrap_or_else(|e| e.into_inner()).insert(
-                game_id.clone(),
+            add_session_end_hook(
+                &game_id,
                 Box::new(move || {
                     // Jocul poate scrie salvarea în ultimele momente: o mică pauză înainte de urcare
                     std::thread::sleep(std::time::Duration::from_secs(3));
@@ -5578,6 +5813,11 @@ fn launch_game_inner(
                 if is_wine && !wine_prefix.is_empty() {
                     cmd.env("WINEPREFIX", &wine_prefix);
                 }
+                if is_wine {
+                    if let Some(dll_path) = proton_wine_dll_path(&runner) {
+                        cmd.env("WINEDLLPATH", dll_path);
+                    }
+                }
 
                 if let Some(envs) = &env_vars {
                     for (key, value) in envs {
@@ -5689,15 +5929,56 @@ fn launch_game_inner(
     // păstrăm coada ca să putem explica de ce a eșuat o lansare care pică imediat.
     cmd.stderr(Stdio::piped());
 
+    // Comenzile utilizatorului: înainte de lansare (se așteaptă, cel mult 2 minute) și după închidere
+    let hook_env: Vec<(String, String)> = vec![
+        ("NEXUSDECK_GAME_ID".into(), game_id.clone()),
+        ("NEXUSDECK_GAME_TITLE".into(), game["title"].as_str().unwrap_or("").to_string()),
+        ("NEXUSDECK_GAME_EXE".into(), exe_path.clone()),
+        ("NEXUSDECK_WINEPREFIX".into(), wine_prefix.clone()),
+    ];
+    let pre_hook_report = game["pre_launch_command"]
+        .as_str()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(|pre| {
+            eprintln!("[NexusDeck] comandă înainte de lansare: {}", pre);
+            let (ok, output) = run_user_hook_command(pre, &hook_env, std::time::Duration::from_secs(120));
+            format!(
+                "--- comandă înainte de lansare ({}) ---\n$ {}\n{}\n",
+                if ok { "reușită" } else { "eșuată" },
+                pre,
+                output.trim_end()
+            )
+        });
+    if let Some(post) = game["post_exit_command"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        let post = post.to_string();
+        let env = hook_env.clone();
+        add_session_end_hook(
+            &game_id,
+            Box::new(move || {
+                eprintln!("[NexusDeck] comandă după închidere: {}", post);
+                let (ok, output) = run_user_hook_command(&post, &env, std::time::Duration::from_secs(300));
+                if !ok {
+                    eprintln!("[NexusDeck] comanda după închidere a eșuat: {}", output.trim_end());
+                }
+            }),
+        );
+    }
+
     let launch_log: Option<Arc<launch_log::LaunchLog>> =
-        launch_log::LaunchLog::start(&game_id, game["title"].as_str().unwrap_or(""), &cmd).map(Arc::new);
+        launch_log::LaunchLog::start(&game_id, game["title"].as_str().unwrap_or(""), &cmd, pre_hook_report.as_deref())
+            .map(Arc::new);
 
     let start_time = Instant::now();
     let mut child = cmd.spawn().map_err(|e| format!("Eroare la lansare: {}", e))?;
     let pid = child.id();
 
-    #[cfg(not(target_os = "linux"))]
-    let _ = watch_exit_combo; // pe Windows încă nu există combinația de ieșire
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let _ = watch_exit_combo;
+    #[cfg(target_os = "windows")]
+    if watch_exit_combo {
+        exit_combo_windows::watch(pid, move || exit_combo_windows::stop_tree(pid));
+    }
     #[cfg(target_os = "linux")]
     if watch_exit_combo {
         exit_combo::watch(pid, move || {
@@ -6861,6 +7142,13 @@ fn main() {
         get_steam_app_title,
         login_epic_games,
         sync_epic_games,
+        gog_status,
+        login_gog,
+        sync_gog_games,
+        logout_gog,
+        install_gog_game,
+        cancel_gog_install,
+        uninstall_gog_game,
         check_legendary_status,
         install_epic_game,
         get_epic_game_disk_info,
@@ -6917,6 +7205,23 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    #[cfg(unix)]
+    fn user_hook_commands_get_the_game_info_and_report_failures() {
+        let env = vec![("NEXUSDECK_GAME_TITLE".to_string(), "Fall Guys".to_string())];
+        let (ok, out) = run_user_hook_command("echo \"pornește $NEXUSDECK_GAME_TITLE\"", &env, std::time::Duration::from_secs(5));
+        assert!(ok);
+        assert!(out.contains("pornește Fall Guys"));
+        let (ok, out) = run_user_hook_command("echo eroare >&2; exit 3", &env, std::time::Duration::from_secs(5));
+        assert!(!ok);
+        assert!(out.contains("eroare") && out.contains("3"));
+        let started = Instant::now();
+        let (ok, out) = run_user_hook_command("sleep 30", &env, std::time::Duration::from_millis(300));
+        assert!(!ok && out.contains("oprită"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
     use super::*;
 
     #[test]

@@ -1,6 +1,6 @@
 # NexusDeck Documentation
 
-NexusDeck is a game launcher for Linux and Windows. It brings Steam, Epic Games, Lutris, your own
+NexusDeck is a game launcher for Linux and Windows. It brings Steam, Epic Games, GOG, Lutris, your own
 Windows/native games and emulated console games into one library, with a desktop interface for mouse
 and keyboard and a fullscreen **Big Picture** interface for controllers.
 
@@ -9,10 +9,11 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 | Guide | What it covers |
 |---|---|
 | [Getting started](getting-started.md) | Installation, dependencies, first launch, updates, where NexusDeck stores its data |
-| [Your library](library.md) | Game sources (Steam, Epic, Lutris, custom), sidebar, search, sorting, collections, the context menu |
+| [Your library](library.md) | Game sources (Steam, Epic, GOG, Lutris, custom), sidebar, search, sorting, collections, the context menu |
 | [Game settings](game-settings.md) | Per-game configuration: Wine/Proton runner, prefix, tweaks, Gamescope, DLL overrides, environment variables, profiles, Wine tools |
 | [Wine & Proton runners](runners.md) | Runner Manager, downloading GE-Proton, the default runner, installing Windows games from a setup `.exe` |
 | [Epic Games](epic-games.md) | Login, installing, downloads, updates, cloud saves, Heroic integration |
+| [GOG](gog.md) | Login, installing from GOG's installers, Heroic integration, uninstalling |
 | [Emulation](emulation.md) | Supported systems and emulators, ROM folders, Emulator Manager, RetroArch cores, BIOS files, quitting with the controller |
 | [Big Picture mode](big-picture.md) | Controller navigation, tabs, the two-level library, on-screen keyboard, game options, quick settings |
 | [Save backups](backups.md) | Backing up and restoring game saves |
@@ -22,9 +23,11 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 ## Feature overview
 
 **Library**
-- Steam games (installed and not installed), with titles and artwork filled in automatically and ProtonDB ratings on Linux
+- Steam games (installed and not installed), with titles and artwork filled in automatically
+- ProtonDB ratings on Linux for Steam, Epic and GOG games
 - Epic Games library through [legendary](https://github.com/derrod/legendary): install, pause/resume, update, uninstall, cloud saves
-- Epic games installed by Heroic are detected and launched with Heroic's settings
+- GOG library: install from GOG's official installers, uninstall, and launch GOG games installed by Heroic
+- Epic and GOG games installed by Heroic are detected and launched with Heroic's settings
 - Lutris library import
 - Custom games: any Windows `.exe` or native executable, or install a game from its setup `.exe`
 - Emulated games from ROM folders (23 systems, from NES to Xbox 360)

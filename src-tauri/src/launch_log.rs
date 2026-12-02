@@ -86,7 +86,7 @@ fn is_secret_key(key: &str) -> bool {
 
 impl LaunchLog {
     /// Începe jurnalul unei lansări: antetul cu jocul, comanda, folderul de lucru și mediul setat.
-    pub fn start(game_id: &str, title: &str, cmd: &Command) -> Option<LaunchLog> {
+    pub fn start(game_id: &str, title: &str, cmd: &Command, before_output: Option<&str>) -> Option<LaunchLog> {
         let path = log_path(game_id)?;
         fs::create_dir_all(path.parent()?).ok()?;
         let mut file = OpenOptions::new().create(true).write(true).truncate(true).open(&path).ok()?;
@@ -118,6 +118,9 @@ impl LaunchLog {
             header.push_str("Mediu setat de NexusDeck:\n");
             header.push_str(&envs.join("\n"));
             header.push('\n');
+        }
+        if let Some(section) = before_output {
+            header.push_str(section);
         }
         header.push_str("--- ieșirea jocului (stderr) ---\n");
         file.write_all(header.as_bytes()).ok()?;

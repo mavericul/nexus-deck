@@ -9,7 +9,7 @@
   - **Sources**: Steam, Epic Games, GOG Galaxy, Lutris / Wine, Emulation, each with its game count.
   - **Collections**: your tags.
   - **Management**: Runner Manager, Emulator Manager, Launcher Config.
-  - **Downloads**: the active Epic download, with pause, resume and cancel.
+  - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel.
 - **Library area**: the games of the current view, as a grid of cards or as a list.
 
 ## Game sources
@@ -39,7 +39,9 @@ Refresh them with **Scan** next to Lutris / Wine.
 
 ### GOG Galaxy
 
-The GOG entry is a placeholder. GOG integration is planned but not available yet.
+Log in with the **Login** button next to GOG Galaxy. Your whole GOG library appears, installed or not, and
+GOG games are installed from GOG's official installers. GOG games installed by Heroic are detected too.
+Everything about GOG is in [GOG](gog.md).
 
 ### Emulation
 

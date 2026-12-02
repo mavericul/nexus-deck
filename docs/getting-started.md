@@ -38,8 +38,9 @@ can copy and run yourself. It opens automatically at startup while something is 
 1. **Steam and Lutris** games are found automatically. To refresh them later, use the button next to Steam
    or Lutris in the sidebar, or right-click the source and choose **Resync Library**.
 2. **Epic Games**: click **Login** next to Epic Games in the sidebar. See [Epic Games](epic-games.md).
-3. **Your own games**: **Add Game** in the top bar. See [Your library](library.md#adding-your-own-games).
-4. **Emulation**: click **Setup** next to Emulation in the sidebar. See [Emulation](emulation.md).
+3. **GOG**: click **Login** next to GOG Galaxy. See [GOG](gog.md).
+4. **Your own games**: **Add Game** in the top bar. See [Your library](library.md#adding-your-own-games).
+5. **Emulation**: click **Setup** next to Emulation in the sidebar. See [Emulation](emulation.md).
 
 ## Updating NexusDeck
 
@@ -63,6 +64,9 @@ On Linux, automatic updates work for the AppImage.
 | `~/.local/share/nexusdeck/prefixes/` | Prefixes for Windows emulators run through Wine (Xenia) |
 | `~/Games/Prefixes/<game>` | Prefixes created by the setup installer |
 | `~/Games/Prefixes/Epic/<game>` | Default prefixes of Epic games |
+| `~/.config/nexusdeck/gog_session.json` | Your GOG login |
+| `~/Games/GOG/<title>` | GOG games installed through NexusDeck |
+| `~/Games/Prefixes/GOG/<game id>` | Prefixes of GOG games |
 
 **Windows:** the same files live under `%APPDATA%\nexusdeck\`.
 
@@ -78,4 +82,3 @@ NexusDeck runs on both, but some features exist only on Linux, where games run t
 - ProtonDB ratings
 - Big Picture quick settings for volume, brightness, Wi-Fi, Bluetooth and dependencies
 - Installing emulators from Flathub
-- Quitting standalone emulators with Select + Start (RetroArch's own combo works everywhere)

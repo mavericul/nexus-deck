@@ -52,6 +52,14 @@ uses them.
 - Games whose save location legendary can't work out are skipped.
 - Games installed through Heroic are synced by Heroic, not NexusDeck.
 
+### A GOG installation fails
+
+- The error notification tells you at which step it failed. If the installer finished but the game's
+  executable wasn't found, the installer most likely failed inside Wine: install a recent GE-Proton
+  ([Runners](runners.md)), which NexusDeck prefers for installers, and try again.
+- If the GOG session has expired, log in again with the **Login** button.
+- Make sure the games folder has room for both the installer and the installed game.
+
 ### An emulated game doesn't start
 
 - **The emulator closes immediately**: open the launch log. A missing BIOS, core or firmware is the most
@@ -77,7 +85,8 @@ GameMode can't reach into Flatpak apps through `gamemoderun`; RetroArch has its 
 ### Select + Start doesn't close the emulator
 
 - RetroArch: the combo is pressed together, not held.
-- Other emulators: hold both buttons for about 1.5 seconds. This works on Linux only.
+- Other emulators: hold both buttons for about 1.5 seconds. On Windows this works with controllers seen
+  as Xbox controllers (XInput); a PlayStation controller needs Steam Input or DS4Windows.
 - Your user needs read access to the controller (`/dev/input/event*`). On desktop distributions this is
   granted automatically for game controllers.
 

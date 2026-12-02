@@ -660,8 +660,15 @@ fn latest_modified(dir: &Path) -> Option<SystemTime> {
 pub async fn detect_game_save_path(
     wine_prefix: Option<String>,
     steam_app_id: Option<String>,
+    system: Option<String>,
+    emulator: Option<String>,
 ) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Joc emulat: folderul de salvări al emulatorului (comun tuturor jocurilor lui)
+        if let Some(system) = system.filter(|s| !s.trim().is_empty()) {
+            return Ok(crate::emulation::emulator_save_dir(&system, emulator.as_deref())
+                .map(|p| p.to_string_lossy().to_string()));
+        }
         let home = std::env::var("HOME").unwrap_or_default();
         let mut prefix_roots: Vec<PathBuf> = Vec::new();
 
