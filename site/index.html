@@ -76,13 +76,14 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 /* feature sections */
 section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top,0px))}
 .feat{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:center}
+.feat.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
 .feat.flip .text{order:2}
 .feat .text p+p{margin-top:14px}
 .points{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:10px}
 .points li{display:flex;gap:12px;color:var(--muted);font-size:15px}
 .points li::before{content:"";flex:none;width:6px;height:6px;margin-top:9px;border-radius:2px;background:var(--cyan);transform:rotate(45deg)}
 .points b{color:var(--fg);font-weight:600}
-@media (max-width:900px){.feat{grid-template-columns:minmax(0,1fr);gap:32px}.feat.flip .text{order:0}}
+@media (max-width:900px){.feat,.feat.flip{grid-template-columns:minmax(0,1fr);gap:32px}.feat.flip .text{order:0}}
 
 .sources{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
 .src{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:600 13px var(--display);letter-spacing:.04em}
@@ -90,12 +91,15 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 
 .systems{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .sys{padding:16px 4px;border:1px solid var(--line);background:var(--surface);border-radius:10px;text-align:center;font:600 13px var(--display);letter-spacing:.06em;color:var(--muted)}
-.combo{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:14px;color:var(--muted)}
+.combo{display:grid;gap:14px;margin-top:16px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:14px;color:var(--muted)}
+.combo-row{display:flex;align-items:center;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
+.combo .plus{color:var(--faint);font:500 13px var(--mono)}
+.combo .hint{white-space:nowrap;font:12px var(--mono);color:var(--faint)}
 .key{font:600 12px var(--mono);padding:5px 9px;border-radius:7px;background:var(--surface-2);border:1px solid var(--line);color:var(--fg)}
-.meter{flex:1;min-width:80px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden}
+.meter{flex:1;min-width:40px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--indigo),var(--cyan));animation:hold 2.4s ease-in-out infinite}
 @keyframes hold{0%{width:0}70%,100%{width:100%}}
-@media (max-width:520px){.systems{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:520px){.systems{grid-template-columns:repeat(3,minmax(0,1fr))}.combo-row{flex-wrap:wrap}.combo .hint{flex-basis:100%}}
 
 /* tab switchers (dashboard + themes) */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
@@ -133,6 +137,26 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 @media (max-width:520px){.engine{grid-template-columns:minmax(0,1fr)}}
 .studio{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px;align-items:center;margin-top:56px}
 @media (max-width:900px){.studio{grid-template-columns:minmax(0,1fr)}}
+
+.shot.natural img{aspect-ratio:auto}
+.shot.portrait{max-width:520px;margin-inline:auto;width:100%}
+/* lightbox */
+.shot img{cursor:zoom-in;transition:transform .2s ease}
+.shot:hover img{transform:scale(1.01)}
+.zoom-hint{position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;background:rgba(8,11,23,.78);border:1px solid var(--line);font:500 12px var(--mono);color:var(--fg);opacity:0;transition:opacity .2s;pointer-events:none}
+.zoom-hint svg{width:14px;height:14px}
+.shot{position:relative}
+.shot:hover .zoom-hint,.shot:focus-within .zoom-hint{opacity:1}
+@media (hover:none){.zoom-hint{opacity:1}}
+.lightbox{border:0;padding:0;margin:0;background:transparent;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;color:var(--fg)}
+.lightbox::backdrop{background:rgba(4,6,14,.94)}
+.lb-inner{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;cursor:zoom-out;
+  padding:max(56px, calc(env(safe-area-inset-top,0px) + 56px)) max(16px, env(safe-area-inset-right,0px)) max(20px, env(safe-area-inset-bottom,0px)) max(16px, env(safe-area-inset-left,0px))}
+.lb-inner img{display:block;max-width:100%;max-height:calc(100% - 40px);width:auto;height:auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);box-shadow:0 30px 90px -20px rgba(0,0,0,.9)}
+.lb-cap{font-size:14px;color:var(--muted);text-align:center;max-width:80ch}
+.lb-close{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);right:max(12px, env(safe-area-inset-right,0px));width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer;display:grid;place-items:center}
+.lb-close svg{width:18px;height:18px}
+.lb-close:hover{border-color:var(--indigo)}
 
 /* privacy */
 .privacy{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surface)}
@@ -229,7 +253,7 @@ footer .word{font-size:16px}
           <div class="sys">WII</div><div class="sys">SWITCH</div><div class="sys">PS1</div><div class="sys">PS2</div><div class="sys">PS3</div><div class="sys">PSP</div>
           <div class="sys">MD</div><div class="sys">SATURN</div><div class="sys">DC</div><div class="sys">XBOX</div><div class="sys">X360</div><div class="sys">+6</div>
         </div>
-        <div class="combo"><span>Retro too: drop your ROMs in a folder, 23 systems.</span><span class="key">SELECT</span><span class="key">START</span><span class="meter"><i></i></span><span>hold to quit</span></div>
+        <div class="combo"><p>Retro too: drop your ROMs in a folder and they join your library. 23 systems, the right emulator for each.</p><div class="combo-row"><span class="key">SELECT</span><span class="plus">+</span><span class="key">START</span><span class="meter" aria-hidden="true"><i></i></span><span class="hint">hold to quit a game</span></div></div>
       </div>
     </div>
   </section>
@@ -264,7 +288,7 @@ footer .word{font-size:16px}
           <li><span><b>DXVK, GameMode and MangoHud</b> switches per game</span></li>
         </ul>
       </div>
-      <div class="shot"><img src="shots/settings.jpg" alt="Settings for The Witcher 3: runner set to GE-Proton10-26, a Wine prefix path and a list of save backups with Restore and Delete buttons" loading="lazy" width="2160" height="1350"></div>
+      <div class="shot natural portrait"><img src="shots/settings.jpg" alt="Settings for The Witcher 3: runner set to GE-Proton10-26, a Wine prefix path and a list of save backups with Restore and Delete buttons" loading="lazy" width="936" height="1287"></div>
     </div>
   </section>
 
@@ -303,7 +327,7 @@ footer .word{font-size:16px}
       </div>
 
       <div class="studio">
-        <div class="shot"><img src="shots/theme-centre.jpg" alt="Theme Centre: a gallery of seven preset themes, a Studio tab and Import and Export JSON buttons" loading="lazy" width="2160" height="1350"></div>
+        <div class="shot natural"><img src="shots/theme-centre.jpg" alt="Theme Centre: a gallery of seven preset themes, a Studio tab and Import and Export JSON buttons" loading="lazy" width="1224" height="943"></div>
         <div>
           <h2 style="font-size:28px">Theme Centre</h2>
           <p class="lead" style="margin-top:14px">Every preset is one click away in the gallery. When none fits, open the Studio and build your own.</p>
@@ -335,7 +359,7 @@ footer .word{font-size:16px}
           <button class="tab" role="tab" aria-selected="true" data-src="shots/dashboard.jpg" data-alt="Dashboard Play Stats: playtime totals, a bar chart of the last 14 days and the most played games">Play Stats</button>
           <button class="tab" role="tab" aria-selected="false" data-src="shots/storage.jpg" data-alt="Dashboard Storage and Cleanup: disk usage for games, prefixes and runners and what can be freed">Storage &amp; Cleanup</button>
         </div>
-        <div class="shot"><img id="dash-img" src="shots/dashboard.jpg" alt="Dashboard Play Stats: playtime totals, a bar chart of the last 14 days and the most played games" loading="lazy" width="2160" height="1350"></div>
+        <div class="shot natural"><img id="dash-img" src="shots/dashboard.jpg" alt="Dashboard Play Stats: playtime totals, a bar chart of the last 14 days and the most played games" loading="lazy" width="1222" height="1258"></div>
       </div>
     </div>
   </section>
@@ -414,6 +438,14 @@ footer .word{font-size:16px}
   </div>
 </footer>
 
+<dialog class="lightbox" id="lightbox" aria-label="Screenshot">
+  <div class="lb-inner" id="lb-inner">
+    <img id="lb-img" alt="">
+    <p class="lb-cap" id="lb-cap"></p>
+  </div>
+  <button class="lb-close" id="lb-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+</dialog>
+
 <script>
 (function(){
   var track=document.getElementById('track');
@@ -450,6 +482,30 @@ footer .word{font-size:16px}
       dimg.src=b.dataset.src; dimg.alt=b.dataset.alt;
     });
   });
+  var lb=document.getElementById('lightbox'),lbImg=document.getElementById('lb-img'),lbCap=document.getElementById('lb-cap');
+  var hint='<span class="zoom-hint" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg>Click to zoom</span>';
+  [].forEach.call(document.querySelectorAll('.shot img'),function(img){
+    img.tabIndex=0; img.setAttribute('role','button');
+    img.setAttribute('aria-label','Zoom: '+img.alt);
+    img.insertAdjacentHTML('afterend',hint);
+  });
+  function openLb(img){
+    lbImg.src=img.currentSrc||img.src; lbImg.alt=img.alt; lbCap.textContent=img.alt;
+    if(lb.showModal){lb.showModal()}else{lb.setAttribute('open','')}
+    lastFocus=img;
+  }
+  var lastFocus=null;
+  function closeLb(){ if(lb.open){lb.close()} }
+  lb.addEventListener('close',function(){ lbImg.removeAttribute('src'); if(lastFocus) lastFocus.focus({preventScroll:true}); });
+  document.addEventListener('click',function(e){
+    var img=e.target.closest&&e.target.closest('.shot img'); if(img) openLb(img);
+  });
+  document.addEventListener('keydown',function(e){
+    var img=e.target.closest&&e.target.closest('.shot img');
+    if(img&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLb(img)}
+  });
+  document.getElementById('lb-inner').addEventListener('click',closeLb);
+  document.getElementById('lb-close').addEventListener('click',closeLb);
 })();
 </script>
 </body>
