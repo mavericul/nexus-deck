@@ -47,6 +47,7 @@ function switchTab(tab) {
   });
   document.getElementById("dash-stats")?.classList.toggle("hidden", tab !== "stats");
   document.getElementById("dash-storage-wrap")?.classList.toggle("hidden", tab !== "storage");
+  document.getElementById("dash-storage")?.classList.toggle("hidden", tab !== "storage");
   if (tab === "stats") renderStats();
   else {
     renderStorage();
@@ -264,9 +265,24 @@ function installDirFor(g) {
   if (String(g.id).startsWith("steam_") || String(g.id).startsWith("epic_")) return null;
   const exe = String(g.exe_path || "");
   if (!exe || exe.includes("://") || !/^([a-zA-Z]:)?[\\/]/.test(exe)) return null;
-  const dir = exe.replace(/[\\/][^\\/]*$/, "");
-  // Jocul instalat în prefix e deja numărat în mărimea prefixului
-  if (g.wine_prefix && dir.startsWith(g.wine_prefix)) return null;
+  return gameRootFromExe(exe);
+}
+
+// Folderele „tehnice” în care stă de obicei executabilul: urcăm până la folderul jocului
+const GENERIC_EXE_DIRS = new Set([
+  "bin", "bin32", "bin64", "binaries", "win32", "win64", "x64", "x86", "x86_64", "amd64",
+  "retail", "shipping", "release", "exe", "system", "program",
+]);
+
+function gameRootFromExe(exe) {
+  const sep = exe.includes("\\") && !exe.includes("/") ? "\\" : "/";
+  const parts = exe.split(/[\\/]/);
+  parts.pop(); // executabilul
+  while (parts.length > 2 && GENERIC_EXE_DIRS.has(parts[parts.length - 1].toLowerCase())) parts.pop();
+  // (Jocurile Unreal Engine, <joc>/<proiect>/Binaries/Win64, urcă încă un nivel în backend, lângă Engine)
+  const dir = parts.join(sep);
+  // Nu măsurăm rădăcina prefixului sau Program Files întreg
+  if (/[\\/]drive_c$/i.test(dir) || /[\\/]program files( \(x86\))?$/i.test(dir)) return null;
   return dir || null;
 }
 
@@ -310,13 +326,42 @@ function renderStorage() {
     return;
   }
   const r = diskReport;
-  const gamesTotal = r.games.reduce((s, g) => s + g.game_bytes, 0);
-  const prefixTotal = r.games.reduce((s, g) => s + g.prefix_bytes, 0);
+  // Totaluri fără dubluri: un folder inclus în altul (ex. Far Cry 5 în folderul Ubisoft Connect) se
+  // numără o dată, la fel un prefix folosit de mai multe jocuri; jocurile instalate în prefix se
+  // scad din prefix, fiindcă sunt numărate deja la jocuri.
+  const norm = (p) => String(p || "").replace(/[\\/]+$/, "");
+  const inside = (child, parent) => child === parent || child.startsWith(parent + "/") || child.startsWith(parent + "\\");
+  const dirs = new Map();
+  r.games.forEach((g) => { if (g.install_dir) dirs.set(norm(g.install_dir), g); });
+  const topDirs = [...dirs.entries()].filter(([d]) => ![...dirs.keys()].some((o) => o !== d && inside(d, o)));
+  const gamesTotal = topDirs.reduce((s, [, g]) => s + g.game_bytes, 0);
+  const prefixes = new Map();
+  r.games.forEach((g) => { if (g.prefix) prefixes.set(norm(g.prefix), g.prefix_total_bytes ?? g.prefix_bytes); });
+  const prefixNet = new Map(
+    [...prefixes.entries()].map(([pfx, gross]) => [
+      pfx,
+      Math.max(0, gross - topDirs.filter(([d]) => inside(d, pfx)).reduce((s, [, g]) => s + g.game_bytes, 0)),
+    ])
+  );
+  const prefixTotal = [...prefixNet.values()].reduce((s, b) => s + b, 0);
+  // Pe fiecare rând: jocul fără alte jocuri din folderul lui, iar prefixul fără jocurile instalate în el
+  const rowGame = (g) => {
+    if (!g.install_dir) return 0;
+    const d = norm(g.install_dir);
+    const nested = [...dirs.entries()]
+      .filter(([o]) => o !== d && inside(o, d) && ![...dirs.keys()].some((m) => m !== o && m !== d && inside(o, m) && inside(m, d)))
+      .reduce((s, [, og]) => s + og.game_bytes, 0);
+    return Math.max(0, g.game_bytes - nested);
+  };
+  const rowPrefix = (g) => (g.prefix ? prefixNet.get(norm(g.prefix)) ?? g.prefix_bytes : 0);
+  const rows = r.games
+    .map((g) => ({ ...g, game_bytes: rowGame(g), prefix_bytes: rowPrefix(g) }))
+    .sort((a, b) => b.game_bytes + b.prefix_bytes - (a.game_bytes + a.prefix_bytes));
   const runnersTotal = r.runners.reduce((s, x) => s + x.bytes, 0);
   const orphans = r.prefixes.filter((p) => !p.in_use);
   const unusedRunners = r.runners.filter((x) => !x.in_use);
   const reclaim = orphans.reduce((s, p) => s + p.bytes, 0) + unusedRunners.reduce((s, x) => s + x.bytes, 0);
-  const maxGame = Math.max(...r.games.map((g) => g.game_bytes + g.prefix_bytes), 1);
+  const maxGame = Math.max(...rows.map((g) => g.game_bytes + g.prefix_bytes), 1);
 
   const tile = (label, value) => `
     <div class="dash-card rounded-xl p-3">
@@ -349,8 +394,8 @@ function renderStorage() {
     <div class="dash-card rounded-xl p-3.5">
       <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.per_game"))}</h4>
       ${
-        r.games.length
-          ? r.games
+        rows.length
+          ? rows
               .slice(0, 25)
               .map(
                 (g) => `

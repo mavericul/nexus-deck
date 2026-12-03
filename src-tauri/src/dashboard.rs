@@ -349,7 +349,11 @@ pub struct GameUsage {
     pub install_dir: Option<String>,
     pub game_bytes: u64,
     pub prefix: Option<String>,
+    /// Prefixul fără folderul jocului, când jocul e instalat în prefix (în drive_c)
     pub prefix_bytes: u64,
+    /// Mărimea întreagă a prefixului (cu tot cu jocurile instalate în el)
+    pub prefix_total_bytes: u64,
+    pub game_in_prefix: bool,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -519,7 +523,7 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
                 }
             }
             if install_dir.is_none() {
-                if let Some(dir) = g.install_dir.as_deref().filter(|s| !s.is_empty()).map(expand) {
+                if let Some(dir) = g.install_dir.as_deref().filter(|s| !s.is_empty()).map(expand).map(unreal_root) {
                     if dir.is_dir() && is_measurable_dir(&dir) {
                         game_bytes = sized(&dir);
                         install_dir = Some(dir);
@@ -534,12 +538,22 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
                 .filter(|p| p.is_dir() && is_measurable_dir(p));
         }
 
-        let prefix_bytes = match &prefix {
+        let prefix_total_bytes = match &prefix {
             Some(p) => {
                 used_prefixes.push(canon(p));
                 sized(p)
             }
             None => 0,
+        };
+        // Jocul instalat în prefix: e numărat la joc, nu și la prefix
+        let game_in_prefix = match (&install_dir, &prefix) {
+            (Some(d), Some(p)) => canon(d).starts_with(canon(p)),
+            _ => false,
+        };
+        let prefix_bytes = if game_in_prefix {
+            prefix_total_bytes.saturating_sub(game_bytes)
+        } else {
+            prefix_total_bytes
         };
         if install_dir.is_none() && prefix.is_none() {
             continue;
@@ -551,6 +565,8 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
             game_bytes,
             prefix: prefix.map(|p| p.to_string_lossy().to_string()),
             prefix_bytes,
+            prefix_total_bytes,
+            game_in_prefix,
         });
     }
     out_games.sort_by(|a, b| (b.game_bytes + b.prefix_bytes).cmp(&(a.game_bytes + a.prefix_bytes)));
@@ -604,6 +620,17 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
 
     let total_bytes = size_cache.values().sum();
     DiskReport { games: out_games, runners, prefixes, total_bytes }
+}
+
+/// Jocurile Unreal Engine: executabilul e în <joc>/<proiect>/Binaries/Win64, iar folderul jocului
+/// e cel de deasupra proiectului (lângă `Engine`).
+fn unreal_root(dir: PathBuf) -> PathBuf {
+    match dir.parent() {
+        Some(parent) if parent.join("Engine").is_dir() && dir.file_name().map_or(false, |n| n != "Engine") => {
+            parent.to_path_buf()
+        }
+        _ => dir,
+    }
 }
 
 /// Nu parcurgem foldere uriașe primite greșit (home, ~/Games, rădăcina unui disc).

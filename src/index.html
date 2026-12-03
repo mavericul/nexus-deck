@@ -350,6 +350,28 @@
       color: var(--nd-text-primary) !important;
     }
 
+    /* Săgețile native ale câmpurilor numerice nu se potrivesc cu tema; valoarea se poate schimba
+       în continuare cu tastatura (sus / jos) */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+
+    /* Launcher Config: zona cu scroll e mai lată decât conținutul (cu cât se întinde strălucirea
+       butoanelor), altfel marginea ei taie strălucirea butonului Check for Updates */
+    .cfg-scroll {
+      margin-left: -20px;
+      margin-right: -20px;
+      padding-left: 20px;
+      padding-right: 28px;
+      padding-bottom: 16px;
+    }
+
     input::placeholder,
     textarea::placeholder {
       color: var(--nd-text-secondary) !important;
@@ -1436,7 +1458,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.5.5</span>
+          <span>v1.5.6</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -2310,7 +2332,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           </button>
         </div>
 
-        <div class="flex-1 overflow-y-auto pr-2 space-y-4 text-xs text-slate-300">
+        <div class="cfg-scroll flex-1 overflow-y-auto space-y-4 text-xs text-slate-300">
           <div id="cfg-content-general" class="cfg-content space-y-4">
             <div class="flex items-center justify-between p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
               <div>
@@ -2347,9 +2369,12 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             <div class="flex items-center justify-between gap-4 p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
               <div>
                 <div class="font-bold text-white text-sm" data-i18n="modal.cfg.speed_limit">Download Speed Limit</div>
-                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.speed_limit_desc">MB/s, empty or 0 = unlimited. Applies to GOG and GE-Proton downloads (Epic downloads run through legendary, which has no speed limit option).</div>
+                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.speed_limit_desc">Empty or 0 = unlimited. Applies to GOG and GE-Proton downloads (Epic downloads run through legendary, which has no speed limit option).</div>
               </div>
-              <input type="number" id="cfg-speed-limit" min="0" step="0.5" placeholder="0" class="w-24 shrink-0 bg-slate-900 border border-slate-700 rounded-lg p-2 text-white text-xs text-right">
+              <div class="relative w-28 shrink-0">
+                <input type="number" id="cfg-speed-limit" min="0" step="0.5" placeholder="∞" class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 pl-3 pr-12 text-white text-xs text-right">
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 pointer-events-none">MB/s</span>
+              </div>
             </div>
 
             <div class="linux-only flex items-center justify-between p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
@@ -2408,7 +2433,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.5</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.6</span>
       </div>
     </div>
     <button
@@ -2794,7 +2819,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <div class="text-center py-1">
             <h3 class="font-display text-xl font-black text-white tracking-wider">NEXUS<span class="about-accent">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
-            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold">v1.5.5</span>
+            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold">v1.5.6</span>
           </div>
 
           <div class="about-card p-3 rounded-xl space-y-2">
