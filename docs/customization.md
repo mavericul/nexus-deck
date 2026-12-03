@@ -53,6 +53,8 @@ Open **Management → Launcher Config** in the sidebar.
 
 ### Performance
 
+Linux only; the tab is hidden on Windows.
+
 | Option | |
 |---|---|
 | **Enable Feral GameMode Globally** | Master switch: when off, no game starts with GameMode, whatever its own setting. When on, each game's setting applies. The same switch as **Global Feral GameMode** in Big Picture's quick settings. |
@@ -64,14 +66,14 @@ Open **Management → Launcher Config** in the sidebar.
 | Option | |
 |---|---|
 | **Default Games Installation Directory** | The folder suggested when you install an Epic game. Empty means legendary's default. |
-| **Default Wine Prefix Directory** | Where new prefixes are created: by the setup installer (`<folder>/<game>`) and for Epic installs (`<folder>/Epic/<game>`). Empty means `~/Games/Prefixes`. Existing games keep their prefix. |
+| **Default Wine Prefix Directory** | Linux only. Where new prefixes are created: by the setup installer (`<folder>/<game>`) and for Epic installs (`<folder>/Epic/<game>`). Empty means `~/Games/Prefixes`. Existing games keep their prefix. |
 
 ### Interface
 
 | Option | |
 |---|---|
 | **Glassmorphism Visual Effects** | Translucent, blurred panels. Turn it off if the interface feels slow. |
-| **Top Bar Resource Monitor** | CPU, RAM and GameMode indicators in the top bar. |
+| **Top Bar Resource Monitor** | CPU and RAM usage in the top bar. |
 | **Font Size** | Small, Medium (default), Large, Extra Large. |
 | **Interface Scaling** | Zoom the whole interface. |
 

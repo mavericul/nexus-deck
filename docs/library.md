@@ -55,7 +55,7 @@ The **Add Game** menu in the top bar:
 | Option | What it does |
 |---|---|
 | **Add Game** | Add any executable: a Windows `.exe` (run through Wine/Proton on Linux) or a native program or `.sh` script. Fill in the title, the executable, and optionally the runner, prefix, arguments and cover. See [Game settings](game-settings.md). |
-| **Install .exe Setup** | Install a Windows game from its setup program into a new prefix. See [Runners](runners.md#installing-a-windows-game-from-its-setup). |
+| **Install .exe Setup** | Linux only. Install a Windows game from its setup program into a new prefix. See [Runners](runners.md#installing-a-windows-game-from-its-setup). |
 | **Import Game Profile (.json)** | Add a game from a profile exported by NexusDeck. See [Game settings](game-settings.md#game-profiles). |
 | **Scan ROM folders** | Look for new ROMs in your emulation folders. |
 

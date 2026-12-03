@@ -173,10 +173,14 @@ Launch arguments are passed to the emulator, before the ROM.
 
 - **RetroArch**: press **Select + Start**. NexusDeck sets this combo when it starts RetroArch, without
   changing your RetroArch configuration.
-- **Other emulators** (Linux): **hold Select + Start for about 1.5 seconds**. NexusDeck reads the
-  controller directly, so it works while the emulator has focus, with Xbox, PlayStation and Switch
-  controllers. The emulator gets a normal close request first, so it can save memory cards and settings;
-  if it doesn't close within 8 seconds, it is stopped.
+- **Other emulators**: **hold Select + Start for about 1.5 seconds**. NexusDeck reads the controller
+  directly, so it works while the emulator has focus:
+  - on **Linux**, with Xbox, PlayStation and Switch controllers;
+  - on **Windows**, through XInput: Xbox controllers and controllers presented as Xbox (Steam Input,
+    DS4Windows and similar).
+
+  The emulator gets a normal close request first, so it can save memory cards and settings; if it doesn't
+  close within 8 seconds, it is stopped.
 
 ## Flatpak emulators and your ROM folders
 

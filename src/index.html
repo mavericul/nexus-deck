@@ -1458,7 +1458,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.5.6</span>
+          <span>v1.5.7</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -1471,7 +1471,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           </button>
 
           <div id="add-game-dropdown-menu" class="hidden absolute top-full right-0 mt-2 w-52 glass-panel rounded-xl border border-slate-700/80 p-1.5 shadow-2xl z-50 text-xs font-semibold">
-            <button id="btn-install-game" class="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 text-slate-200 hover:text-white flex items-center gap-2.5 transition">
+            <button id="btn-install-game" class="linux-only w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 text-slate-200 hover:text-white flex items-center gap-2.5 transition">
               <i data-lucide="download" class="w-4 h-4 text-emerald-400"></i> <span data-i18n="top.install_exe">Install .exe Setup</span>
             </button>
             <button id="btn-scan-roms-menu" class="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 text-slate-200 hover:text-white flex items-center gap-2.5 transition">
@@ -1863,7 +1863,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           </div>
 
           <div>
-            <label class="block text-slate-400 mb-1" data-i18n="modal.game.exe">Executable File (.exe / .sh)</label>
+            <label class="block text-slate-400 mb-1" data-i18n="modal.game.exe" data-i18n-win="modal.game.exe_win">Executable File (.exe / .sh)</label>
             <div class="flex gap-2">
               <input type="text" id="inp-exepath" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-cyan-400 font-mono text-xs">
               <button id="btn-browse-exe" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2.5 rounded-lg font-bold text-white" data-i18n="modal.game.browse">Browse</button>
@@ -1981,7 +1981,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 <div class="mt-4 pt-4 border-t border-slate-800/60">
   <button type="button" id="btn-toggle-advanced" class="w-full flex items-center justify-between text-xs font-bold text-indigo-400 uppercase tracking-wider bg-slate-900/80 hover:bg-slate-900 px-3 py-2.5 rounded-xl border border-slate-800/80 transition">
     <span class="flex items-center gap-2">
-      <i data-lucide="sliders" class="w-4 h-4"></i> <span data-i18n="modal.game.advanced">Advanced Options & Wine Tweaks</span>
+      <i data-lucide="sliders" class="w-4 h-4"></i> <span data-i18n="modal.game.advanced" data-i18n-win="modal.game.advanced_win">Advanced Options & Wine Tweaks</span>
     </span>
     <i data-lucide="chevron-down" id="advanced-chevron" class="w-4 h-4 transition-transform duration-200"></i>
   </button>
@@ -2099,7 +2099,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 <!-- Comenzi înainte de lansare / după închidere -->
 <div class="pt-3 border-t border-slate-800/80 space-y-2">
   <div class="text-xs font-bold text-slate-300 uppercase tracking-wider" data-i18n="modal.game.hooks_title">Launch Scripts</div>
-  <p class="text-[11px] text-slate-500" data-i18n="modal.game.hooks_desc">Shell commands. The game's ID, title, executable and prefix are available as $NEXUSDECK_GAME_ID, $NEXUSDECK_GAME_TITLE, $NEXUSDECK_GAME_EXE and $NEXUSDECK_WINEPREFIX.</p>
+  <p class="text-[11px] text-slate-500" data-i18n="modal.game.hooks_desc" data-i18n-win="modal.game.hooks_desc_win">Shell commands. The game's ID, title, executable and prefix are available as $NEXUSDECK_GAME_ID, $NEXUSDECK_GAME_TITLE, $NEXUSDECK_GAME_EXE and $NEXUSDECK_WINEPREFIX.</p>
   <label class="block text-slate-400 text-xs" data-i18n="modal.game.pre_launch">Before launch (NexusDeck waits for it, up to 2 minutes)</label>
   <input type="text" id="inp-pre-launch" spellcheck="false" placeholder="e.g. ~/scripts/mount-nas.sh" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-300 font-mono text-xs">
   <label class="block text-slate-400 text-xs" data-i18n="modal.game.post_exit">After the game closes</label>
@@ -2321,7 +2321,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <button data-cfg-tab="general" class="cfg-tab active px-4 py-2 rounded-xl text-indigo-400 bg-indigo-950/60 border border-indigo-800/50 flex items-center gap-2">
             <i data-lucide="settings" class="w-4 h-4"></i> <span data-i18n="modal.cfg.tab.general">General</span>
           </button>
-          <button data-cfg-tab="performance" class="cfg-tab px-4 py-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 flex items-center gap-2">
+          <button data-cfg-tab="performance" class="linux-only cfg-tab px-4 py-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 flex items-center gap-2">
             <i data-lucide="zap" class="w-4 h-4"></i> <span data-i18n="modal.cfg.tab.performance">Performance</span>
           </button>
           <button data-cfg-tab="paths" class="cfg-tab px-4 py-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 flex items-center gap-2">
@@ -2369,7 +2369,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             <div class="flex items-center justify-between gap-4 p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
               <div>
                 <div class="font-bold text-white text-sm" data-i18n="modal.cfg.speed_limit">Download Speed Limit</div>
-                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.speed_limit_desc">Empty or 0 = unlimited. Applies to GOG and GE-Proton downloads (Epic downloads run through legendary, which has no speed limit option).</div>
+                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.speed_limit_desc" data-i18n-win="modal.cfg.speed_limit_desc_win">Empty or 0 = unlimited. Applies to GOG and GE-Proton downloads (Epic downloads run through legendary, which has no speed limit option).</div>
               </div>
               <div class="relative w-28 shrink-0">
                 <input type="number" id="cfg-speed-limit" min="0" step="0.5" placeholder="∞" class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 pl-3 pr-12 text-white text-xs text-right">
@@ -2433,7 +2433,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.6</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.7</span>
       </div>
     </div>
     <button
@@ -2470,7 +2470,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 </div>
           </div>
 
-          <div id="cfg-content-performance" class="cfg-content hidden space-y-4">
+          <div id="cfg-content-performance" class="linux-only cfg-content hidden space-y-4">
             <div class="flex items-center justify-between p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
               <div>
                 <div class="font-bold text-white text-sm" data-i18n="modal.cfg.global_gm">Enable Feral GameMode Globally</div>
@@ -2507,7 +2507,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
               </div>
             </div>
 
-            <div class="p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
+            <div class="linux-only p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
               <label class="font-bold text-white text-sm block" data-i18n="modal.cfg.default_prefix_dir">Default Wine Prefix Directory</label>
               <div class="text-slate-400 text-[11px]" data-i18n="modal.cfg.default_prefix_dir_desc">New prefixes (setup installer, Epic installs) are created here. Existing games keep their prefix.</div>
               <div class="flex gap-2">
@@ -2529,7 +2529,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
             <div class="flex items-center justify-between p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
               <div>
                 <div class="font-bold text-white text-sm" data-i18n="modal.cfg.res_mon">Top Bar Resource Monitor</div>
-                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.res_mon_desc">Show real-time CPU, RAM and GameMode indicators.</div>
+                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.res_mon_desc">Show real-time CPU and RAM usage.</div>
               </div>
               <input type="checkbox" id="cfg-resource-monitor" checked class="w-4 h-4 rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0 cursor-pointer">
             </div>
@@ -2819,7 +2819,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <div class="text-center py-1">
             <h3 class="font-display text-xl font-black text-white tracking-wider">NEXUS<span class="about-accent">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
-            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold">v1.5.6</span>
+            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold">v1.5.7</span>
           </div>
 
           <div class="about-card p-3 rounded-xl space-y-2">
@@ -2877,7 +2877,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
         <div class="flex items-center justify-between gap-2 shrink-0">
           <div class="flex items-center gap-2">
             <button type="button" data-dash-tab="stats" class="dash-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition" data-i18n="dash.tab_stats">Play Stats</button>
-            <button type="button" data-dash-tab="storage" class="dash-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition" data-i18n="dash.tab_storage">Storage &amp; Cleanup</button>
+            <button type="button" data-dash-tab="storage" class="dash-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition" data-i18n="dash.tab_storage" data-i18n-win="dash.tab_storage_win">Storage &amp; Cleanup</button>
           </div>
           <div id="dash-storage-wrap" class="hidden">
             <button type="button" id="btn-dash-scan" class="dash-tab px-3 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5">

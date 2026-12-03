@@ -82,3 +82,8 @@ NexusDeck runs on both, but some features exist only on Linux, where games run t
 - ProtonDB ratings
 - Big Picture quick settings for volume, brightness, Wi-Fi, Bluetooth and dependencies
 - Installing emulators from Flathub
+- **Add Game → Install .exe Setup**, the **Performance** tab and the default Wine prefix folder in Launcher
+  Config, and the runners and prefixes in the [Dashboard](dashboard.md#storage--cleanup)
+
+On Windows these options are hidden, and texts that differ (for example launch scripts, which run through
+`cmd`) show the Windows version.

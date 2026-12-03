@@ -34,6 +34,9 @@ libraries this can take a moment.
   that no game in your library uses can be deleted, for example after removing a game from the library
   without uninstalling it.
 
+On Windows, where games run without Wine, the tab is called **Storage** and shows only **Games**, the number
+of installed games and the space per game.
+
 Deleting asks for confirmation and can't be undone. Saves kept inside a prefix (in its `Documents` or
 `AppData`) are deleted with it, so back them up first if you may come back to the game.
 

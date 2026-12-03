@@ -9,6 +9,8 @@ let systemInfoCache = null;
 let activeTab = "stats";
 
 const DAY = 86400;
+
+const isWindowsUi = () => document.body.classList.contains("platform-windows");
 const MAX_SESSIONS_PER_GAME = 500;
 
 export function initDashboard(d) {
@@ -322,10 +324,13 @@ function renderStorage() {
   }
   if (!root) return;
   if (!diskReport) {
-    root.innerHTML = `<p class="text-[11px] dash-muted py-6 text-center">${esc(diskScanning ? t("dash.scanning_long") : t("dash.scan_hint"))}</p>`;
+    const scanningText = isWindowsUi() ? t("dash.scanning_long_win") : t("dash.scanning_long");
+    root.innerHTML = `<p class="text-[11px] dash-muted py-6 text-center">${esc(diskScanning ? scanningText : t("dash.scan_hint"))}</p>`;
     return;
   }
   const r = diskReport;
+  // Pe Windows nu există prefixe Wine și runneri: doar jocurile
+  const win = isWindowsUi();
   // Totaluri fără dubluri: un folder inclus în altul (ex. Far Cry 5 în folderul Ubisoft Connect) se
   // numără o dată, la fel un prefix folosit de mai multe jocuri; jocurile instalate în prefix se
   // scad din prefix, fiindcă sunt numărate deja la jocuri.
@@ -353,7 +358,7 @@ function renderStorage() {
       .reduce((s, [, og]) => s + og.game_bytes, 0);
     return Math.max(0, g.game_bytes - nested);
   };
-  const rowPrefix = (g) => (g.prefix ? prefixNet.get(norm(g.prefix)) ?? g.prefix_bytes : 0);
+  const rowPrefix = (g) => (!win && g.prefix ? prefixNet.get(norm(g.prefix)) ?? g.prefix_bytes : 0);
   const rows = r.games
     .map((g) => ({ ...g, game_bytes: rowGame(g), prefix_bytes: rowPrefix(g) }))
     .sort((a, b) => b.game_bytes + b.prefix_bytes - (a.game_bytes + a.prefix_bytes));
@@ -383,13 +388,20 @@ function renderStorage() {
       }
     </div>`;
 
-  root.innerHTML = `
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+  const tiles = win
+    ? `<div class="grid grid-cols-2 gap-2.5">
+      ${tile(t("dash.games_size"), fmtBytes(gamesTotal))}
+      ${tile(t("dash.games_measured"), String(rows.length))}
+    </div>`
+    : `<div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
       ${tile(t("dash.games_size"), fmtBytes(gamesTotal))}
       ${tile(t("dash.prefixes_size"), fmtBytes(prefixTotal))}
       ${tile(t("dash.runners_size"), fmtBytes(runnersTotal))}
       ${tile(t("dash.reclaimable"), fmtBytes(reclaim))}
-    </div>
+    </div>`;
+
+  root.innerHTML = `
+    ${tiles}
 
     <div class="dash-card rounded-xl p-3.5">
       <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.per_game"))}</h4>
@@ -418,7 +430,7 @@ function renderStorage() {
     </div>
 
     ${
-      r.runners.length
+      !win && r.runners.length
         ? `<div class="dash-card rounded-xl p-3.5">
       <h4 class="font-display text-xs font-bold dash-strong mb-1">${esc(t("dash.runners"))}</h4>
       <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.runners_hint"))}</p>
@@ -427,11 +439,15 @@ function renderStorage() {
         : ""
     }
 
-    <div class="dash-card rounded-xl p-3.5">
+    ${
+      win
+        ? ""
+        : `<div class="dash-card rounded-xl p-3.5">
       <h4 class="font-display text-xs font-bold dash-strong mb-1">${esc(t("dash.prefixes"))}</h4>
       <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.prefixes_hint"))}</p>
       ${r.prefixes.length ? r.prefixes.map((x) => itemRow(x, "prefix")).join("") : `<p class="text-[11px] dash-muted">${esc(t("dash.no_prefixes"))}</p>`}
-    </div>`;
+    </div>`
+    }`;
 }
 
 async function onStorageClick(e) {

@@ -56,6 +56,28 @@ Choose how Wine loads specific DLLs: `n,b` (native, then built-in), `b,n`, `n` o
 Any variable to set for the game, for example `DXVK_HUD` = `fps`. Variables also reach emulators
 installed as Flatpak.
 
+## Launch Scripts
+
+Two shell commands per game, in the advanced options:
+
+- **Before launch**: runs before the game starts; NexusDeck waits for it to finish (up to 2 minutes). Its
+  output appears in the [launch log](troubleshooting.md#the-launch-log). Examples: mount a network drive,
+  start a VPN, sync mods.
+- **After the game closes**: runs when the game session ends, including when you stop the game from
+  NexusDeck (up to 5 minutes). Examples: unmount, back up saves, send a notification.
+
+The commands run through `sh -c` on Linux and `cmd /C` on Windows, with these variables:
+
+| Variable | |
+|---|---|
+| `NEXUSDECK_GAME_ID` | The game's ID in NexusDeck |
+| `NEXUSDECK_GAME_TITLE` | The game's title |
+| `NEXUSDECK_GAME_EXE` | The executable (or ROM) |
+| `NEXUSDECK_WINEPREFIX` | The game's Wine prefix, if it has one |
+
+A command that fails doesn't stop the game from launching. Scripts are not included in exported
+[profiles](#game-profiles), so a shared profile can't run commands on someone else's computer.
+
 ## Game profiles
 
 A profile is a `.nexusprofile.json` file with a game's configuration: the runner (by name), launch

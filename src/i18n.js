@@ -281,6 +281,7 @@ export const TRANSLATIONS = {
         "modal.game.settings_title": "Settings: \"{title}\"",
         "modal.game.name": "Game Title",
         "modal.game.exe": "Executable File (.exe / .sh)",
+        "modal.game.exe_win": "Executable File (.exe)",
         "modal.game.browse": "Browse",
         "modal.game.runner": "Wine / Proton Runner Version",
         "modal.game.system_wine": "System Default Wine",
@@ -290,6 +291,7 @@ export const TRANSLATIONS = {
         "modal.game.gamemode": "Enable GameMode (needs installation)",
         "modal.game.mangohud": "Enable MangoHud (needs installation)",
         "modal.game.advanced": "Advanced Options & Wine Tweaks",
+        "modal.game.advanced_win": "Advanced Options",
         "modal.game.dll_overrides": "DLL Overrides",
         "modal.game.dll_name_ph": "library (e.g. xinput1_3)",
         "modal.game.dll_mode_ph": "mode (e.g. n,b)",
@@ -305,6 +307,7 @@ export const TRANSLATIONS = {
         "modal.game.import_profile": "Import Profile",
         "modal.game.hooks_title": "Launch Scripts",
         "modal.game.hooks_desc": "Shell commands. The game's ID, title, executable and prefix are available as $NEXUSDECK_GAME_ID, $NEXUSDECK_GAME_TITLE, $NEXUSDECK_GAME_EXE and $NEXUSDECK_WINEPREFIX.",
+        "modal.game.hooks_desc_win": "Commands run with cmd. The game's ID, title and executable are available as %NEXUSDECK_GAME_ID%, %NEXUSDECK_GAME_TITLE% and %NEXUSDECK_GAME_EXE%.",
         "modal.game.pre_launch": "Before launch (NexusDeck waits for it, up to 2 minutes)",
         "modal.game.post_exit": "After the game closes",
 
@@ -389,7 +392,7 @@ export const TRANSLATIONS = {
         "modal.cfg.glass": "Glassmorphism Visual Effects",
         "modal.cfg.glass_desc": "Enable background blur and translucent panels. Disable if the app feels laggy.",
         "modal.cfg.res_mon": "Top Bar Resource Monitor",
-        "modal.cfg.res_mon_desc": "Show real-time CPU, RAM and GameMode indicators.",
+        "modal.cfg.res_mon_desc": "Show real-time CPU and RAM usage.",
         "modal.cfg.font_size": "Font Size",
         "modal.cfg.font_sm": "Small (Compact)",
         "modal.cfg.font_base": "Medium (Default)",
@@ -476,6 +479,9 @@ export const TRANSLATIONS = {
         "shortcut.not_found": "The game requested by the shortcut ({id}) is no longer in the library.",
         "modal.cfg.speed_limit": "Download Speed Limit",
         "modal.cfg.speed_limit_desc": "Empty or 0 = unlimited. Applies to GOG and GE-Proton downloads (Epic downloads run through legendary, which has no speed limit option).",
+        "modal.cfg.speed_limit_desc_win": "Empty or 0 = unlimited. Applies to GOG downloads (Epic downloads run through legendary, which has no speed limit option).",
+        "runner.steam": "Steam",
+        "runner.native": "Native",
         "modal.cfg.ge_notify": "Notify About New GE-Proton Versions",
         "modal.cfg.ge_notify_desc": "Checks GitHub at startup (at most every 6 hours) and offers a one-click install.",
         "queue.title": "Up next",
@@ -508,6 +514,7 @@ export const TRANSLATIONS = {
         "dash.subtitle": "Play time, library and disk usage",
         "dash.tab_stats": "Play Stats",
         "dash.tab_storage": "Storage & Cleanup",
+        "dash.tab_storage_win": "Storage",
         "dash.minutes": "{n} min",
         "dash.hours": "{h} h",
         "dash.hours_minutes": "{h} h {m} min",
@@ -532,6 +539,8 @@ export const TRANSLATIONS = {
         "dash.rescan": "Rescan",
         "dash.scanning": "Scanning...",
         "dash.scanning_long": "Measuring games, prefixes and runners. This can take a moment on large libraries...",
+        "dash.scanning_long_win": "Measuring your games. This can take a moment on large libraries...",
+        "dash.games_measured": "Installed games",
         "dash.scan_hint": "Scan to see how much space your games use.",
         "dash.games_size": "Games",
         "dash.prefixes_size": "Prefixes",
@@ -1120,6 +1129,7 @@ export const TRANSLATIONS = {
         "modal.game.settings_title": "Setări: \"{title}\"",
         "modal.game.name": "Titlu Joc",
         "modal.game.exe": "Fișier Executabil (.exe / .sh)",
+        "modal.game.exe_win": "Fișier Executabil (.exe)",
         "modal.game.browse": "Răsfoiește",
         "modal.game.runner": "Versiune Runner Wine / Proton",
         "modal.game.system_wine": "Wine Implicit Sistem",
@@ -1129,6 +1139,7 @@ export const TRANSLATIONS = {
         "modal.game.gamemode": "Activează GameMode (necesită instalare)",
         "modal.game.mangohud": "Activează MangoHud (necesită instalare)",
         "modal.game.advanced": "Opțiuni Avansate & Ajustări Wine",
+        "modal.game.advanced_win": "Opțiuni Avansate",
         "modal.game.dll_overrides": "Suprascrieri DLL (Overrides)",
         "modal.game.dll_name_ph": "bibliotecă (ex: xinput1_3)",
         "modal.game.dll_mode_ph": "mod (ex: n,b)",
@@ -1143,6 +1154,7 @@ export const TRANSLATIONS = {
         "modal.game.import_profile": "Importă Profil",
         "modal.game.hooks_title": "Scripturi la lansare",
         "modal.game.hooks_desc": "Comenzi shell. ID-ul, titlul, executabilul și prefixul jocului sunt disponibile ca $NEXUSDECK_GAME_ID, $NEXUSDECK_GAME_TITLE, $NEXUSDECK_GAME_EXE și $NEXUSDECK_WINEPREFIX.",
+        "modal.game.hooks_desc_win": "Comenzi rulate cu cmd. ID-ul, titlul și executabilul jocului sunt disponibile ca %NEXUSDECK_GAME_ID%, %NEXUSDECK_GAME_TITLE% și %NEXUSDECK_GAME_EXE%.",
         "modal.game.pre_launch": "Înainte de lansare (NexusDeck așteaptă să se termine, cel mult 2 minute)",
         "modal.game.post_exit": "După ce jocul se închide",
         "modal.game.export_profile": "Exportă Profil",
@@ -1228,7 +1240,7 @@ export const TRANSLATIONS = {
         "modal.cfg.glass": "Efecte Vizuale Glassmorphism",
         "modal.cfg.glass_desc": "Activează efectul de blur și panourile translucide. Dezactivează dacă aplicația sacadează.",
         "modal.cfg.res_mon": "Monitor Resurse în Bara de Sus",
-        "modal.cfg.res_mon_desc": "Afișează indicatorii CPU, RAM și GameMode în timp real.",
+        "modal.cfg.res_mon_desc": "Afișează utilizarea CPU și RAM în timp real.",
         "modal.cfg.font_size": "Dimensiune Font",
         "modal.cfg.font_sm": "Mic (Compact)",
         "modal.cfg.font_base": "Mediu (Implicit)",
@@ -1288,6 +1300,9 @@ export const TRANSLATIONS = {
         "shortcut.not_found": "Jocul cerut de scurtătură ({id}) nu mai este în bibliotecă.",
         "modal.cfg.speed_limit": "Limită de viteză la descărcare",
         "modal.cfg.speed_limit_desc": "Gol sau 0 = nelimitat. Se aplică descărcărilor GOG și GE-Proton (descărcările Epic trec prin legendary, care nu are opțiune de limitare).",
+        "modal.cfg.speed_limit_desc_win": "Gol sau 0 = nelimitat. Se aplică descărcărilor GOG (descărcările Epic trec prin legendary, care nu are opțiune de limitare).",
+        "runner.steam": "Steam",
+        "runner.native": "Nativ",
         "modal.cfg.ge_notify": "Notificări pentru versiuni noi GE-Proton",
         "modal.cfg.ge_notify_desc": "Verifică GitHub la pornire (cel mult o dată la 6 ore) și oferă instalare dintr-un clic.",
         "queue.title": "Urmează",
@@ -1320,6 +1335,7 @@ export const TRANSLATIONS = {
         "dash.subtitle": "Timp de joc, bibliotecă și spațiu pe disc",
         "dash.tab_stats": "Statistici",
         "dash.tab_storage": "Stocare și curățenie",
+        "dash.tab_storage_win": "Stocare",
         "dash.minutes": "{n} min",
         "dash.hours": "{h} h",
         "dash.hours_minutes": "{h} h {m} min",
@@ -1344,6 +1360,8 @@ export const TRANSLATIONS = {
         "dash.rescan": "Rescanează",
         "dash.scanning": "Se scanează...",
         "dash.scanning_long": "Se măsoară jocurile, prefixurile și runnerii. Poate dura puțin la bibliotecile mari...",
+        "dash.scanning_long_win": "Se măsoară jocurile. Poate dura puțin la bibliotecile mari...",
+        "dash.games_measured": "Jocuri instalate",
         "dash.scan_hint": "Scanează ca să vezi cât spațiu ocupă jocurile.",
         "dash.games_size": "Jocuri",
         "dash.prefixes_size": "Prefixuri",
@@ -1692,11 +1710,15 @@ export function t(key, vars = {}) {
     return str;
 }
 
+// Pe Windows, data-i18n-win (când există) înlocuiește data-i18n: texte fără Wine, shell sau GE-Proton
+const IS_WINDOWS_UI = typeof navigator !== "undefined" &&
+    (navigator.userAgent.toLowerCase().includes("win") || navigator.platform.toLowerCase().includes("win"));
+
 export function applyTranslationsToDom() {
     document.documentElement.lang = currentLanguage;
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
-        const key = el.getAttribute("data-i18n");
+        const key = (IS_WINDOWS_UI && el.getAttribute("data-i18n-win")) || el.getAttribute("data-i18n");
         if (key) el.textContent = t(key);
     });
 

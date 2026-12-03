@@ -200,6 +200,9 @@ const isWindows = navigator.userAgent.toLowerCase().includes("win") || navigator
 
 if (isWindows) {
   document.body.classList.add("platform-windows");
+  // Comenzile de lansare rulează prin cmd pe Windows: exemple cu .bat și %VARIABILĂ%
+  document.getElementById("inp-pre-launch")?.setAttribute("placeholder", "e.g. C:\\Scripts\\mount-nas.bat");
+  document.getElementById("inp-post-exit")?.setAttribute("placeholder", "e.g. echo %NEXUSDECK_GAME_TITLE% closed >> \"%USERPROFILE%\\games.log\"");
 }
 
 const getInvoke = () => window.__TAURI__?.core?.invoke || window.__TAURI__?.tauri?.invoke || window.__TAURI__?.invoke;
@@ -4496,6 +4499,9 @@ function renderEmuSystemChips(emuGames) {
 }
 
 function getRunnerDisplayName(path) {
+  if (path === "steam") return t("runner.steam");
+  // Pe Windows jocurile pornesc direct, fără Wine
+  if (isWindows || path === "native") return t("runner.native");
   if (!path || path === "/usr/bin/wine") return "System Wine";
   if (path.includes("lutris")) return "Lutris Wine";
   if (path.includes("Proton") || path.includes("compatibilitytools")) return "Proton GE";
