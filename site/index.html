@@ -74,7 +74,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .hero .shot{margin-top:56px}
 
 /* feature sections */
-section{padding-block:72px}
+section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top,0px))}
 .feat{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:center}
 .feat.flip .text{order:2}
 .feat .text p+p{margin-top:14px}
@@ -105,6 +105,10 @@ section{padding-block:72px}
 .dots{display:inline-flex;gap:3px}
 .dots i{width:8px;height:8px;border-radius:50%}
 
+.wide-head{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:48px;align-items:end;margin-bottom:36px}
+.wide-head .points{margin:0}
+@media (max-width:900px){.wide-head{grid-template-columns:minmax(0,1fr);gap:20px}}
+.shot.wide img{aspect-ratio:16/9}
 /* theme showcase */
 .themes{position:relative;background:linear-gradient(180deg,transparent,rgba(99,102,241,.06) 30%,rgba(99,102,241,.06) 70%,transparent)}
 .themes-head{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:48px;align-items:end;margin-bottom:36px}
@@ -231,18 +235,20 @@ footer .word{font-size:16px}
   </section>
 
   <section id="couch">
-    <div class="wrap feat flip">
-      <div class="text">
-        <div class="eyebrow">Big Picture</div>
-        <h2>Made for the couch</h2>
-        <p class="lead" style="margin-top:16px">Big Picture turns your PC into a console. Pick up any controller and NexusDeck shows its own buttons, with your last games waiting up front.</p>
+    <div class="wrap">
+      <div class="wide-head">
+        <div>
+          <div class="eyebrow">Big Picture</div>
+          <h2>Made for the couch</h2>
+          <p class="lead" style="margin-top:16px">Big Picture turns your PC into a console. Pick up any controller and NexusDeck shows its own buttons, with your last games waiting up front.</p>
+        </div>
         <ul class="points">
           <li><span><b>Continue playing</b>: your most recent games, first</span></li>
           <li><span><b>Xbox, PlayStation and Nintendo</b> button glyphs, automatically</span></li>
           <li><span><b>Keyboard too</b>: WASD or arrows, Q and E to switch tabs</span></li>
         </ul>
       </div>
-      <div class="shot"><img src="shots/bigpicture.jpg" alt="Big Picture mode: ELDEN RING highlighted with a Play Game button above a row of game covers and controller hints" loading="lazy" width="2160" height="1350"></div>
+      <div class="shot wide"><img src="shots/bigpicture.jpg" alt="Big Picture mode on a 1080p screen: ELDEN RING highlighted with a Play Game button above a row of game covers, tabs for each store and controller hints at the bottom" loading="lazy" width="2400" height="1350"></div>
     </div>
   </section>
 
