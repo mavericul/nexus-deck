@@ -15,7 +15,9 @@
 * **Epic Games Integration**: Full login and library sync powered by [`legendary`](https://github.com/derrod/legendary), including disk-space verification, pause/resume downloads, progress tracking, and clean uninstallation.
 * **Lutris & Custom Games**: Auto-scans existing Lutris libraries, installs Windows `.exe` setups via the built-in **Installer Wizard**, or lets you add custom native/Windows executables manually.
 * **Collections, Favorites & Search**: Organize games with custom tags, filter by store or status, hide titles, and track playtime automatically.
-* **Support for emulators**: Play all your (legally obtained) console games all the way up to, and including, the PS3 and Xbox 360.
+* **Dashboard**: Weekly and monthly play statistics, most played games, disk usage per game, and one-click cleanup of unused runners and orphaned Wine prefixes.
+* **Download Queue**: Queue up to 3 Epic / GOG downloads, with an optional speed limit for GOG and GE-Proton downloads.
+* **Shortcuts**: Create desktop shortcuts (`.desktop` / `.lnk`) or add any game to Steam as a non-Steam game, with artwork.
 
 ### 📺 Big Picture Mode (`NexusTV`)
 * Fullscreen, couch-friendly interface designed for **Gamepad / Controller** and keyboard (`WASD` / Arrow keys / `Q` & `E`) navigation.
@@ -23,12 +25,12 @@
 * Live system status widgets (**Wi-Fi / Ethernet** signal & **Battery** level) and quick per-game launch properties.
 
 ### 🐧 Linux Compatibility & Runner Management
-* **Runner Manager**: Auto-detects system Wine, Lutris Wine, and Steam Proton installations, and lets you download and manage **GE-Proton** releases directly inside NexusDeck.
+* **Runner Manager**: Auto-detects system Wine, Lutris Wine, and Steam Proton installations, and lets you download and manage **GE-Proton** releases directly inside NexusDeck, with a notification and one-click install when a new GE-Proton is released.
 * **Per-Game Tweaks**: Toggle **Feral GameMode**, **MangoHud**, **DXVK**, **Esync**, **Fsync**, **FSR Upscaling**, **BattlEye**, and **Easy Anti-Cheat**, or configure custom **DLL overrides** and **environment variables**.
 * **Wine Prefix Utilities**: Launch `.exe` mods/patches inside a game's prefix or open `winetricks`, `winecfg`, `regedit`, `taskmgr`, `control`, or a terminal with one click.
 
 ### 💾 Save Backups & Shareable Profiles
-* **Save Backup Manager**: Create, restore, and manage compressed save-game archives with automatic save-folder detection and pre-restore safety backups.
+* **Save Backup Manager**: Create, restore, and manage compressed save-game archives with automatic save-folder detection, pre-restore safety backups, and optional automatic backups before every launch.
 * **Config Profiles**: Export and import per-game configuration profiles (runner, launch arguments, and environment tweaks).
 
 ### 🎨 Customization & Built-in Updater
@@ -80,14 +82,9 @@ cargo tauri build
 ---
 
 ### 🗺️ Coming Next
-* **GOG Galaxy** integration & library sync
 * Additional store integrations and community refinements
 
 ---
-
-## 📖 Documentation
-
-The full user guide is in [`docs/`](docs/README.md): getting started, the library, game settings, Wine & Proton runners, Epic Games, emulation, Big Picture mode, save backups, customization and troubleshooting.
 
 ## 📄 License
 Distributed under the MIT License. See `LICENSE` for more information.

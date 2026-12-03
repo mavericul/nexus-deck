@@ -716,7 +716,52 @@ aside [class*="bg-slate-8"],
   border: 1px solid rgba(var(--nd-accent-rgb), 0.35) !important;
 }
 
-/* 2. About NexusDeck Modal (badge versiune + buton Close) */
+
+/* Dashboard: culorile temei */
+#dashboard-modal .dash-card { background-color: rgba(var(--nd-bg-secondary-rgb), 0.6); border: 1px solid var(--nd-border); }
+#dashboard-modal .dash-strong { color: var(--nd-text-primary); }
+#dashboard-modal .dash-muted { color: var(--nd-text-secondary); }
+#dashboard-modal .dash-divider { border-color: var(--nd-border); }
+#dashboard-modal .dash-tab { color: var(--nd-text-secondary); border-color: transparent; }
+#dashboard-modal .dash-tab:hover { color: var(--nd-text-primary); background-color: rgba(var(--nd-accent-rgb), 0.08); }
+#dashboard-modal .dash-tab-active, #dashboard-modal #btn-dash-scan {
+  background-color: rgba(var(--nd-accent-rgb), 0.16); border-color: rgba(var(--nd-accent-rgb), 0.45); color: var(--nd-accent);
+}
+#dashboard-modal #btn-dash-scan:disabled { opacity: 0.6; cursor: progress; }
+#dashboard-modal .dash-track { background-color: rgba(var(--nd-accent-rgb), 0.12); }
+#dashboard-modal .dash-fill { background-color: var(--nd-accent); }
+#dashboard-modal .dash-fill-2 { background-color: var(--nd-accent-secondary); opacity: 0.7; }
+#dashboard-modal .dash-bar { background-color: rgba(var(--nd-accent-rgb), 0.55); }
+#dashboard-modal .dash-bar-today { background-color: var(--nd-accent); }
+#dashboard-modal .dash-chip {
+  display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: 600;
+  background-color: rgba(var(--nd-accent-rgb), 0.12); color: var(--nd-accent); border: 1px solid rgba(var(--nd-accent-rgb), 0.3);
+}
+#dashboard-modal .dash-delete { background-color: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+#dashboard-modal .dash-delete:hover { background-color: rgba(239, 68, 68, 0.25); }
+#dashboard-modal .dash-delete:disabled { opacity: 0.5; }
+
+#ge-update-card { border-color: rgba(var(--nd-accent-rgb), 0.45); }
+#ge-update-card .ge-card-icon { background-color: rgba(var(--nd-accent-rgb), 0.16); color: var(--nd-accent); }
+#dl-queue-list .dl-queue-item { color: var(--nd-text-secondary); }
+#dl-queue-list .dl-queue-remove:hover { color: #f87171; }
+
+/* 2. About NexusDeck Modal: culorile temei */
+#about-modal .about-accent { color: var(--nd-accent) !important; }
+#about-modal .about-value { color: var(--nd-accent) !important; text-align: right; }
+#about-modal .about-version {
+  background-color: rgba(var(--nd-accent-rgb), 0.16);
+  border: 1px solid rgba(var(--nd-accent-rgb), 0.4);
+  color: var(--nd-accent);
+}
+#about-modal .about-card {
+  background-color: rgba(var(--nd-bg-secondary-rgb), 0.6);
+  border: 1px solid var(--nd-border);
+}
+#about-modal .about-sys-value { color: var(--nd-text-primary); text-align: right; }
+#about-modal .about-disk-bar { background-color: rgba(var(--nd-accent-rgb), 0.15); }
+#about-modal .about-disk-fill { background-color: var(--nd-accent); }
+
 #about-modal .bg-indigo-950,
 #about-modal [class*="bg-indigo-950"] {
   background-color: rgba(var(--nd-accent-rgb), 0.16) !important;
@@ -1391,7 +1436,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.5.1</span>
+          <span>v1.5.5</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -1527,6 +1572,9 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <div>
             <div class="text-xs font-bold uppercase tracking-wider text-slate-400 px-3 mb-2" data-i18n="sidebar.management">MANAGEMENT</div>
             <div class="space-y-1 text-xs text-slate-300 font-medium">
+              <button id="btn-open-dashboard" class="w-full flex items-center gap-3 px-3.5 py-2 rounded-lg hover:bg-slate-800/40 text-left">
+                <i data-lucide="bar-chart-3" class="w-4 h-4 text-slate-400"></i> <span data-i18n="sidebar.dashboard">Dashboard</span>
+              </button>
               <button id="btn-open-runners" class="linux-only w-full flex items-center gap-3 px-3.5 py-2 rounded-lg hover:bg-slate-800/40 text-left">
                 <i data-lucide="cpu" class="w-4 h-4 text-slate-400"></i> <span data-i18n="sidebar.runner_manager">Runner Manager</span>
               </button>
@@ -1534,7 +1582,8 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
                 <i data-lucide="joystick" class="w-4 h-4 text-slate-400"></i> <span data-i18n="sidebar.emulator_manager">Emulator Manager</span>
               </button>
               <button id="btn-open-config" class="w-full flex items-center gap-3 px-3.5 py-2 rounded-lg hover:bg-slate-800/40 text-left">
-                <i data-lucide="sliders" class="w-4 h-4 text-slate-400"></i> <span data-i18n="sidebar.launcher_config">Launcher Config</span>
+                <i data-lucide="sliders" class="w-4 h-4 text-slate-400"></i> <span class="whitespace-nowrap" data-i18n="sidebar.launcher_config">Launcher Config</span>
+                <span id="badge-app-update" class="hidden ml-auto shrink-0 w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/50 text-emerald-400 flex items-center justify-center animate-pulse"><i data-lucide="arrow-up" class="w-3 h-3"></i></span>
               </button>
             </div>
           </div>
@@ -1573,6 +1622,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
       <span id="dl-speed">0.0 MiB/s</span>
     </div>
   </div>
+  <div id="dl-queue-list" class="hidden mt-2 pt-2 border-t border-slate-800/80 space-y-1"></div>
 </div>
       </aside>
 
@@ -1874,6 +1924,11 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     >Create Backup</button>
   </div>
 
+  <label class="flex items-center gap-2 cursor-pointer text-slate-300 text-xs" data-i18n-title="backup_auto_launch_hint" title="Backs up the save folder each time you start the game and keeps the last 3 of these backups.">
+    <input type="checkbox" id="chk-auto-backup" class="rounded">
+    <span data-i18n="backup_auto_launch">Back up saves automatically before each launch (keeps the last 3)</span>
+  </label>
+
   <div id="game-backups-list" class="flex flex-col gap-1.5 max-h-44 overflow-y-auto pr-1"></div>
 </div>
 
@@ -1897,7 +1952,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           </div>
           <div id="epic-cloud-row" class="hidden flex items-center gap-6 pt-2">
             <label class="flex items-center gap-2 cursor-pointer text-slate-300" data-i18n-title="epic.cloud_saves_hint" title="Downloads the newer cloud save before launch and uploads it after you quit.">
-              <input type="checkbox" id="chk-epic-cloud-saves" checked class="rounded"> <span data-i18n="epic.cloud_saves">Sync saves with the Epic cloud</span>
+              <input type="checkbox" id="chk-epic-cloud-saves" checked class="rounded"> <span id="cloud-saves-label" data-i18n="epic.cloud_saves">Sync saves with the Epic cloud</span>
             </label>
           </div>
 <!-- Secțiune Avansată Interactivă -->
@@ -2289,6 +2344,22 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
               <input type="checkbox" id="cfg-start-background" class="w-4 h-4 rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
             </div>
 
+            <div class="flex items-center justify-between gap-4 p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
+              <div>
+                <div class="font-bold text-white text-sm" data-i18n="modal.cfg.speed_limit">Download Speed Limit</div>
+                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.speed_limit_desc">MB/s, empty or 0 = unlimited. Applies to GOG and GE-Proton downloads (Epic downloads run through legendary, which has no speed limit option).</div>
+              </div>
+              <input type="number" id="cfg-speed-limit" min="0" step="0.5" placeholder="0" class="w-24 shrink-0 bg-slate-900 border border-slate-700 rounded-lg p-2 text-white text-xs text-right">
+            </div>
+
+            <div class="linux-only flex items-center justify-between p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
+              <div>
+                <div class="font-bold text-white text-sm" data-i18n="modal.cfg.ge_notify">Notify About New GE-Proton Versions</div>
+                <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.ge_notify_desc">Checks GitHub at startup (at most every 6 hours) and offers a one-click install.</div>
+              </div>
+              <input type="checkbox" id="cfg-ge-notify" checked class="w-4 h-4 rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
+            </div>
+
             <div class="linux-only flex items-center justify-between p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
   <div>
     <div data-i18n="modal.cfg.deps_title" class="font-bold text-white text-sm">System Dependencies Wizard</div>
@@ -2337,7 +2408,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.1</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.5</span>
       </div>
     </div>
     <button
@@ -2530,6 +2601,13 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
         </div>
       </div>
 
+      <button id="ctx-desktop-shortcut" class="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 hover:text-white flex items-center gap-2.5">
+        <i data-lucide="monitor-up" class="w-4 h-4 text-cyan-400"></i> <span data-i18n="ctx.desktop_shortcut">Create Desktop Shortcut</span>
+      </button>
+      <button id="ctx-add-steam" class="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 hover:text-white flex items-center gap-2.5">
+        <i data-lucide="disc" class="w-4 h-4 text-cyan-400"></i> <span data-i18n="ctx.add_steam">Add to Steam</span>
+      </button>
+
       <div class="my-1 border-t border-slate-800"></div>
 
       <button id="ctx-favorite" class="w-full text-left px-3 py-2 rounded-lg hover:bg-indigo-600 hover:text-white flex items-center gap-2.5">
@@ -2693,10 +2771,8 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
     <!-- ABOUT MODAL -->
     <div id="about-modal" class="modal-overlay hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div class="modal-box w-full max-w-md glass-panel rounded-2xl border border-slate-700/80 p-6 space-y-5 shadow-2xl relative overflow-hidden">
-        <div class="absolute -top-12 -right-12 w-32 h-32 bg-indigo-600/20 rounded-full blur-2xl pointer-events-none"></div>
-
-        <div class="flex items-center justify-between border-b border-slate-800 pb-3 relative z-10">
+      <div class="modal-box w-full max-w-lg glass-panel rounded-2xl border border-slate-700/80 p-6 space-y-5 shadow-2xl flex flex-col max-h-[88vh]">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 shrink-0 rounded-xl shadow-md">
   <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
@@ -2714,27 +2790,35 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <button id="close-about-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
         </div>
 
-        <div class="space-y-4 text-xs text-slate-300 relative z-10">
-          <div class="text-center py-2">
-            <h3 class="text-xl font-black text-white tracking-wider">NEXUS<span class="text-cyan-400">DECK</span></h3>
+        <div class="space-y-4 text-xs text-slate-300 overflow-y-auto pr-1 -mr-1">
+          <div class="text-center py-1">
+            <h3 class="font-display text-xl font-black text-white tracking-wider">NEXUS<span class="about-accent">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
-            <span class="inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/50">
-              v1.5.1
-            </span>
+            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold">v1.5.5</span>
           </div>
 
-          <div class="p-3 bg-slate-900/80 rounded-xl border border-slate-800/80 space-y-2">
-            <div class="flex justify-between items-center">
+          <div class="about-card p-3 rounded-xl space-y-2">
+            <div class="flex justify-between items-center gap-3">
               <span class="text-slate-400" data-i18n="modal.about.engine">Engine / Framework:</span>
-              <span class="font-mono text-cyan-400 font-bold">Tauri v2 + Rust</span>
+              <span class="about-value font-mono font-bold">Tauri v2 + Rust</span>
             </div>
-            <div class="flex justify-between items-center">
+            <div class="flex justify-between items-center gap-3">
               <span class="text-slate-400" data-i18n="modal.about.ui">UI Rendering:</span>
-              <span class="font-mono text-purple-400 font-bold">Tailwind CSS + WebKit</span>
+              <span class="about-value font-mono font-bold">Tailwind CSS + WebKit</span>
             </div>
-            <div class="linux-only flex justify-between items-center">
+            <div class="linux-only flex justify-between items-center gap-3">
               <span class="text-slate-400" data-i18n="modal.about.runner">Runner Integration:</span>
-              <span class="font-mono text-emerald-400 font-bold">Wine / Proton / Lutris</span>
+              <span class="about-value font-mono font-bold">Wine / Proton</span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <h4 class="font-display text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <i data-lucide="monitor" class="w-3.5 h-3.5 about-accent"></i>
+              <span data-i18n="modal.about.system">About your system</span>
+            </h4>
+            <div id="about-system-info" class="about-card p-3 rounded-xl space-y-2">
+              <p class="text-slate-500 text-[11px]" data-i18n="modal.about.system_loading">Reading system information...</p>
             </div>
           </div>
 
@@ -2743,11 +2827,63 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           </p>
         </div>
 
-        <div class="pt-3 border-t border-slate-800 flex justify-end relative z-10">
+        <div class="pt-3 border-t border-slate-800 flex justify-end shrink-0">
           <button id="btn-close-about-ok" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-5 py-2 rounded-xl transition text-xs" data-i18n="modal.about.close">
             Close
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- DASHBOARD MODAL -->
+    <div id="dashboard-modal" class="modal-overlay hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div class="modal-box w-full max-w-3xl glass-panel rounded-2xl border border-slate-700/80 p-6 space-y-4 shadow-2xl flex flex-col max-h-[88vh]">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-5 h-5 text-cyan-400"></i> <span data-i18n="dash.title">Dashboard</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5" data-i18n="dash.subtitle">Play time, library and disk usage</p>
+          </div>
+          <button id="close-dashboard-modal" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+        <div class="flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2">
+            <button type="button" data-dash-tab="stats" class="dash-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition" data-i18n="dash.tab_stats">Play Stats</button>
+            <button type="button" data-dash-tab="storage" class="dash-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition" data-i18n="dash.tab_storage">Storage &amp; Cleanup</button>
+          </div>
+          <div id="dash-storage-wrap" class="hidden">
+            <button type="button" id="btn-dash-scan" class="dash-tab px-3 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Rescan</span>
+            </button>
+          </div>
+        </div>
+        <div class="flex-1 overflow-y-auto pr-1 space-y-2.5">
+          <div id="dash-stats" class="space-y-2.5"></div>
+          <div id="dash-storage" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- GE-PROTON NEW VERSION CARD -->
+    <div id="ge-update-card" class="hidden fixed bottom-5 right-5 z-40 w-80 glass-panel rounded-2xl border p-4 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-start gap-3">
+        <div class="ge-card-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0"><i data-lucide="cpu" class="w-4.5 h-4.5"></i></div>
+        <div class="min-w-0 flex-1">
+          <div class="font-display font-bold text-sm text-white" id="ge-update-title">GE-Proton available</div>
+          <div class="text-slate-400 text-[11px] mt-0.5" id="ge-update-desc"></div>
+        </div>
+        <button id="btn-ge-update-close" class="text-slate-500 hover:text-white shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <label class="flex items-start gap-2 cursor-pointer text-slate-300 text-[11px]">
+        <input type="checkbox" id="chk-ge-make-default" checked class="rounded mt-0.5">
+        <span data-i18n="ge.make_default">Make it the default runner and move games that use the current default to it</span>
+      </label>
+      <div class="flex justify-end gap-2">
+        <button id="btn-ge-update-later" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold transition" data-i18n="ge.later">Skip this version</button>
+        <button id="btn-ge-update-install" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition flex items-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5"></i><span data-i18n="ge.install">Install</span></button>
       </div>
     </div>
 

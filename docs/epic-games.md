@@ -30,7 +30,7 @@ Click **Install** on an Epic game. The install window shows:
 - **Pause** and **Resume**: the download continues where it stopped, even after restarting NexusDeck.
 - **Cancel**: stops the download and deletes the partially downloaded files.
 
-Only one Epic download runs at a time.
+Downloads run one at a time; others wait in the [downloads queue](library.md#downloads-queue).
 
 ## Launching games
 

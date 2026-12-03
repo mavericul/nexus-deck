@@ -52,6 +52,12 @@ uses them.
 - Games whose save location legendary can't work out are skipped.
 - Games installed through Heroic are synced by Heroic, not NexusDeck.
 
+### A DirectX game doesn't start with DXVK off ("d3d9.dll not found", c0000135)
+
+Without DXVK, Wine draws DirectX 9–11 through wined3d, which needs Wine's vkd3d libraries. NexusDeck copies
+them from the Proton runner into the game's prefix at every launch. If the error stays, turn on **Enable
+DXVK** in the game's settings, which is faster anyway.
+
 ### A GOG installation fails
 
 - The error notification tells you at which step it failed. If the installer finished but the game's

@@ -20,9 +20,13 @@ use tauri::{
 use flate2::read::GzDecoder;
 use tar::Archive;
 mod backup;
+mod dashboard;
+mod throttle;
+mod shortcuts;
 mod emulation;
 mod epic_cloud;
 mod gog;
+mod gog_cloud;
 mod launch_log;
 #[cfg(target_os = "linux")]
 mod refresh_rate;
@@ -193,6 +197,127 @@ fn remove_dir_if_safe(dir: &Path) {
     if dir.is_dir() && !is_unsafe_delete_target(dir) {
         let _ = fs::remove_dir_all(dir);
     }
+}
+
+// -----------------------------------------------------------------------------
+// DASHBOARD / INFORMAȚII DE SISTEM
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// SCURTĂTURI (desktop / meniu de aplicații / Steam) ȘI `--launch <id>`
+// -----------------------------------------------------------------------------
+
+/// Jocul cerut prin `--launch <id>` la pornirea aplicației; interfața îl preia după ce încarcă biblioteca.
+struct PendingLaunch(Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_pending_launch(state: tauri::State<'_, PendingLaunch>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut g| g.take())
+}
+
+/// Descarcă o imagine (copertă / banner) pentru scurtături; doar PNG / JPG, cel mult 15 MB.
+async fn fetch_shortcut_image(client: &reqwest::Client, url: &str) -> Option<(Vec<u8>, String)> {
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let data = if url.starts_with("https://") || url.starts_with("http://") {
+        let resp = client.get(url).send().await.ok()?;
+        if !resp.status().is_success() || resp.content_length().unwrap_or(0) > 15 * 1024 * 1024 {
+            return None;
+        }
+        resp.bytes().await.ok()?.to_vec()
+    } else {
+        let p = PathBuf::from(resolve_tilde(url.trim_start_matches("file://")));
+        if fs::metadata(&p).ok()?.len() > 15 * 1024 * 1024 {
+            return None;
+        }
+        fs::read(p).ok()?
+    };
+    let ext = shortcuts::image_ext(&data)?;
+    Some((data, ext.to_string()))
+}
+
+#[tauri::command]
+async fn create_game_shortcut(
+    state: tauri::State<'_, AppHttpClient>,
+    game_id: String,
+    title: String,
+    cover_url: Option<String>,
+) -> Result<Vec<String>, String> {
+    if !shortcuts::valid_game_id(&game_id) {
+        return Err("ID de joc invalid.".into());
+    }
+    // Iconița: coperta jocului, salvată local (fișierul .desktop are nevoie de o cale)
+    #[allow(unused_mut)]
+    let mut icon: Option<PathBuf> = None;
+    #[cfg(not(windows))]
+    if let Some((data, ext)) = fetch_shortcut_image(&state.client, cover_url.as_deref().unwrap_or("")).await {
+        if let Some(dir) = dirs::data_dir().map(|d| d.join("nexusdeck").join("icons")) {
+            let path = dir.join(format!("{}.{}", game_id, ext));
+            if fs::create_dir_all(&dir).is_ok() && fs::write(&path, &data).is_ok() {
+                icon = Some(path);
+            }
+        }
+    }
+    #[cfg(windows)]
+    let _ = (&state, &cover_url);
+    tauri::async_runtime::spawn_blocking(move || shortcuts::create_desktop_shortcut(&game_id, &title, icon))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn add_game_to_steam(
+    state: tauri::State<'_, AppHttpClient>,
+    game_id: String,
+    title: String,
+    cover_url: Option<String>,
+    banner_url: Option<String>,
+) -> Result<usize, String> {
+    if !shortcuts::valid_game_id(&game_id) {
+        return Err("ID de joc invalid.".into());
+    }
+    let cover = fetch_shortcut_image(&state.client, cover_url.as_deref().unwrap_or("")).await;
+    let hero = match banner_url.as_deref().filter(|b| Some(*b) != cover_url.as_deref()) {
+        Some(b) => fetch_shortcut_image(&state.client, b).await,
+        None => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        shortcuts::add_to_steam(&game_id, &title, shortcuts::SteamArtwork { cover, hero })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Limita de viteză pentru descărcările GOG / GE-Proton, în KiB/s (0 = nelimitat).
+#[tauri::command]
+fn set_download_speed_limit(kib_per_sec: u64) {
+    throttle::set_limit(kib_per_sec.saturating_mul(1024));
+}
+
+#[tauri::command]
+async fn get_system_info() -> Result<dashboard::SystemInfo, String> {
+    tauri::async_runtime::spawn_blocking(dashboard::system_info)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_disk_report(
+    games: Vec<dashboard::DiskGameRequest>,
+    prefix_base: Option<String>,
+) -> Result<dashboard::DiskReport, String> {
+    tauri::async_runtime::spawn_blocking(move || dashboard::disk_report(games, prefix_base))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_cleanup_item(path: String, kind: String, prefix_base: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || dashboard::delete_item(&path, &kind, prefix_base))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // -----------------------------------------------------------------------------
@@ -369,6 +494,10 @@ async fn install_gog_game(
     game_title: String,
     install_dir: Option<String>,
     prefix_base: Option<String>,
+    // Actualizare: folderul jocului instalat și prefixul / runner-ul lui
+    update_path: Option<String>,
+    wine_prefix: Option<String>,
+    runner_path: Option<String>,
 ) -> Result<gog::GogGame, String> {
     if product_id.is_empty() || !product_id.chars().all(|c| c.is_ascii_digit()) {
         return Err("ID GOG invalid.".into());
@@ -379,7 +508,7 @@ async fn install_gog_game(
     };
     #[cfg(target_os = "windows")]
     let (wine_prefix, wine_bin): (Option<PathBuf>, Option<String>) = {
-        let _ = &prefix_base;
+        let _ = (&prefix_base, &wine_prefix, &runner_path);
         (None, None)
     };
     #[cfg(not(target_os = "windows"))]
@@ -392,9 +521,31 @@ async fn install_gog_game(
             .or_else(|| runners.iter().find(|r| r.name.starts_with("Lutris")))
             .or_else(|| runners.first())
             .map(|r| r.path.clone());
-        (Some(prefix_base_dir(prefix_base.as_deref()).join("GOG").join(&product_id)), best)
+        let prefix = wine_prefix
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| PathBuf::from(resolve_tilde(p)))
+            .unwrap_or_else(|| prefix_base_dir(prefix_base.as_deref()).join("GOG").join(&product_id));
+        let runner = runner_path
+            .filter(|r| !r.is_empty() && r != "native" && r != "/usr/bin/wine" && Path::new(r).is_file())
+            .or(best);
+        (Some(prefix), runner)
     };
-    let req = gog::InstallRequest { product_id: product_id.clone(), title: game_title.clone(), base_dir, wine_prefix, wine_bin };
+    let dest_override = update_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir());
+    let req = gog::InstallRequest {
+        product_id: product_id.clone(),
+        title: game_title.clone(),
+        base_dir,
+        wine_prefix,
+        wine_bin,
+        dest_override,
+    };
     let handle = app_handle.clone();
     let emit = move |p: gog::GogInstallProgress| {
         let _ = handle.emit("gog-install-progress", p);
@@ -414,6 +565,15 @@ async fn install_gog_game(
         Err(e) => emit(gog::GogInstallProgress { status: "error".into(), message: e.clone(), ..base }),
     }
     result
+}
+
+/// Versiunile instalatoarelor GOG disponibile acum (pentru actualizări): `games` = [(product id, platformă)]
+#[tauri::command]
+async fn gog_installer_versions(
+    state: tauri::State<'_, AppHttpClient>,
+    games: Vec<(String, String)>,
+) -> Result<HashMap<String, String>, String> {
+    gog::installer_versions(&state.client, games).await
 }
 
 #[tauri::command]
@@ -653,7 +813,9 @@ async fn fetch_available_runners() -> Result<Vec<AvailableRunnerRelease>, String
     for rel in releases {
         if let Some(asset) = rel.assets.iter().find(|a| a.name.ends_with(".tar.gz")) {
             let folder_name = asset.name.trim_end_matches(".tar.gz");
-            let installed = custom_dir.join(folder_name).exists();
+            // Instalat prin NexusDeck sau deja prezent în folderul de tool-uri al Steam
+            let installed = custom_dir.join(folder_name).exists()
+                || PathBuf::from(&home).join(".steam/root/compatibilitytools.d").join(folder_name).exists();
 
             results.push(AvailableRunnerRelease {
                 tag_name: rel.tag_name,
@@ -715,6 +877,7 @@ async fn download_runner_archive(
 
     let mut downloaded: u64 = 0;
     let mut last_percent: i64 = -1;
+    let mut throttle = throttle::Throttle::new();
 
     while let Some(chunk) = resp
         .chunk()
@@ -725,6 +888,7 @@ async fn download_runner_archive(
             .write_all(&chunk)
             .map_err(|e| format!("Eroare scriere pe disc: {}", e))?;
         downloaded += chunk.len() as u64;
+        throttle.after_chunk(chunk.len()).await;
 
         if total > 0 {
             let percent = (downloaded * 100 / total) as i64;
@@ -5019,27 +5183,21 @@ fn find_layer_dirs(runner_path: &str, subdir: &str, lutris_name: &str) -> Option
 }
 
 #[cfg(not(target_os = "windows"))]
-/// Wine-ul din Proton (`files/bin/wine`) rulat direct, fără scriptul `proton`: bibliotecile vkd3d ale
-/// lui Wine (`libvkd3d-1.dll`, cerut de wined3d, deci de d3d9/d3d11 fără DXVK) stau în `files/lib/vkd3d`,
-/// pe care doar scriptul îl adaugă în WINEDLLPATH. Fără el, jocurile DirectX picau cu c0000135.
-fn proton_wine_dll_path(runner: &str) -> Option<String> {
-    let files = Path::new(runner).parent()?.parent()?;
-    let dirs: Vec<String> = ["lib64/vkd3d", "lib/vkd3d"]
-        .iter()
-        .map(|d| files.join(d))
-        .filter(|d| d.is_dir())
-        .map(|d| d.to_string_lossy().to_string())
-        .collect();
-    if dirs.is_empty() {
-        return None;
+/// Bibliotecile vkd3d ale lui Wine (`libvkd3d-1.dll`, `libvkd3d-shader-1.dll`), cerute de wined3d, deci de
+/// d3d9/d3d10/d3d11 fără DXVK. Proton le ține în `files/lib/vkd3d/<arch>-windows` și scriptul `proton` le
+/// copiază în prefix; NexusDeck rulează direct Wine-ul din Proton, deci le copiem noi. Fără ele, jocurile
+/// DirectX cu DXVK oprit picau cu c0000135 („d3d9.dll not found”).
+const WINE_VKD3D_DLLS: &[&str] = &["libvkd3d-1", "libvkd3d-shader-1", "libvkd3d-utils-1"];
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_wine_vkd3d_libs(runner_path: &str, prefix: &Path) {
+    let Some(files) = Path::new(runner_path).parent().and_then(|p| p.parent()) else { return };
+    let x64 = files.join("lib/vkd3d/x86_64-windows");
+    if !x64.is_dir() {
+        return;
     }
-    let mut all = dirs;
-    if let Ok(existing) = std::env::var("WINEDLLPATH") {
-        if !existing.is_empty() {
-            all.push(existing);
-        }
-    }
-    Some(all.join(":"))
+    let x32 = files.join("lib/vkd3d/i386-windows");
+    install_layer_into_prefix(prefix, WINE_VKD3D_DLLS, &x64, x32.is_dir().then_some(x32.as_path()));
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -5385,6 +5543,57 @@ fn launch_game_inner(
     let mut watch_exit_combo = false;
     let is_emulated = source == "emulator" || game_id.starts_with("emu_");
     let is_epic = !is_emulated && (source == "epic" || game_id.starts_with("epic_"));
+
+    // Salvările GOG în cloud (jocurile de Windows instalate prin NexusDeck; Heroic le sincronizează singur):
+    // înainte de lansare se descarcă ce e mai nou în cloud, după închidere se urcă ce e mai nou pe disc.
+    let is_gog = !is_emulated && (source == "gog" || game_id.starts_with("gog_"));
+    if is_gog
+        && game["gog_heroic"].as_bool() != Some(true)
+        && game["gog_cloud_saves"].as_bool() != Some(false)
+        && game["gog_platform"].as_str() != Some("linux")
+    {
+        #[cfg(target_os = "windows")]
+        let cloud_prefix: Option<PathBuf> = None;
+        #[cfg(not(target_os = "windows"))]
+        let cloud_prefix: Option<PathBuf> = Some(if raw_wine_prefix.is_empty() {
+            dirs::home_dir().unwrap_or_default().join(".wine")
+        } else {
+            PathBuf::from(resolve_tilde(raw_wine_prefix))
+        });
+        let install_path = game["gog_install_path"]
+            .as_str()
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| Path::new(raw_exe_path).parent().map(Path::to_path_buf))
+            .unwrap_or_default();
+        let cloud = gog_cloud::CloudGame {
+            product_id: game["gog_product_id"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| game_id.trim_start_matches("gog_").to_string()),
+            install_path,
+            wine_prefix: cloud_prefix,
+        };
+        let http = app_handle.state::<AppHttpClient>().client.clone();
+        let outcome = tauri::async_runtime::block_on(gog_cloud::sync(&http, &cloud, false));
+        let _ = app_handle.emit(
+            "gog-cloud-sync",
+            EpicCloudSyncPayload { game_id: game_id.clone(), direction: "download", outcome },
+        );
+        let hook_app = app_handle.clone();
+        let hook_game = game_id.clone();
+        add_session_end_hook(
+            &game_id,
+            Box::new(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let outcome = tauri::async_runtime::block_on(gog_cloud::sync(&http, &cloud, true));
+                let _ = hook_app.emit(
+                    "gog-cloud-sync",
+                    EpicCloudSyncPayload { game_id: hook_game, direction: "upload", outcome },
+                );
+            }),
+        );
+    }
     let mut is_uri = false;
     let exe_path;
     let wine_prefix;
@@ -5813,11 +6022,6 @@ fn launch_game_inner(
                 if is_wine && !wine_prefix.is_empty() {
                     cmd.env("WINEPREFIX", &wine_prefix);
                 }
-                if is_wine {
-                    if let Some(dll_path) = proton_wine_dll_path(&runner) {
-                        cmd.env("WINEDLLPATH", dll_path);
-                    }
-                }
 
                 if let Some(envs) = &env_vars {
                     for (key, value) in envs {
@@ -5835,6 +6039,7 @@ fn launch_game_inner(
                         PathBuf::from(&wine_prefix)
                     };
                     ensure_graphics_layers(&runner, &effective_prefix, want_dxvk, want_vkd3d);
+                    ensure_wine_vkd3d_libs(&runner, &effective_prefix);
 
                     let user_overrides = env_vars.as_ref().and_then(|e| e.get("WINEDLLOVERRIDES")).map(|s| s.as_str());
                     let overrides = build_dll_overrides(user_overrides, want_dxvk, want_vkd3d);
@@ -7035,9 +7240,16 @@ fn main() {
     let initial_tray_settings = load_tray_settings_from_disk();
 
     tauri::Builder::default()
-    .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        show_main_window(app);
+    .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        // O scurtătură (desktop / Steam) pornită cât NexusDeck rulează deja: lansăm doar jocul
+        match shortcuts::launch_id_from_args(args) {
+            Some(id) => {
+                let _ = app.emit("launch-game-request", id);
+            }
+            None => show_main_window(app),
+        }
     }))
+    .manage(PendingLaunch(Mutex::new(shortcuts::launch_id_from_args(std::env::args()))))
     .manage(AppSystemStats {
         sys: Mutex::new(sys),
     })
@@ -7148,6 +7360,7 @@ fn main() {
         logout_gog,
         install_gog_game,
         cancel_gog_install,
+        gog_installer_versions,
         uninstall_gog_game,
         check_legendary_status,
         install_epic_game,
@@ -7173,6 +7386,14 @@ fn main() {
         check_system_dependencies,
         install_system_dependencies,
         backup::create_game_backup,
+        backup::auto_backup_before_launch,
+        get_system_info,
+        set_download_speed_limit,
+        take_pending_launch,
+        create_game_shortcut,
+        add_game_to_steam,
+        get_disk_report,
+        delete_cleanup_item,
         get_emulation_overview,
         save_emulation_config,
         scan_roms,
@@ -7223,6 +7444,28 @@ mod tests {
     }
 
     use super::*;
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn proton_vkd3d_libraries_are_copied_into_the_prefix() {
+        let d = std::env::temp_dir().join(format!("nd_vkd3d_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let files = d.join("GE-Proton/files");
+        fs::create_dir_all(files.join("bin")).unwrap();
+        fs::write(files.join("bin/wine"), b"").unwrap();
+        for arch in ["x86_64-windows", "i386-windows"] {
+            fs::create_dir_all(files.join("lib/vkd3d").join(arch)).unwrap();
+            fs::write(files.join("lib/vkd3d").join(arch).join("libvkd3d-1.dll"), arch.as_bytes()).unwrap();
+        }
+        let prefix = d.join("pfx");
+        fs::create_dir_all(prefix.join("drive_c/windows/system32")).unwrap();
+        fs::create_dir_all(prefix.join("drive_c/windows/syswow64")).unwrap();
+        ensure_wine_vkd3d_libs(&files.join("bin/wine").to_string_lossy(), &prefix);
+        let x64 = fs::read_to_string(prefix.join("drive_c/windows/system32/libvkd3d-1.dll")).unwrap();
+        let x32 = fs::read_to_string(prefix.join("drive_c/windows/syswow64/libvkd3d-1.dll")).unwrap();
+        let _ = fs::remove_dir_all(&d);
+        assert_eq!((x64.as_str(), x32.as_str()), ("x86_64-windows", "i386-windows"));
+    }
 
     #[test]
     fn unsafe_delete_targets_are_refused() {

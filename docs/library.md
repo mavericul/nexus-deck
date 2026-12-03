@@ -8,8 +8,9 @@
   - **Library**: Installed, Favorites, Hidden.
   - **Sources**: Steam, Epic Games, GOG Galaxy, Lutris / Wine, Emulation, each with its game count.
   - **Collections**: your tags.
-  - **Management**: Runner Manager, Emulator Manager, Launcher Config.
-  - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel.
+  - **Management**: Dashboard, Runner Manager, Emulator Manager, Launcher Config.
+  - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel,
+    and the queued downloads below it.
 - **Library area**: the games of the current view, as a grid of cards or as a list.
 
 ## Game sources
@@ -91,6 +92,8 @@ games started through Steam, Lutris or a launcher.
 | **Last launch log** | What happened at the last launch. See [Troubleshooting](troubleshooting.md#the-launch-log). |
 | **Run .EXE in Prefix** | Runs another Windows program (a patch, a mod installer, a trainer) inside this game's prefix (Linux). |
 | **Wine Tools** | Task Manager, Control Panel, Registry editor, Wine Configuration, Wine console, or a Bash terminal set up for the game's prefix (Linux). |
+| **Create Desktop Shortcut** | Puts a shortcut on your desktop (and, on Linux, in the applications menu) that starts the game through NexusDeck. See [Shortcuts](#shortcuts). |
+| **Add to Steam** | Adds the game to Steam as a non-Steam game, with its cover. See [Shortcuts](#shortcuts). |
 | **Toggle Favorite** | |
 | **Fetch Cover Art** | Searches for a cover by title. Uses SteamGridDB when the `STEAMGRIDDB_API_KEY` environment variable is set, otherwise the Steam store. |
 | **Manage Collections / Tags** | Add or remove collections (comma-separated), with quick presets. |
@@ -98,6 +101,34 @@ games started through Steam, Lutris or a launcher.
 | **Export Profile** | Saves the game's configuration as a `.json` profile. |
 | **Configure** | Opens the game settings. |
 | **Remove from library** | |
+
+## Downloads queue
+
+Epic and GOG downloads run one at a time. Installing or updating another game while a download is running
+adds it to the queue (up to **3 downloads** in total, including the running one); queued games appear under
+**Up next** in the sidebar's Downloads panel, where **×** removes one. When a download finishes, fails or is
+cancelled, the next one starts. A paused Epic download keeps its place: resume or cancel it to continue the
+queue.
+
+An optional **Download Speed Limit** is in [Launcher Config → General](customization.md#general). It applies
+to GOG installers and GE-Proton downloads, which NexusDeck downloads itself. Epic downloads are made by
+legendary, which has no speed limit option.
+
+## Shortcuts
+
+Both shortcuts start NexusDeck with `--launch <game id>`; NexusDeck then starts the game with all its
+settings. If NexusDeck is already running, only the game starts.
+
+- **Create Desktop Shortcut**: on Linux, a `.desktop` file in `~/.local/share/applications` (the
+  applications menu) and on the desktop, with the game's cover as its icon. On Windows, a `.lnk` on the
+  desktop.
+- **Add to Steam**: adds the game to every Steam account on the computer as a non-Steam game (Steam's
+  `shortcuts.vdf`), with the game's cover and banner as its artwork. **Close Steam first**: Steam rewrites
+  that list when it exits and would drop the new entry. NexusDeck refuses while Steam is running, and keeps a
+  copy of the original file as `shortcuts.vdf.nexusdeck.bak`. Adding the same game again updates its entry.
+
+When NexusDeck runs from an AppImage, shortcuts point to the AppImage; if you move it, create them again.
+Steam games don't offer **Add to Steam**.
 
 Right-clicking a **source** in the sidebar offers **Resync Library** and **Disconnect & Remove**, which
 removes that source's games from your library.

@@ -45,6 +45,8 @@ Open **Management → Launcher Config** in the sidebar.
 | **Minimize on Game Launch** | The window minimizes when a game starts and comes back when the last running game closes. On by default. |
 | **Close Window Keeps App Running** | Closing the window hides NexusDeck in the system tray instead of quitting. |
 | **Start in Background** | NexusDeck starts hidden in the system tray. |
+| **Download Speed Limit** | In MB/s; empty or 0 means unlimited. Applies to GOG and GE-Proton downloads, and can be changed during a download. Epic downloads (made by legendary) aren't limited. |
+| **Notify About New GE-Proton Versions** | Shows a card when a new GE-Proton is released (Linux). See [Runners](runners.md#new-ge-proton-notification). |
 | **System Language** | English or Română. |
 | **Application Updates** | Check for and install NexusDeck updates. See [Getting started](getting-started.md#updating-nexusdeck). |
 | **System Dependencies Wizard** | Check and install Wine, Winetricks, GameMode, MangoHud and legendary (Linux). See [Getting started](getting-started.md#dependency-wizard). |

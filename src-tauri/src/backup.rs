@@ -37,6 +37,10 @@ static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const AUTO_LABEL: &str = "AUTO_PRE_RESTORE";
 
+/// Eticheta backup-urilor automate făcute înainte de fiecare lansare (opțional, per joc).
+const LAUNCH_LABEL: &str = "AUTO_PRE_LAUNCH";
+const DEFAULT_LAUNCH_KEEP: usize = 3;
+
 /// Intrare rezervată în zip: datele de modificare originale ale fișierelor (secunde Unix).
 /// Formatul ZIP le-ar pierde la restaurare, iar unele jocuri aleg "cea mai recentă salvare" după dată.
 const META_ENTRY: &str = ".nexusdeck_meta.json";
@@ -380,6 +384,11 @@ fn create_backup_internal(
 /// Păstrează doar cele mai recente `MAX_AUTO_SNAPSHOTS` snapshot-uri automate (cele create
 /// înainte de un restore); altfel s-ar acumula la nesfârșit, câte unul la fiecare restore.
 fn prune_auto_snapshots(backup_dir: &Path, keep_id: Option<&str>) {
+    prune_labeled(backup_dir, AUTO_LABEL, MAX_AUTO_SNAPSHOTS, keep_id);
+}
+
+/// Păstrează cele mai recente `max` backup-uri cu eticheta `label` și le șterge pe celelalte.
+fn prune_labeled(backup_dir: &Path, label: &str, max: usize, keep_id: Option<&str>) {
     let mut manifest = read_manifest(backup_dir);
     let mut entries = std::mem::take(&mut manifest.entries);
     entries.sort_by(|a, b| b.created_at.cmp(&a.created_at)); // cele mai noi primele
@@ -391,8 +400,8 @@ fn prune_auto_snapshots(backup_dir: &Path, keep_id: Option<&str>) {
     for entry in entries {
         // Backup-ul care tocmai se restaurează nu se șterge, chiar dacă e un snapshot automat vechi:
         // altfel restaurarea celui de-al 5-lea snapshot îl elimina din listă (și de pe disc).
-        if entry.label == AUTO_LABEL && keep_id != Some(entry.id.as_str()) {
-            if kept_autos >= MAX_AUTO_SNAPSHOTS {
+        if entry.label == label && keep_id != Some(entry.id.as_str()) {
+            if kept_autos >= max {
                 let _ = fs::remove_file(backup_dir.join(&entry.filename));
                 removed_any = true;
                 continue;
@@ -532,6 +541,30 @@ pub async fn create_game_backup(
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock_backups();
         create_backup_internal(&game_id, &save_path, label)
+    })
+    .await
+    .map_err(io_err)?
+}
+
+/// Backup automat înainte de lansare; păstrează doar ultimele `keep` (implicit 3).
+/// Un folder de salvări gol sau lipsă nu e o eroare: jocul poate fi la prima pornire.
+#[tauri::command]
+pub async fn auto_backup_before_launch(
+    game_id: String,
+    save_path: String,
+    keep: Option<usize>,
+) -> Result<Option<BackupEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_backups();
+        let entry = match create_backup_internal(&game_id, &save_path, Some(LAUNCH_LABEL.to_string())) {
+            Ok(e) => e,
+            Err(e) if e == "ERR_SAVE_DIR_EMPTY" || e == "ERR_SAVE_DIR_MISSING" => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let keep = keep.unwrap_or(DEFAULT_LAUNCH_KEEP).clamp(1, 20);
+        let backup_dir = get_game_backup_dir(&game_id)?;
+        prune_labeled(&backup_dir, LAUNCH_LABEL, keep, None);
+        Ok(Some(entry))
     })
     .await
     .map_err(io_err)?

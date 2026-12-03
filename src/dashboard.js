@@ -1,0 +1,478 @@
+// Dashboard (statistici de joc + spațiu pe disc / curățenie) și „About your system”.
+// Dependențele din main.js vin prin initDashboard(), ca modulul să nu depindă de starea globală.
+import { t } from "./i18n.js";
+
+let deps = null;
+let diskReport = null;
+let diskScanning = false;
+let systemInfoCache = null;
+let activeTab = "stats";
+
+const DAY = 86400;
+const MAX_SESSIONS_PER_GAME = 500;
+
+export function initDashboard(d) {
+  deps = d;
+  document.getElementById("btn-open-dashboard")?.addEventListener("click", openDashboard);
+  document.getElementById("close-dashboard-modal")?.addEventListener("click", () => deps.closeModal("dashboard-modal"));
+  document.getElementById("dashboard-modal")?.addEventListener("click", (e) => {
+    if (e.target.id === "dashboard-modal") deps.closeModal("dashboard-modal");
+  });
+  document.querySelectorAll("[data-dash-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => switchTab(btn.dataset.dashTab))
+  );
+  document.getElementById("btn-dash-scan")?.addEventListener("click", scanDisk);
+  document.getElementById("dash-storage")?.addEventListener("click", onStorageClick);
+}
+
+/// Înregistrează o sesiune de joc: [început (secunde Unix), durată (secunde)].
+export function recordPlaySession(game, seconds) {
+  if (!game || !(seconds > 2)) return;
+  const end = Math.round(Date.now() / 1000);
+  const list = Array.isArray(game.play_sessions) ? game.play_sessions : [];
+  list.push([end - Math.round(seconds), Math.round(seconds)]);
+  if (list.length > MAX_SESSIONS_PER_GAME) list.splice(0, list.length - MAX_SESSIONS_PER_GAME);
+  game.play_sessions = list;
+}
+
+function openDashboard() {
+  deps.openModal("dashboard-modal");
+  switchTab(activeTab);
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll("[data-dash-tab]").forEach((btn) => {
+    btn.classList.toggle("dash-tab-active", btn.dataset.dashTab === tab);
+  });
+  document.getElementById("dash-stats")?.classList.toggle("hidden", tab !== "stats");
+  document.getElementById("dash-storage-wrap")?.classList.toggle("hidden", tab !== "storage");
+  if (tab === "stats") renderStats();
+  else {
+    renderStorage();
+    if (!diskReport && !diskScanning) scanDisk();
+  }
+}
+
+// ------------------------------------------------------------------
+// FORMATARE
+// ------------------------------------------------------------------
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+export function fmtBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let v = bytes;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+
+function fmtDuration(seconds) {
+  const m = Math.round((seconds || 0) / 60);
+  if (m < 60) return t("dash.minutes", { n: m });
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return rest ? t("dash.hours_minutes", { h, m: rest }) : t("dash.hours", { h });
+}
+
+function sourceOf(g) {
+  const id = String(g.id || "");
+  if (id.startsWith("steam_")) return "steam";
+  if (id.startsWith("epic_")) return "epic";
+  if (id.startsWith("gog_")) return "gog";
+  if (id.startsWith("emu_") || g.source === "emulator") return "emulator";
+  if (g.source === "lutris") return "lutris";
+  return "custom";
+}
+
+const SOURCE_LABEL = { steam: "Steam", epic: "Epic Games", gog: "GOG", lutris: "Lutris", emulator: null, custom: null };
+const sourceLabel = (s) => SOURCE_LABEL[s] || t(`dash.source_${s}`);
+
+// ------------------------------------------------------------------
+// STATISTICI
+// ------------------------------------------------------------------
+function renderStats() {
+  const root = document.getElementById("dash-stats");
+  if (!root) return;
+  const games = deps.getGames();
+  const now = Math.round(Date.now() / 1000);
+  const todayStart = (() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return Math.round(d.getTime() / 1000);
+  })();
+
+  let week = 0;
+  let month = 0;
+  let sessionCount = 0;
+  let sessionTotal = 0;
+  const days = new Array(14).fill(0);
+  const perGameMonth = new Map();
+
+  games.forEach((g) => {
+    (g.play_sessions || []).forEach(([start, dur]) => {
+      if (!(dur > 0)) return;
+      sessionCount++;
+      sessionTotal += dur;
+      const end = start + dur;
+      if (end >= now - 7 * DAY) week += dur;
+      if (end >= now - 30 * DAY) {
+        month += dur;
+        perGameMonth.set(g.id, (perGameMonth.get(g.id) || 0) + dur);
+      }
+      const idx = start >= todayStart ? 13 : 12 - Math.floor((todayStart - start - 1) / DAY);
+      if (idx >= 0 && idx < 14) days[idx] += dur;
+    });
+  });
+
+  const allTimeMin = games.reduce((sum, g) => sum + (g.playtime_minutes || 0), 0);
+  const installed = games.filter((g) => deps.checkInstalled(g)).length;
+  const bySource = {};
+  games.forEach((g) => {
+    const s = sourceOf(g);
+    bySource[s] = (bySource[s] || 0) + 1;
+  });
+
+  const topPlayed = games
+    .filter((g) => (g.playtime_minutes || 0) > 0)
+    .sort((a, b) => (b.playtime_minutes || 0) - (a.playtime_minutes || 0))
+    .slice(0, 8);
+  const topMax = topPlayed[0]?.playtime_minutes || 1;
+
+  const topMonth = [...perGameMonth.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([id, sec]) => ({ game: games.find((g) => g.id === id), sec }))
+    .filter((x) => x.game);
+
+  const recent = games
+    .filter((g) => g.last_played)
+    .sort((a, b) => b.last_played - a.last_played)
+    .slice(0, 5);
+
+  const dayMax = Math.max(...days, 1);
+  const locale = document.documentElement.lang || undefined;
+  const dayLabels = days.map((_, i) => {
+    const d = new Date((todayStart - (13 - i) * DAY) * 1000);
+    return d.toLocaleDateString(locale, { weekday: "short" }).slice(0, 2);
+  });
+
+  const tile = (label, value, sub = "") => `
+    <div class="dash-card rounded-xl p-3">
+      <div class="text-[10px] uppercase tracking-wider dash-muted font-bold">${esc(label)}</div>
+      <div class="font-display text-xl font-bold dash-strong mt-0.5">${esc(value)}</div>
+      ${sub ? `<div class="text-[10px] dash-muted mt-0.5">${esc(sub)}</div>` : ""}
+    </div>`;
+
+  root.innerHTML = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+      ${tile(t("dash.this_week"), fmtDuration(week))}
+      ${tile(t("dash.this_month"), fmtDuration(month))}
+      ${tile(t("dash.all_time"), fmtDuration(allTimeMin * 60))}
+      ${tile(t("dash.sessions"), String(sessionCount), sessionCount ? t("dash.avg_session", { d: fmtDuration(sessionTotal / sessionCount) }) : "")}
+    </div>
+
+    <div class="dash-card rounded-xl p-3.5">
+      <div class="flex items-center justify-between mb-2">
+        <h4 class="font-display text-xs font-bold dash-strong">${esc(t("dash.last_14_days"))}</h4>
+        <span class="text-[10px] dash-muted">${esc(t("dash.sessions_note"))}</span>
+      </div>
+      <div class="flex items-end gap-1.5 h-24">
+        ${days
+          .map(
+            (sec, i) => `
+          <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end" title="${esc(fmtDuration(sec))}">
+            <div class="dash-bar w-full rounded-t ${i === 13 ? "dash-bar-today" : ""}" style="height:${sec ? Math.max(4, (sec / dayMax) * 100) : 0}%"></div>
+            <span class="text-[9px] dash-muted">${esc(dayLabels[i])}</span>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>
+
+    <div class="grid md:grid-cols-2 gap-2.5">
+      <div class="dash-card rounded-xl p-3.5">
+        <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.most_played"))}</h4>
+        ${
+          topPlayed.length
+            ? topPlayed
+                .map(
+                  (g) => `
+          <div class="mb-1.5">
+            <div class="flex justify-between gap-2 text-[11px]"><span class="truncate dash-strong">${esc(g.title)}</span><span class="dash-muted shrink-0">${esc(fmtDuration((g.playtime_minutes || 0) * 60))}</span></div>
+            <div class="dash-track h-1 rounded-full mt-0.5"><div class="dash-fill h-full rounded-full" style="width:${((g.playtime_minutes || 0) / topMax) * 100}%"></div></div>
+          </div>`
+                )
+                .join("")
+            : `<p class="text-[11px] dash-muted">${esc(t("dash.no_playtime"))}</p>`
+        }
+      </div>
+      <div class="space-y-2.5">
+        <div class="dash-card rounded-xl p-3.5">
+          <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.top_month"))}</h4>
+          ${
+            topMonth.length
+              ? topMonth
+                  .map(
+                    ({ game, sec }) =>
+                      `<div class="flex justify-between gap-2 text-[11px] py-0.5"><span class="truncate dash-strong">${esc(game.title)}</span><span class="dash-muted shrink-0">${esc(fmtDuration(sec))}</span></div>`
+                  )
+                  .join("")
+              : `<p class="text-[11px] dash-muted">${esc(t("dash.no_sessions"))}</p>`
+          }
+        </div>
+        <div class="dash-card rounded-xl p-3.5">
+          <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.recent"))}</h4>
+          ${
+            recent.length
+              ? recent
+                  .map(
+                    (g) =>
+                      `<div class="flex justify-between gap-2 text-[11px] py-0.5"><span class="truncate dash-strong">${esc(g.title)}</span><span class="dash-muted shrink-0">${esc(new Date(g.last_played).toLocaleDateString(locale))}</span></div>`
+                  )
+                  .join("")
+              : `<p class="text-[11px] dash-muted">${esc(t("dash.no_playtime"))}</p>`
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-card rounded-xl p-3.5">
+      <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.library"))}</h4>
+      <div class="flex flex-wrap gap-2 text-[11px]">
+        <span class="dash-chip">${esc(t("dash.total_games", { n: games.length }))}</span>
+        <span class="dash-chip">${esc(t("dash.installed_games", { n: installed }))}</span>
+        <span class="dash-chip">${esc(t("dash.favorite_games", { n: games.filter((g) => g.favorite).length }))}</span>
+        ${Object.entries(bySource)
+          .sort((a, b) => b[1] - a[1])
+          .map(([s, n]) => `<span class="dash-chip">${esc(sourceLabel(s))}: ${n}</span>`)
+          .join("")}
+      </div>
+    </div>`;
+}
+
+// ------------------------------------------------------------------
+// SPAȚIU PE DISC
+// ------------------------------------------------------------------
+function installDirFor(g) {
+  if (String(g.id).startsWith("gog_")) return g.gog_install_path || null;
+  if (String(g.id).startsWith("steam_") || String(g.id).startsWith("epic_")) return null;
+  const exe = String(g.exe_path || "");
+  if (!exe || exe.includes("://") || !/^([a-zA-Z]:)?[\\/]/.test(exe)) return null;
+  const dir = exe.replace(/[\\/][^\\/]*$/, "");
+  // Jocul instalat în prefix e deja numărat în mărimea prefixului
+  if (g.wine_prefix && dir.startsWith(g.wine_prefix)) return null;
+  return dir || null;
+}
+
+async function scanDisk() {
+  const invoke = deps.getInvoke();
+  if (!invoke || diskScanning) return;
+  diskScanning = true;
+  renderStorage();
+  try {
+    const games = deps
+      .getGames()
+      .filter((g) => sourceOf(g) !== "emulator")
+      .map((g) => ({
+        id: g.id,
+        title: g.title || g.id,
+        install_dir: installDirFor(g),
+        wine_prefix: g.wine_prefix || null,
+        runner_path: g.runner_path || null,
+      }));
+    const defaultRunner = deps.getDefaultRunner?.();
+    if (defaultRunner) games.push({ id: "__default_runner", title: "", install_dir: null, wine_prefix: null, runner_path: defaultRunner });
+    diskReport = await invoke("get_disk_report", { games, prefixBase: deps.getLauncherPrefs().prefixDir || null });
+  } catch (e) {
+    deps.showToast(t("toast.error_generic", { err: String(e) }), "error");
+  } finally {
+    diskScanning = false;
+    renderStorage();
+  }
+}
+
+function renderStorage() {
+  const root = document.getElementById("dash-storage");
+  const btn = document.getElementById("btn-dash-scan");
+  if (btn) {
+    btn.disabled = diskScanning;
+    btn.querySelector("span").textContent = diskScanning ? t("dash.scanning") : t("dash.rescan");
+  }
+  if (!root) return;
+  if (!diskReport) {
+    root.innerHTML = `<p class="text-[11px] dash-muted py-6 text-center">${esc(diskScanning ? t("dash.scanning_long") : t("dash.scan_hint"))}</p>`;
+    return;
+  }
+  const r = diskReport;
+  const gamesTotal = r.games.reduce((s, g) => s + g.game_bytes, 0);
+  const prefixTotal = r.games.reduce((s, g) => s + g.prefix_bytes, 0);
+  const runnersTotal = r.runners.reduce((s, x) => s + x.bytes, 0);
+  const orphans = r.prefixes.filter((p) => !p.in_use);
+  const unusedRunners = r.runners.filter((x) => !x.in_use);
+  const reclaim = orphans.reduce((s, p) => s + p.bytes, 0) + unusedRunners.reduce((s, x) => s + x.bytes, 0);
+  const maxGame = Math.max(...r.games.map((g) => g.game_bytes + g.prefix_bytes), 1);
+
+  const tile = (label, value) => `
+    <div class="dash-card rounded-xl p-3">
+      <div class="text-[10px] uppercase tracking-wider dash-muted font-bold">${esc(label)}</div>
+      <div class="font-display text-lg font-bold dash-strong mt-0.5">${esc(value)}</div>
+    </div>`;
+
+  const itemRow = (item, kind) => `
+    <div class="flex items-center gap-2 py-1.5 border-b dash-divider last:border-0">
+      <div class="flex-1 min-w-0">
+        <div class="text-[11px] dash-strong truncate" title="${esc(item.path)}">${esc(item.name)}</div>
+        <div class="text-[10px] dash-muted truncate">${esc(item.path)}</div>
+      </div>
+      <span class="text-[11px] dash-muted shrink-0 font-mono">${esc(fmtBytes(item.bytes))}</span>
+      ${
+        item.in_use
+          ? `<span class="dash-chip shrink-0">${esc(t("dash.in_use"))}</span>`
+          : `<button type="button" data-dash-delete="${esc(item.path)}" data-dash-kind="${kind}" data-dash-name="${esc(item.name)}" class="dash-delete shrink-0 text-[10px] font-bold px-2 py-1 rounded-md">${esc(t("dash.delete"))}</button>`
+      }
+    </div>`;
+
+  root.innerHTML = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+      ${tile(t("dash.games_size"), fmtBytes(gamesTotal))}
+      ${tile(t("dash.prefixes_size"), fmtBytes(prefixTotal))}
+      ${tile(t("dash.runners_size"), fmtBytes(runnersTotal))}
+      ${tile(t("dash.reclaimable"), fmtBytes(reclaim))}
+    </div>
+
+    <div class="dash-card rounded-xl p-3.5">
+      <h4 class="font-display text-xs font-bold dash-strong mb-2">${esc(t("dash.per_game"))}</h4>
+      ${
+        r.games.length
+          ? r.games
+              .slice(0, 25)
+              .map(
+                (g) => `
+        <div class="mb-1.5">
+          <div class="flex justify-between gap-2 text-[11px]">
+            <span class="truncate dash-strong" title="${esc(g.install_dir || g.prefix || "")}">${esc(g.title)}</span>
+            <span class="dash-muted shrink-0 font-mono">${esc(fmtBytes(g.game_bytes + g.prefix_bytes))}${
+                  g.prefix_bytes ? ` <span class="opacity-70">(${esc(t("dash.prefix_part", { size: fmtBytes(g.prefix_bytes) }))})</span>` : ""
+                }</span>
+          </div>
+          <div class="dash-track h-1 rounded-full mt-0.5 flex overflow-hidden">
+            <div class="dash-fill h-full" style="width:${(g.game_bytes / maxGame) * 100}%"></div>
+            <div class="dash-fill-2 h-full" style="width:${(g.prefix_bytes / maxGame) * 100}%"></div>
+          </div>
+        </div>`
+              )
+              .join("")
+          : `<p class="text-[11px] dash-muted">${esc(t("dash.no_installs"))}</p>`
+      }
+    </div>
+
+    ${
+      r.runners.length
+        ? `<div class="dash-card rounded-xl p-3.5">
+      <h4 class="font-display text-xs font-bold dash-strong mb-1">${esc(t("dash.runners"))}</h4>
+      <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.runners_hint"))}</p>
+      ${r.runners.map((x) => itemRow(x, "runner")).join("")}
+    </div>`
+        : ""
+    }
+
+    <div class="dash-card rounded-xl p-3.5">
+      <h4 class="font-display text-xs font-bold dash-strong mb-1">${esc(t("dash.prefixes"))}</h4>
+      <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.prefixes_hint"))}</p>
+      ${r.prefixes.length ? r.prefixes.map((x) => itemRow(x, "prefix")).join("") : `<p class="text-[11px] dash-muted">${esc(t("dash.no_prefixes"))}</p>`}
+    </div>`;
+}
+
+async function onStorageClick(e) {
+  const btn = e.target.closest("[data-dash-delete]");
+  if (!btn) return;
+  const path = btn.dataset.dashDelete;
+  const kind = btn.dataset.dashKind;
+  if (!confirm(t(kind === "runner" ? "dash.confirm_runner" : "dash.confirm_prefix", { name: btn.dataset.dashName }))) return;
+  const invoke = deps.getInvoke();
+  btn.disabled = true;
+  try {
+    await invoke("delete_cleanup_item", { path, kind, prefixBase: deps.getLauncherPrefs().prefixDir || null });
+    deps.showToast(t("dash.deleted", { name: btn.dataset.dashName }), "success");
+    if (diskReport) {
+      const list = kind === "runner" ? diskReport.runners : diskReport.prefixes;
+      const idx = list.findIndex((x) => x.path === path);
+      if (idx >= 0) list.splice(idx, 1);
+    }
+    renderStorage();
+    if (kind === "runner") deps.onRunnersChanged?.();
+  } catch (err) {
+    btn.disabled = false;
+    deps.showToast(t("toast.error_generic", { err: String(err) }), "error");
+  }
+}
+
+// ------------------------------------------------------------------
+// ABOUT YOUR SYSTEM
+// ------------------------------------------------------------------
+export async function renderSystemInfo() {
+  const root = document.getElementById("about-system-info");
+  const invoke = deps?.getInvoke();
+  if (!root || !invoke) return;
+  try {
+    if (!systemInfoCache) systemInfoCache = await invoke("get_system_info");
+  } catch (e) {
+    root.innerHTML = `<p class="text-[11px] text-slate-500">${esc(String(e))}</p>`;
+    return;
+  }
+  const s = systemInfoCache;
+  const row = (label, value) =>
+    value
+      ? `<div class="flex justify-between items-start gap-3"><span class="text-slate-400 shrink-0">${esc(label)}</span><span class="about-sys-value font-medium break-words min-w-0">${value}</span></div>`
+      : "";
+  const cpuDetails = [
+    s.cpu_cores ? t("about.cores", { n: s.cpu_cores }) : null,
+    t("about.threads", { n: s.cpu_threads }),
+    s.cpu_max_mhz ? `${(s.cpu_max_mhz / 1000).toFixed(2)} GHz` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const gpus = (s.gpus || [])
+    .map((g) => {
+      const extra = [g.vram_bytes ? fmtBytes(g.vram_bytes) : null, g.driver].filter(Boolean).join(" · ");
+      return `${esc(g.name)}${extra ? `<span class="block text-[10px] text-slate-500">${esc(extra)}</span>` : ""}`;
+    })
+    .join('<span class="block h-1"></span>');
+  const ramPct = s.ram_total_bytes ? Math.round((s.ram_used_bytes / s.ram_total_bytes) * 100) : 0;
+  const disks = (s.disks || [])
+    .map((d) => {
+      const used = d.total_bytes - d.available_bytes;
+      const pct = d.total_bytes ? Math.min(100, (used / d.total_bytes) * 100) : 0;
+      const meta = [d.kind, d.fs].filter(Boolean).join(" · ");
+      return `<div class="space-y-1">
+        <div class="flex justify-between gap-3 text-[11px]">
+          <span class="truncate about-sys-value" style="text-align:left" title="${esc(d.name)}">${esc(d.mount)}${meta ? ` <span class="text-slate-500">${esc(meta)}</span>` : ""}</span>
+          <span class="text-slate-400 shrink-0">${esc(t("about.disk_free", { free: fmtBytes(d.available_bytes), total: fmtBytes(d.total_bytes) }))}</span>
+        </div>
+        <div class="about-disk-bar h-1.5 rounded-full overflow-hidden"><div class="about-disk-fill h-full rounded-full" style="width:${pct}%"></div></div>
+      </div>`;
+    })
+    .join("");
+
+  root.innerHTML = `
+    ${row(t("about.os"), esc(s.os))}
+    ${row(t("about.kernel"), esc(s.kernel || ""))}
+    ${row(t("about.desktop"), esc(s.desktop || ""))}
+    ${row(t("about.cpu"), `${esc(s.cpu)}${cpuDetails ? `<span class="block text-[10px] text-slate-500">${esc(cpuDetails)}</span>` : ""}`)}
+    ${row(t("about.gpu"), gpus || esc(t("about.unknown")))}
+    ${row(
+      t("about.ram"),
+      `${esc(fmtBytes(s.ram_total_bytes))}<span class="block text-[10px] text-slate-500">${esc(t("about.ram_used", { used: fmtBytes(s.ram_used_bytes), pct: ramPct }))}</span>`
+    )}
+    ${
+      disks
+        ? `<div class="pt-1 space-y-2"><span class="text-slate-400">${esc(t("about.storage"))}</span>${disks}</div>`
+        : ""
+    }`;
+}

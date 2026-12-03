@@ -14,12 +14,27 @@ in your library).
   Shared folders such as `My Games` or your home folder are never chosen as a whole, so a restore can't
   overwrite other games' saves.
 
+For **emulated games**, Auto-Detect finds the save folder of the emulator that runs the game: RetroArch's
+`saves`, the DuckStation and PCSX2 memory cards, PPSSPP's `SAVEDATA`, Dolphin's GameCube or Wii saves, and
+the save folders of Cemu, Ryujinx and RPCS3, for native, Flatpak, Windows and portable installs. This folder
+is shared by all the games of that emulator, so a backup holds all of them, and a restore brings all of
+them back to that moment. (melonDS, xemu and Xenia keep saves next to the ROM or in a disk image and aren't
+detected.)
+
 The folder is remembered for the game.
 
 ## Creating a backup
 
 Optionally write a note (for example *Before boss fight*) and click **Create Backup**. The backup appears in
 the list below, with its date, size, number of files and note.
+
+## Automatic backups before each launch
+
+Turn on **Back up saves automatically before each launch** (under the save folder) and NexusDeck backs up
+the save folder every time you start the game, before the game runs. These backups are labeled **Auto Backup
+(Before Launch)** and NexusDeck keeps the **last 3**; older ones are deleted. If the save folder is empty or
+doesn't exist yet (the first time you play), nothing is backed up. If a backup fails, you get a notification
+and the game starts anyway.
 
 ## Restoring
 

@@ -33,8 +33,11 @@ Click **Install** on a GOG game (or **Install** in Big Picture). NexusDeck:
 Games are installed in `~/Games/GOG/<title>`, or in a `GOG` folder inside the games folder chosen in
 **Launcher Config**. The English version is installed when available.
 
+Installing another game while one is downloading adds it to the [downloads queue](library.md#downloads-queue).
+The optional **Download Speed Limit** from Launcher Config applies to GOG downloads.
+
 The **X** button in the download panel cancels the installation and removes what was installed so far.
-GOG installers can't be paused. One GOG game is installed at a time.
+GOG installers can't be paused.
 
 DLCs aren't installed automatically: install them with their own installer through
 [Run .EXE in Prefix](game-settings.md) in the game's settings.
@@ -46,19 +49,40 @@ every other option in the [game settings](game-settings.md). On Linux, DXVK is t
 default. Linux versions start through their
 `start.sh`.
 
+## Cloud saves
+
+For Windows games installed through NexusDeck, saves are synced with the GOG cloud, like GOG Galaxy does:
+
+- before the game starts, saves that are newer in the cloud are downloaded;
+- after the game closes, saves that are newer on your disk are uploaded.
+
+NexusDeck uses the save locations GOG publishes for each game, inside the game's prefix on Linux. Games
+without cloud saves on GOG are skipped. A notification tells you when something was downloaded or uploaded,
+or when the sync failed. Turn it off per game with **Sync saves with the GOG cloud** in the game's
+settings.
+
+## Updates
+
+A few seconds after startup (and after every GOG sync), NexusDeck compares the installer version of each GOG
+game installed through NexusDeck with the one GOG offers now. Games with a newer version show an **Update**
+badge; **Update game** in the right-click menu (or in Big Picture's game menu) downloads the new installer
+and runs it over the installed game, in the same prefix. Saves aren't touched.
+
+Games installed with NexusDeck 1.5.1 or older didn't record their version: at the first check, the current
+version is taken as the installed one, and updates are detected from then on.
+
 ## Heroic
 
 GOG games installed by Heroic (`~/.config/heroic/gog_store/installed.json`, including the Flatpak version)
 are detected when you sync, and launched with Heroic's prefix and Wine/Proton version. Uninstall them from
-Heroic; NexusDeck notices it at the next sync.
+Heroic; NexusDeck notices it at the next sync. Heroic also handles their cloud saves and updates.
 
 ## Uninstalling
 
 **Uninstall** deletes the game folder and its NexusDeck prefix. The game stays in your library, ready to be
 installed again.
 
-## Not supported (yet)
+## Not supported
 
-- GOG cloud saves (use [Save backups](backups.md))
-- Automatic game updates: reinstall the game to update it
+- Cloud saves for native Linux versions (GOG publishes save locations only for Windows and macOS)
 - GOG Galaxy achievements and friends

@@ -31,6 +31,23 @@ accepted only from the GE-Proton releases page.
 GE-Proton is a good default for most Windows games: it includes DXVK, vkd3d-proton, many game fixes and
 media codecs.
 
+### New GE-Proton notification
+
+When a new GE-Proton is released and you don't have it yet, a card appears in the bottom-right corner a few
+seconds after NexusDeck starts. **Install** downloads it like the Runner Manager does. With **Make it the
+default runner...** checked (the default), the new version also becomes the default runner, and the games
+that were set to the previous default runner are moved to it. **Skip this version** hides the card until the
+next release.
+
+NexusDeck asks GitHub at most every 6 hours. Turn the notification off in
+[Launcher Config → General](customization.md#general).
+
+### Cleaning up old runners
+
+The [Dashboard](dashboard.md#storage--cleanup) lists every GE-Proton / Proton runner with its size, shows
+which ones are in use, and deletes the ones you don't need, including those in Steam's
+`compatibilitytools.d`.
+
 ## Installing a Windows game from its setup
 
 **Add Game → Install .exe Setup** installs a game that comes with a Windows installer (GOG offline

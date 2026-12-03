@@ -171,6 +171,8 @@ pub struct GogGame {
     pub runner_path: Option<String>,
     /// Instalat de Heroic (și lansat cu setările lui)
     pub heroic: bool,
+    /// Versiunea instalatorului folosit (pentru verificarea actualizărilor)
+    pub version: Option<String>,
 }
 
 /// Jocurile deținute (doar jocuri, fără filme): (product id, titlu, imagine orizontală)
@@ -464,6 +466,8 @@ pub struct InstallRequest {
     /// Linux: prefixul în care rulează instalatorul de Windows și runner-ul (binarul wine)
     pub wine_prefix: Option<PathBuf>,
     pub wine_bin: Option<String>,
+    /// Actualizare: instalatorul nou rulează peste folderul jocului deja instalat
+    pub dest_override: Option<PathBuf>,
 }
 
 /// Descarcă instalatorul oficial și îl rulează silențios. `emit` primește progresul.
@@ -476,7 +480,10 @@ pub async fn install(
         return Err("Se instalează deja un joc GOG.".into());
     }
     CANCEL.store(false, Ordering::SeqCst);
-    let dest = req.base_dir.join(safe_folder_name(&req.title, &req.product_id));
+    let dest = req
+        .dest_override
+        .clone()
+        .unwrap_or_else(|| req.base_dir.join(safe_folder_name(&req.title, &req.product_id)));
     let tmp = req.base_dir.join(format!(".nexusdeck-gog-{}", req.product_id));
     let dest_existed = dest.exists();
     let result = install_inner(client, &req, &dest, &tmp, emit.clone()).await;
@@ -520,6 +527,7 @@ async fn install_inner(
     let prefer_linux = cfg!(target_os = "linux");
     let installer = pick_installer(&details["downloads"], prefer_linux).ok_or("Jocul nu are un instalator disponibil.")?;
     let platform = if installer["os"].as_str() == Some("linux") { "linux" } else { "windows" };
+    let version = installer["version"].as_str().map(str::to_string);
     let files = installer["files"].as_array().cloned().unwrap_or_default();
     let total: u64 = files.iter().filter_map(|f| f["size"].as_u64()).sum();
 
@@ -536,6 +544,8 @@ async fn install_inner(
         .map_err(|e| e.to_string())?;
     let mut downloaded: u64 = 0;
     let mut last_emit = std::time::Instant::now();
+    let mut last_emit_bytes: u64 = 0;
+    let mut throttle = crate::throttle::Throttle::new();
     let mut local_files: Vec<PathBuf> = Vec::new();
     for f in &files {
         let link = f["downlink"].as_str().ok_or("Link de descărcare lipsă.")?;
@@ -568,10 +578,18 @@ async fn install_inner(
             }
             out.write_all(&chunk).map_err(|e| format!("Eroare la scrierea pe disc: {}", e))?;
             downloaded += chunk.len() as u64;
+            throttle.after_chunk(chunk.len()).await;
             if last_emit.elapsed().as_millis() > 500 {
+                let secs = last_emit.elapsed().as_secs_f64().max(0.001);
+                let speed = (downloaded - last_emit_bytes) as f64 / secs / (1024.0 * 1024.0);
                 last_emit = std::time::Instant::now();
+                last_emit_bytes = downloaded;
                 let pct = if total > 0 { downloaded as f64 * 100.0 / total as f64 } else { 0.0 };
-                emit(progress("downloading", pct.min(99.0), format!("{:.1} / {:.1} GB", downloaded as f64 / 1e9, total as f64 / 1e9)));
+                emit(progress(
+                    "downloading",
+                    pct.min(99.0),
+                    format!("{:.1} / {:.1} GB • {:.1} MiB/s", downloaded as f64 / 1e9, total as f64 / 1e9, speed),
+                ));
             }
         }
         out.flush().map_err(|e| e.to_string())?;
@@ -651,7 +669,37 @@ async fn install_inner(
         ));
     }
     game.install_path = Some(dest.to_string_lossy().to_string());
+    game.version = version;
     Ok(game)
+}
+
+/// Versiunea instalatorului disponibil acum pentru fiecare joc: (product id, platforma instalată)
+pub async fn installer_versions(
+    client: &reqwest::Client,
+    games: Vec<(String, String)>,
+) -> Result<HashMap<String, String>, String> {
+    let token = access_token(client).await?;
+    let mut out = HashMap::new();
+    for (product_id, platform) in games {
+        let Ok(resp) = client
+            .get(format!("https://api.gog.com/products/{}", product_id))
+            .query(&[("expand", "downloads")])
+            .bearer_auth(&token)
+            .send()
+            .await
+        else {
+            continue;
+        };
+        let Ok(details) = resp.json::<serde_json::Value>().await else { continue };
+        let Some(inst) = pick_installer(&details["downloads"], platform == "linux") else { continue };
+        if inst["os"].as_str() != Some(platform.as_str()) {
+            continue;
+        }
+        if let Some(v) = inst["version"].as_str().filter(|v| !v.is_empty()) {
+            out.insert(product_id, v.to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// Comanda instalatorului: InnoSetup (Windows) cu `/VERYSILENT /DIR=`, MojoSetup (Linux) cu `--noprompt`
@@ -698,10 +746,6 @@ fn build_installer_command(
     cmd.arg(setup);
     cmd.args(inno_args(format!("Z:{}", dest.to_string_lossy().replace('/', "\\"))));
     cmd.env("WINEPREFIX", prefix);
-    #[cfg(not(target_os = "windows"))]
-    if let Some(dll_path) = crate::proton_wine_dll_path(wine) {
-        cmd.env("WINEDLLPATH", dll_path);
-    }
     // Fără dialogurile Wine Mono / Gecko la crearea prefixului
     cmd.env("WINEDLLOVERRIDES", "mscoree,mshtml=");
     Ok(cmd)

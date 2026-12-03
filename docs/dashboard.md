@@ -1,0 +1,45 @@
+# Dashboard
+
+Open it from **Management → Dashboard** in the sidebar. It has two tabs.
+
+## Play Stats
+
+- **Last 7 days**, **Last 30 days**, **All time** and **Sessions** (with the average session length).
+- **Last 14 days**: a bar per day with the time you played; today's bar is highlighted.
+- **Most played**: the games with the most total playtime.
+- **Most played (last 30 days)** and **Recently played**.
+- **Library**: how many games you have, how many are installed and favorited, and how many come from each
+  source.
+
+**All time** uses the playtime NexusDeck has always tracked. The daily and weekly numbers need the session
+history, which NexusDeck records from version 1.5.5 on: games you played before that count in the totals but
+not in the chart. Sessions are stored with each game in your library (the last 500 per game).
+
+## Storage & Cleanup
+
+The first time you open this tab, NexusDeck measures your games; **Rescan** measures again. On large
+libraries this can take a moment.
+
+- **Games**, **Prefixes**, **Runners**: the space each one uses, and **Can be freed**: what deleting the
+  unused runners and prefixes listed below would free.
+- **Space per game**: the game folder plus its Wine prefix (the second color on the bar). Steam sizes come
+  from Steam's own manifests, Epic sizes from legendary; GOG and custom games are measured on disk. Games
+  whose folder NexusDeck doesn't know (for example a custom game whose executable is inside its prefix) are
+  counted with their prefix.
+- **Runners**: everything in `~/.nexusdeck/runners/` and `~/.steam/root/compatibilitytools.d/`. A runner
+  is **In use** when a game uses it, it is your default runner, or Steam is set to use it for one of your
+  Steam games. The others can be deleted.
+- **Wine prefixes**: the prefixes NexusDeck creates in `~/Games/Prefixes` (or the prefix folder chosen in
+  [Launcher Config](customization.md#paths--libraries)), including the `GOG` and `Epic` subfolders. A prefix
+  that no game in your library uses can be deleted, for example after removing a game from the library
+  without uninstalling it.
+
+Deleting asks for confirmation and can't be undone. Saves kept inside a prefix (in its `Documents` or
+`AppData`) are deleted with it, so back them up first if you may come back to the game.
+
+## About your system
+
+Click the version in the top bar to open **About NexusDeck**. Below the app details, **About your system**
+shows your operating system, kernel and desktop (Linux), processor (cores, threads, maximum clock), graphics
+cards (with video memory and driver on Linux), memory and your drives with their free space. Useful to
+include when you report a problem.

@@ -13,10 +13,11 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 | [Game settings](game-settings.md) | Per-game configuration: Wine/Proton runner, prefix, tweaks, Gamescope, DLL overrides, environment variables, profiles, Wine tools |
 | [Wine & Proton runners](runners.md) | Runner Manager, downloading GE-Proton, the default runner, installing Windows games from a setup `.exe` |
 | [Epic Games](epic-games.md) | Login, installing, downloads, updates, cloud saves, Heroic integration |
-| [GOG](gog.md) | Login, installing from GOG's installers, Heroic integration, uninstalling |
+| [GOG](gog.md) | Login, installing from GOG's installers, cloud saves, updates, Heroic integration, uninstalling |
 | [Emulation](emulation.md) | Supported systems and emulators, ROM folders, Emulator Manager, RetroArch cores, BIOS files, quitting with the controller |
 | [Big Picture mode](big-picture.md) | Controller navigation, tabs, the two-level library, on-screen keyboard, game options, quick settings |
-| [Save backups](backups.md) | Backing up and restoring game saves |
+| [Save backups](backups.md) | Backing up and restoring game saves, automatic backups before each launch |
+| [Dashboard](dashboard.md) | Play statistics, disk usage per game, deleting unused runners and prefixes, system information |
 | [Customization](customization.md) | Theme Centre, launcher configuration, system tray, language |
 | [Troubleshooting](troubleshooting.md) | The launch log and solutions to common problems |
 
@@ -26,16 +27,20 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - Steam games (installed and not installed), with titles and artwork filled in automatically
 - ProtonDB ratings on Linux for Steam, Epic and GOG games
 - Epic Games library through [legendary](https://github.com/derrod/legendary): install, pause/resume, update, uninstall, cloud saves
-- GOG library: install from GOG's official installers, uninstall, and launch GOG games installed by Heroic
+- GOG library: install from GOG's official installers, cloud saves, updates, uninstall, and launch GOG games installed by Heroic
 - Epic and GOG games installed by Heroic are detected and launched with Heroic's settings
 - Lutris library import
 - Custom games: any Windows `.exe` or native executable, or install a game from its setup `.exe`
 - Emulated games from ROM folders (23 systems, from NES to Xbox 360)
 - Favorites, hidden games, collections (tags), search, sorting, grid and list views
-- Automatic playtime tracking
+- Automatic playtime tracking, with a [Dashboard](dashboard.md) of play statistics
+- A download queue (up to 3 downloads) and an optional speed limit for GOG and GE-Proton downloads
+- Desktop shortcuts and "Add to Steam" for any installed game
 
 **Running games (Linux)**
-- Per-game Wine / Proton runner and prefix, with GE-Proton downloads built in
+- Per-game Wine / Proton runner and prefix, with GE-Proton downloads built in and a notification when a new
+  GE-Proton is released
+- Disk usage per game, and deleting unused runners and orphaned prefixes
 - DXVK, vkd3d-proton, Esync, Fsync, FSR, BattlEye and Easy Anti-Cheat runtimes, DLL overrides, environment variables
 - GameMode, MangoHud and Gamescope support
 - Wine tools (winecfg, regedit, task manager, control panel, console) and running any `.exe` inside a game's prefix
@@ -49,7 +54,8 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - Quick settings: volume, brightness, night light, Wi-Fi, Bluetooth, updates, power options
 
 **Everything else**
-- Save backups with automatic safety snapshots
+- Save backups with automatic safety snapshots, and optional backups before every launch
+- System information (CPU, GPU, memory, drives, OS) in About
 - Theme Centre with presets, a custom theme studio and background patterns
 - System tray, start in Big Picture or in the background
 - English and Romanian interface
