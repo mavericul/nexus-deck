@@ -1,5 +1,10 @@
 name: Deploy website
 
+# Site-ul se publică din branch-ul gh-pages (Settings → Pages → Deploy from a branch → gh-pages, / (root)).
+# Varianta cu upload-pages-artifact + deploy-pages pica la deploy: API-ul nu găsea artifact-ul
+# încărcat chiar în aceeași rulare („Found 0 artifact(s)”). Aici nu mai e niciun artifact: conținutul
+# din site/ devine singurul commit din gh-pages, iar GitHub Pages îl publică singur.
+
 on:
   push:
     branches: [main]
@@ -7,12 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
-  # deploy-pages citește artifact-ul prin API-ul Actions: fără asta (cu permisiuni explicite) poate
-  # să nu-l vadă deloc („Found 0 artifact(s)”)
-  actions: read
+  contents: write
 
 concurrency:
   group: pages
@@ -21,18 +21,16 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      # Un nume per încercare: la „Re-run jobs” artifact-ul vechi nu mai intră în conflict cu cel nou
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
-          name: github-pages-${{ github.run_attempt }}
-      - id: deployment
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: Publish site/ to the gh-pages branch
+        run: |
+          cd site
+          touch .nojekyll
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Website from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
