@@ -69,7 +69,7 @@ For full functionality on Linux, having the following packages installed on your
 ### Steps
 ```bash
 # 1. Clone the repository
-git clone [https://github.com/](https://github.com/)<your-username>/NexusDeck.git
+git clone https://github.com/mavericul/NexusDeck.git
 cd NexusDeck
 
 # 2. Run in development mode
