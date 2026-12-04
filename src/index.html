@@ -81,6 +81,11 @@
     ::-webkit-scrollbar-thumb { background: rgba(var(--nd-accent-rgb), 0.45) !important; border-radius: 4px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(var(--nd-glow-rgb), 0.75) !important; }
 
+    /* Ferestrele rotunjite care derulează: bara stă în interiorul colțurilor și al marginii */
+    .modal-box::-webkit-scrollbar { width: 12px; }
+    .modal-box::-webkit-scrollbar-track { background: transparent !important; margin-block: 18px; }
+    .modal-box::-webkit-scrollbar-thumb { border: 3px solid transparent; background-clip: padding-box !important; border-radius: 6px; }
+
     .no-scrollbar::-webkit-scrollbar { display: none !important; }
     .no-scrollbar { -ms-overflow-style: none !important; scrollbar-width: none !important; }
 
@@ -2400,6 +2405,17 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
   </button>
 </div>
 
+<div class="flex items-center justify-between gap-3 p-3.5 bg-slate-900/80 rounded-xl border border-slate-800">
+  <div class="min-w-0">
+    <div class="font-bold text-white text-sm" data-i18n="modal.cfg.appdata_title">Library &amp; Settings</div>
+    <div class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.cfg.appdata_desc">Save your library, play time, collections, themes and settings to one file, or restore them on another PC. Store logins and save backups are not included.</div>
+  </div>
+  <div class="flex gap-2 shrink-0">
+    <button id="btn-export-appdata" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border border-slate-700 text-xs font-bold transition" data-i18n="modal.cfg.appdata_export">Export</button>
+    <button id="btn-import-appdata" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border border-slate-700 text-xs font-bold transition" data-i18n="modal.cfg.appdata_import">Import</button>
+  </div>
+</div>
+
 <div class="p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
   <label class="font-bold text-white text-sm block" data-i18n="modal.cfg.language">System Language</label>
 
@@ -2504,6 +2520,16 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
               <div class="flex gap-2">
                 <input type="text" id="cfg-path-games" placeholder="~/Games" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 font-mono text-xs">
                 <button id="btn-cfg-browse-games" type="button" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded-lg font-bold text-white" data-i18n="modal.game.browse">Browse</button>
+              </div>
+            </div>
+
+            <div class="p-3.5 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
+              <label class="font-bold text-white text-sm block" data-i18n="modal.cfg.backup_dir">Save Backups Folder</label>
+              <div class="text-slate-400 text-[11px]" data-i18n="modal.cfg.backup_dir_desc">Where save backups are kept. Pick a folder synced by Nextcloud, Syncthing or similar to have them on every PC. Existing backups are moved there.</div>
+              <div class="flex gap-2">
+                <input type="text" id="cfg-path-backups" readonly tabindex="-1" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-400 font-mono text-xs cursor-default">
+                <button id="btn-cfg-browse-backups" type="button" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded-lg font-bold text-white disabled:opacity-60" data-i18n="modal.game.browse">Browse</button>
+                <button id="btn-cfg-reset-backups" type="button" class="hidden bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 rounded-lg font-bold text-slate-200 disabled:opacity-60" data-i18n="modal.cfg.backup_dir_default">Default</button>
               </div>
             </div>
 

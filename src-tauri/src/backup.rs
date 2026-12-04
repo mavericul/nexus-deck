@@ -93,13 +93,56 @@ fn sanitize_id(raw: &str) -> String {
     }
 }
 
-/// Doar calculează calea (nu creează nimic pe disc).
-fn game_backup_dir_path(game_id: &str) -> PathBuf {
+// ---------- Folderul backup-urilor (implicit ~/.config/nexusdeck/backups, sau unul ales) ----------
+
+const SETTINGS_FILE: &str = "backup_settings.json";
+
+#[derive(Serialize, Deserialize, Default)]
+struct BackupSettings {
+    /// Gol = folderul implicit
+    #[serde(default)]
+    dir: String,
+}
+
+fn nexus_config_dir() -> PathBuf {
     let mut dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     dir.push("nexusdeck");
-    dir.push("backups");
-    dir.push(sanitize_id(game_id));
     dir
+}
+
+fn default_backups_root() -> PathBuf {
+    nexus_config_dir().join("backups")
+}
+
+fn read_settings() -> BackupSettings {
+    fs::read_to_string(nexus_config_dir().join(SETTINGS_FILE))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_settings(settings: &BackupSettings) -> Result<(), String> {
+    let dir = nexus_config_dir();
+    fs::create_dir_all(&dir).map_err(io_err)?;
+    let path = dir.join(SETTINGS_FILE);
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(settings).map_err(io_err)?).map_err(io_err)?;
+    fs::rename(tmp, path).map_err(io_err)
+}
+
+fn backups_root() -> PathBuf {
+    let settings = read_settings();
+    let dir = settings.dir.trim();
+    if dir.is_empty() {
+        default_backups_root()
+    } else {
+        resolve_tilde(dir)
+    }
+}
+
+/// Doar calculează calea (nu creează nimic pe disc).
+fn game_backup_dir_path(game_id: &str) -> PathBuf {
+    backups_root().join(sanitize_id(game_id))
 }
 
 fn get_game_backup_dir(game_id: &str) -> Result<PathBuf, String> {
@@ -143,40 +186,49 @@ fn rebuild_manifest_from_disk(backup_dir: &Path) -> BackupManifest {
         return BackupManifest { entries };
     };
     for item in dir.flatten() {
-        let filename = item.file_name().to_string_lossy().to_string();
-        let Some(id) = filename.strip_suffix(".zip") else {
-            continue;
-        };
-        if !id.starts_with("bkp_") {
-            continue;
+        if let Some(entry) = entry_from_zip(&item.path(), &game_id) {
+            entries.push(entry);
         }
-        let Ok(meta) = item.metadata() else { continue };
-        let file_count = File::open(item.path())
-            .ok()
-            .and_then(|f| ZipArchive::new(f).ok())
-            .map(|a| a.file_names().filter(|n| *n != META_ENTRY).count())
-            .unwrap_or(0);
-        if file_count == 0 {
-            continue; // zip nevalid sau gol: nu are ce restaura
-        }
-        let created_at = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        entries.push(BackupEntry {
-            id: id.to_string(),
-            game_id: game_id.clone(),
-            filename,
-            label: String::new(),
-            created_at,
-            size_bytes: meta.len(),
-            file_count,
-        });
     }
     entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     BackupManifest { entries }
+}
+
+fn is_backup_zip_name(name: &str) -> bool {
+    name.starts_with("bkp_") && name.ends_with(".zip")
+}
+
+/// Intrarea de manifest pentru un zip găsit pe disc (fără etichetă: ea există doar în manifest).
+fn entry_from_zip(path: &Path, game_id: &str) -> Option<BackupEntry> {
+    let filename = path.file_name()?.to_string_lossy().to_string();
+    if !is_backup_zip_name(&filename) {
+        return None;
+    }
+    let id = filename.strip_suffix(".zip")?.to_string();
+    let meta = fs::metadata(path).ok()?;
+    let file_count = File::open(path)
+        .ok()
+        .and_then(|f| ZipArchive::new(f).ok())
+        .map(|a| a.file_names().filter(|n| *n != META_ENTRY).count())
+        .unwrap_or(0);
+    if file_count == 0 {
+        return None; // zip nevalid sau gol: nu are ce restaura
+    }
+    let created_at = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Some(BackupEntry {
+        id,
+        game_id: game_id.to_string(),
+        filename,
+        label: String::new(),
+        created_at,
+        size_bytes: meta.len(),
+        file_count,
+    })
 }
 
 fn write_manifest(backup_dir: &Path, manifest: &BackupManifest) -> Result<(), String> {
@@ -587,7 +639,28 @@ pub async fn list_game_backups(game_id: String) -> Result<Vec<BackupEntry>, Stri
         manifest
             .entries
             .retain(|e| backup_dir.join(&e.filename).exists());
-        if manifest.entries.len() != before {
+        let mut changed = manifest.entries.len() != before;
+
+        // Zip-uri fără intrare în manifest: copiate de mână sau sosite prin sincronizare
+        // (Nextcloud, Syncthing) de pe alt PC, al cărui manifest l-a suprascris pe al nostru
+        let known: std::collections::HashSet<String> =
+            manifest.entries.iter().map(|e| e.filename.clone()).collect();
+        let game_dir_name = backup_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if let Ok(dir) = fs::read_dir(&backup_dir) {
+            for item in dir.flatten() {
+                let name = item.file_name().to_string_lossy().to_string();
+                if is_backup_zip_name(&name) && !known.contains(&name) {
+                    if let Some(entry) = entry_from_zip(&item.path(), &game_dir_name) {
+                        manifest.entries.push(entry);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
             let _ = write_manifest(&backup_dir, &manifest);
         }
 
@@ -629,6 +702,152 @@ pub async fn delete_game_backup(game_id: String, backup_id: String) -> Result<()
         }
 
         Ok(())
+    })
+    .await
+    .map_err(io_err)?
+}
+
+#[derive(Serialize)]
+pub struct BackupFolderInfo {
+    pub path: String,
+    pub default_path: String,
+    pub is_default: bool,
+}
+
+#[derive(Serialize)]
+pub struct BackupFolderChange {
+    pub info: BackupFolderInfo,
+    /// Backup-uri mutate din folderul vechi
+    pub moved: usize,
+    /// Backup-uri rămase în folderul vechi (nu au putut fi mutate)
+    pub left_behind: usize,
+}
+
+fn folder_info() -> BackupFolderInfo {
+    let path = backups_root();
+    let default_path = default_backups_root();
+    BackupFolderInfo {
+        is_default: path == default_path,
+        path: path.to_string_lossy().to_string(),
+        default_path: default_path.to_string_lossy().to_string(),
+    }
+}
+
+fn canon(p: &Path) -> PathBuf {
+    fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Mută un fișier; între partiții diferite `rename` nu merge, așa că se copiază și apoi se șterge.
+fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let tmp = to.with_extension("zip.part");
+    fs::copy(from, &tmp).map_err(io_err)?;
+    let same_size = fs::metadata(from).map(|m| m.len()).ok() == fs::metadata(&tmp).map(|m| m.len()).ok();
+    if !same_size {
+        let _ = fs::remove_file(&tmp);
+        return Err("ERR_IO:copy size mismatch".into());
+    }
+    fs::rename(&tmp, to).map_err(io_err)?;
+    fs::remove_file(from).map_err(io_err)
+}
+
+/// Mută backup-urile unui joc din `from` în `to` și unește manifestele (dacă `to` are deja
+/// backup-uri, de exemplu de pe alt PC prin sincronizare, ele rămân). Întoarce (mutate, rămase).
+fn merge_game_backups(from: &Path, to: &Path) -> (usize, usize) {
+    if fs::create_dir_all(to).is_err() {
+        let left = fs::read_dir(from)
+            .map(|d| d.flatten().filter(|i| is_backup_zip_name(&i.file_name().to_string_lossy())).count())
+            .unwrap_or(0);
+        return (0, left);
+    }
+    let source = read_manifest(from);
+    let mut target = read_manifest(to);
+    let (mut moved, mut left) = (0, 0);
+    if let Ok(dir) = fs::read_dir(from) {
+        for item in dir.flatten() {
+            let name = item.file_name().to_string_lossy().to_string();
+            if !is_backup_zip_name(&name) {
+                continue;
+            }
+            let dest = to.join(&name);
+            if !dest.exists() && move_file(&item.path(), &dest).is_ok() {
+                moved += 1;
+            } else {
+                left += 1;
+            }
+        }
+    }
+    let known: std::collections::HashSet<String> = target.entries.iter().map(|e| e.filename.clone()).collect();
+    for entry in source.entries {
+        if !known.contains(&entry.filename) && to.join(&entry.filename).exists() {
+            target.entries.push(entry);
+        }
+    }
+    target.entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    let _ = write_manifest(to, &target);
+    if left == 0 {
+        // Doar manifestul (și eventuale copii .corrupt) au mai rămas
+        let _ = fs::remove_file(manifest_path(from));
+        let _ = fs::remove_dir(from);
+    }
+    (moved, left)
+}
+
+fn change_backup_folder(requested: Option<String>) -> Result<BackupFolderChange, String> {
+    let requested = requested.unwrap_or_default();
+    let requested = requested.trim();
+    let new_root = if requested.is_empty() { default_backups_root() } else { resolve_tilde(requested) };
+    if !new_root.is_absolute() {
+        return Err("ERR_BACKUP_DIR_INVALID".into());
+    }
+    let old_root = backups_root();
+    fs::create_dir_all(&new_root).map_err(io_err)?;
+    let (old_c, new_c) = (canon(&old_root), canon(&new_root));
+    if old_c == new_c {
+        return Ok(BackupFolderChange { info: folder_info(), moved: 0, left_behind: 0 });
+    }
+    // Un folder în celălalt ar amesteca folderele jocurilor cu folderul backup-urilor
+    if new_c.starts_with(&old_c) || old_c.starts_with(&new_c) {
+        return Err("ERR_BACKUP_DIR_NESTED".into());
+    }
+    let probe = new_root.join(".nexusdeck_write_test");
+    fs::write(&probe, b"ok").map_err(|_| "ERR_BACKUP_DIR_NOT_WRITABLE".to_string())?;
+    let _ = fs::remove_file(&probe);
+
+    // Setarea se salvează prima: dacă mutarea se oprește la jumătate, backup-urile noi merg
+    // deja în folderul nou, iar cele rămase în urmă sunt raportate.
+    let stored = if new_c == canon(&default_backups_root()) { String::new() } else { new_root.to_string_lossy().to_string() };
+    write_settings(&BackupSettings { dir: stored })?;
+
+    let (mut moved, mut left_behind) = (0, 0);
+    if let Ok(dir) = fs::read_dir(&old_root) {
+        for item in dir.flatten() {
+            if item.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                let (m, l) = merge_game_backups(&item.path(), &new_root.join(item.file_name()));
+                moved += m;
+                left_behind += l;
+            }
+        }
+    }
+    if left_behind == 0 {
+        let _ = fs::remove_dir(&old_root); // doar dacă a rămas gol
+    }
+    Ok(BackupFolderChange { info: folder_info(), moved, left_behind })
+}
+
+#[tauri::command]
+pub fn get_backup_folder() -> BackupFolderInfo {
+    folder_info()
+}
+
+/// Schimbă folderul backup-urilor (gol = cel implicit) și mută acolo backup-urile existente.
+#[tauri::command]
+pub async fn set_backup_folder(path: Option<String>) -> Result<BackupFolderChange, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_backups();
+        change_backup_folder(path)
     })
     .await
     .map_err(io_err)?
@@ -872,6 +1091,28 @@ mod tests {
         assert_eq!(ids.len(), MAX_AUTO_SNAPSHOTS + 1);
         assert!(dir.join("bkp_0_0.zip").exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_keeps_backups_from_both_folders() {
+        let root = temp_dir("merge");
+        let (from, to) = (root.join("old/game"), root.join("new/game"));
+        fs::create_dir_all(&from).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        make_zip(&from, "bkp_1_0");
+        make_zip(&to, "bkp_2_0"); // de pe alt PC
+        let mut m = read_manifest(&from);
+        m.entries[0].label = "Chapter 3".into();
+        write_manifest(&from, &m).unwrap();
+
+        let (moved, left) = merge_game_backups(&from, &to);
+        assert_eq!((moved, left), (1, 0));
+        assert!(!from.join("bkp_1_0.zip").exists());
+        assert!(!manifest_path(&from).exists());
+        let merged = read_manifest(&to);
+        assert_eq!(merged.entries.len(), 2);
+        assert!(merged.entries.iter().any(|e| e.id == "bkp_1_0" && e.label == "Chapter 3"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

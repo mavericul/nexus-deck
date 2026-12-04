@@ -3316,6 +3316,110 @@ function setupLauncherPrefs() {
   });
 }
 
+// Dosarul backup-urilor: îl ține backend-ul (backup_settings.json); schimbarea mută backup-urile existente
+function setupBackupFolderSetting() {
+  const input = document.getElementById("cfg-path-backups");
+  const btnBrowse = document.getElementById("btn-cfg-browse-backups");
+  const btnReset = document.getElementById("btn-cfg-reset-backups");
+  if (!input || !btnBrowse || !btnReset) return;
+  const invoke = getInvoke();
+  if (!invoke) return;
+
+  const show = (info) => {
+    if (!info) return;
+    input.value = info.path;
+    input.title = info.path;
+    btnReset.classList.toggle("hidden", !!info.is_default);
+  };
+  invoke("get_backup_folder").then(show).catch(() => {});
+
+  const change = async (path) => {
+    const browseText = btnBrowse.textContent;
+    btnBrowse.disabled = btnReset.disabled = true;
+    btnBrowse.textContent = t("modal.cfg.backup_dir_moving");
+    try {
+      const res = await invoke("set_backup_folder", { path });
+      show(res.info);
+      if (res.left_behind > 0) {
+        showToast(t("toast.backup_dir_partial", { moved: res.moved, left: res.left_behind }), "warning", 7000);
+      } else {
+        showToast(t("toast.backup_dir_changed", { n: res.moved }), "success");
+      }
+    } catch (err) {
+      const msg = String(err);
+      if (msg.includes("ERR_BACKUP_DIR_NESTED")) showToast(t("toast.backup_dir_nested"), "error");
+      else if (msg.includes("ERR_BACKUP_DIR_NOT_WRITABLE")) showToast(t("toast.backup_dir_not_writable"), "error");
+      else showToast(t("toast.error_generic", { err: msg }), "error");
+    } finally {
+      btnBrowse.disabled = btnReset.disabled = false;
+      btnBrowse.textContent = browseText;
+    }
+  };
+
+  btnBrowse.addEventListener("click", async () => {
+    const folder = await invoke("select_folder_dialog").catch(() => null);
+    if (folder) change(folder);
+  });
+  btnReset.addEventListener("click", () => change(null));
+}
+
+// Export / import: biblioteca și setările (backend) + setările interfeței din localStorage
+const EXPORTED_UI_KEYS = [
+  "nexusdeck_ui_config", "nexus_theme_config", "nexus_custom_themes", "nexus_language",
+  "nexus_bp_system_state_v1", "nexus_default_runner", "nexus_ge_skipped", "nexus_skip_deps_wizard",
+  "nexus_tux_highscore",
+];
+
+function setupAppDataTransfer() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  const appDataError = (err) => {
+    const msg = String(err);
+    if (msg.includes("ERR_IMPORT_INVALID")) return t("toast.appdata_invalid");
+    if (msg.includes("ERR_IMPORT_NEWER")) return t("toast.appdata_newer");
+    return t("toast.error_generic", { err: msg });
+  };
+
+  document.getElementById("btn-export-appdata")?.addEventListener("click", async () => {
+    try {
+      await flushPendingSave();
+      const ui = {};
+      EXPORTED_UI_KEYS.forEach((key) => {
+        try {
+          const value = localStorage.getItem(key);
+          if (value !== null) ui[key] = value;
+        } catch (_) {}
+      });
+      const path = await invoke("export_app_data", { ui });
+      if (path) showToast(t("toast.appdata_exported"), "success");
+    } catch (err) {
+      showToast(appDataError(err), "error");
+    }
+  });
+
+  document.getElementById("btn-import-appdata")?.addEventListener("click", async () => {
+    try {
+      const summary = await invoke("pick_app_data_import");
+      if (!summary) return;
+      const date = summary.exported_at ? new Date(summary.exported_at * 1000).toLocaleDateString() : "?";
+      if (!confirm(t("modal.cfg.appdata_confirm", { games: summary.games, date, version: summary.app_version || "?" }))) return;
+      await flushPendingSave();
+      const ui = await invoke("apply_app_data_import", { path: summary.path });
+      appDataImported = true;
+      EXPORTED_UI_KEYS.forEach((key) => {
+        try {
+          if (typeof ui?.[key] === "string") localStorage.setItem(key, ui[key]);
+        } catch (_) {}
+      });
+      showToast(t("toast.appdata_imported"), "success");
+      const relaunch = window.__TAURI__?.process?.relaunch;
+      setTimeout(() => (relaunch ? relaunch() : location.reload()), 1200);
+    } catch (err) {
+      showToast(appDataError(err), "error");
+    }
+  });
+}
+
 // Global: Big Picture și Launcher Config pot schimba aceleași întrerupătoare
 function syncLauncherGlobalsUi() {
   const gm = document.getElementById("cfg-global-gamemode");
@@ -3421,6 +3525,8 @@ function setupUiSettingsListeners() {
   });
 
   setupLauncherPrefs();
+  setupBackupFolderSetting();
+  setupAppDataTransfer();
 }
 
 function isGameRunning() {
@@ -3768,9 +3874,12 @@ function flushPendingSave() {
   return saveQueue;
 }
 
+// După un import, biblioteca de pe disc e cea nouă: până la repornire nu o mai suprascriem
+let appDataImported = false;
+
 async function writeGamesToDisk() {
   const invoke = getInvoke();
-  if (!invoke) return;
+  if (!invoke || appDataImported) return;
   try {
     await invoke("save_games", { games });
   } catch (e) {

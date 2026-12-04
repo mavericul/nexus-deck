@@ -365,7 +365,11 @@ function renderStorage() {
   const runnersTotal = r.runners.reduce((s, x) => s + x.bytes, 0);
   const orphans = r.prefixes.filter((p) => !p.in_use);
   const unusedRunners = r.runners.filter((x) => !x.in_use);
-  const reclaim = orphans.reduce((s, p) => s + p.bytes, 0) + unusedRunners.reduce((s, x) => s + x.bytes, 0);
+  const shaderCaches = r.shader_caches || [];
+  const steamCompat = r.steam_compat || [];
+  const sum = (list) => list.reduce((s, x) => s + x.bytes, 0);
+  const reclaim =
+    sum(orphans) + sum(unusedRunners) + sum(shaderCaches.filter((x) => x.location === "uninstalled"));
   const maxGame = Math.max(...rows.map((g) => g.game_bytes + g.prefix_bytes), 1);
 
   const tile = (label, value) => `
@@ -374,10 +378,12 @@ function renderStorage() {
       <div class="font-display text-lg font-bold dash-strong mt-0.5">${esc(value)}</div>
     </div>`;
 
-  const itemRow = (item, kind) => `
+  const itemRow = (item, kind, chip = "") => `
     <div class="flex items-center gap-2 py-1.5 border-b dash-divider last:border-0">
       <div class="flex-1 min-w-0">
-        <div class="text-[11px] dash-strong truncate" title="${esc(item.path)}">${esc(item.name)}</div>
+        <div class="text-[11px] dash-strong truncate" title="${esc(item.path)}">${esc(item.name)}${
+          chip ? ` <span class="dash-chip ml-1">${esc(chip)}</span>` : ""
+        }</div>
         <div class="text-[10px] dash-muted truncate">${esc(item.path)}</div>
       </div>
       <span class="text-[11px] dash-muted shrink-0 font-mono">${esc(fmtBytes(item.bytes))}</span>
@@ -447,6 +453,34 @@ function renderStorage() {
       <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.prefixes_hint"))}</p>
       ${r.prefixes.length ? r.prefixes.map((x) => itemRow(x, "prefix")).join("") : `<p class="text-[11px] dash-muted">${esc(t("dash.no_prefixes"))}</p>`}
     </div>`
+    }
+
+    ${
+      !win && shaderCaches.length
+        ? `<div class="dash-card rounded-xl p-3.5">
+      <div class="flex justify-between gap-2 mb-1">
+        <h4 class="font-display text-xs font-bold dash-strong">${esc(t("dash.shader_cache"))}</h4>
+        <span class="text-[11px] dash-muted font-mono shrink-0">${esc(fmtBytes(sum(shaderCaches)))}</span>
+      </div>
+      <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.shader_cache_hint"))}</p>
+      ${shaderCaches
+        .map((x) => itemRow(x, "shadercache", x.location === "uninstalled" ? t("dash.not_installed") : ""))
+        .join("")}
+    </div>`
+        : ""
+    }
+
+    ${
+      !win && steamCompat.length
+        ? `<div class="dash-card rounded-xl p-3.5">
+      <div class="flex justify-between gap-2 mb-1">
+        <h4 class="font-display text-xs font-bold dash-strong">${esc(t("dash.steam_compat"))}</h4>
+        <span class="text-[11px] dash-muted font-mono shrink-0">${esc(fmtBytes(sum(steamCompat)))}</span>
+      </div>
+      <p class="text-[10px] dash-muted mb-1.5">${esc(t("dash.steam_compat_hint"))}</p>
+      ${steamCompat.map((x) => itemRow(x, "compatdata")).join("")}
+    </div>`
+        : ""
     }`;
 }
 
@@ -455,14 +489,24 @@ async function onStorageClick(e) {
   if (!btn) return;
   const path = btn.dataset.dashDelete;
   const kind = btn.dataset.dashKind;
-  if (!confirm(t(kind === "runner" ? "dash.confirm_runner" : "dash.confirm_prefix", { name: btn.dataset.dashName }))) return;
+  const confirmKey = {
+    runner: "dash.confirm_runner",
+    shadercache: "dash.confirm_shadercache",
+    compatdata: "dash.confirm_compatdata",
+  }[kind] || "dash.confirm_prefix";
+  if (!confirm(t(confirmKey, { name: btn.dataset.dashName }))) return;
   const invoke = deps.getInvoke();
   btn.disabled = true;
   try {
     await invoke("delete_cleanup_item", { path, kind, prefixBase: deps.getLauncherPrefs().prefixDir || null });
     deps.showToast(t("dash.deleted", { name: btn.dataset.dashName }), "success");
     if (diskReport) {
-      const list = kind === "runner" ? diskReport.runners : diskReport.prefixes;
+      const list =
+        {
+          runner: diskReport.runners,
+          shadercache: diskReport.shader_caches,
+          compatdata: diskReport.steam_compat,
+        }[kind] || diskReport.prefixes;
       const idx = list.findIndex((x) => x.path === path);
       if (idx >= 0) list.splice(idx, 1);
     }

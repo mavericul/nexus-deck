@@ -371,6 +371,10 @@ pub struct DiskReport {
     pub games: Vec<GameUsage>,
     pub runners: Vec<CleanupItem>,
     pub prefixes: Vec<CleanupItem>,
+    /// steamapps/shadercache/<appid>; location = "installed" / "uninstalled"
+    pub shader_caches: Vec<CleanupItem>,
+    /// steamapps/compatdata/<appid> ale jocurilor Steam dezinstalate (pot conține salvări)
+    pub steam_compat: Vec<CleanupItem>,
     pub total_bytes: u64,
 }
 
@@ -485,6 +489,66 @@ fn steam_size(install_dir: &Path, app_id: &str) -> Option<u64> {
         let parts: Vec<&str> = l.split('"').collect();
         (parts.len() >= 4 && parts[1] == "SizeOnDisk").then(|| parts[3].parse().ok()).flatten()
     })
+}
+
+/// Folderele steamapps ale tuturor bibliotecilor Steam (rădăcina + libraryfolders.vdf).
+fn steamapps_dirs() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let Some(home) = dirs::home_dir() else { return out };
+    let mut add = |p: PathBuf| {
+        if p.is_dir() {
+            let c = canon(&p);
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+    };
+    for root in [
+        home.join(".steam/root"),
+        home.join(".local/share/Steam"),
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+    ] {
+        let sa = root.join("steamapps");
+        add(sa.clone());
+        if let Ok(raw) = fs::read_to_string(sa.join("libraryfolders.vdf")) {
+            for line in raw.lines() {
+                let parts: Vec<&str> = line.split('"').collect();
+                if parts.len() >= 4 && parts[1] == "path" {
+                    add(PathBuf::from(parts[3]).join("steamapps"));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// appid → numele jocului, pentru jocurile instalate (appmanifest_<id>.acf).
+fn steam_installed(steamapps: &[PathBuf]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for sa in steamapps {
+        let Ok(entries) = fs::read_dir(sa) else { continue };
+        for e in entries.flatten() {
+            let file = e.file_name().to_string_lossy().to_string();
+            let Some(id) = file.strip_prefix("appmanifest_").and_then(|f| f.strip_suffix(".acf")) else { continue };
+            let name = fs::read_to_string(e.path())
+                .ok()
+                .and_then(|raw| {
+                    raw.lines().find_map(|l| {
+                        let parts: Vec<&str> = l.split('"').collect();
+                        (parts.len() >= 4 && parts[1] == "name").then(|| parts[3].to_string())
+                    })
+                })
+                .unwrap_or_default();
+            map.insert(id.to_string(), name);
+        }
+    }
+    map
+}
+
+/// Doar appid-uri Steam reale: scurtăturile non-Steam au id-uri ≥ 2^31 și nu au appmanifest,
+/// deci ar părea mereu „dezinstalate”.
+fn is_steam_appid(name: &str) -> bool {
+    !name.is_empty() && name != "0" && name.bytes().all(|b| b.is_ascii_digit()) && name.parse::<u64>().map_or(false, |n| n < 2_147_483_648)
 }
 
 pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<String>) -> DiskReport {
@@ -618,8 +682,54 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
     }
     prefixes.sort_by(|a, b| b.bytes.cmp(&a.bytes));
 
+    // Steam: shader cache și prefixele (compatdata) rămase după jocurile dezinstalate
+    let steamapps = steamapps_dirs();
+    let installed = steam_installed(&steamapps);
+    let titles: HashMap<&str, &str> =
+        games.iter().filter_map(|g| g.id.strip_prefix("steam_").map(|id| (id, g.title.as_str()))).collect();
+    let steam_name = |id: &str| -> String {
+        installed
+            .get(id)
+            .filter(|n| !n.is_empty())
+            .map(String::as_str)
+            .or_else(|| titles.get(id).copied().filter(|t| !t.is_empty()))
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("App {}", id))
+    };
+    let mut shader_caches = Vec::new();
+    let mut steam_compat = Vec::new();
+    for sa in &steamapps {
+        for (sub, out) in [("shadercache", &mut shader_caches), ("compatdata", &mut steam_compat)] {
+            let Ok(entries) = fs::read_dir(sa.join(sub)) else { continue };
+            for e in entries.flatten() {
+                let id = e.file_name().to_string_lossy().to_string();
+                let p = e.path();
+                if !is_steam_appid(&id) || !p.is_dir() {
+                    continue;
+                }
+                let is_installed = installed.contains_key(&id);
+                if sub == "compatdata" && is_installed {
+                    continue;
+                }
+                let bytes = dir_size(&p);
+                if bytes == 0 {
+                    continue;
+                }
+                out.push(CleanupItem {
+                    path: p.to_string_lossy().to_string(),
+                    name: steam_name(&id),
+                    bytes,
+                    in_use: false,
+                    location: if is_installed { "installed" } else { "uninstalled" }.to_string(),
+                });
+            }
+        }
+    }
+    shader_caches.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    steam_compat.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+
     let total_bytes = size_cache.values().sum();
-    DiskReport { games: out_games, runners, prefixes, total_bytes }
+    DiskReport { games: out_games, runners, prefixes, shader_caches, steam_compat, total_bytes }
 }
 
 /// Jocurile Unreal Engine: executabilul e în <joc>/<proiect>/Binaries/Win64, iar folderul jocului
@@ -658,6 +768,18 @@ pub fn delete_item(path: &str, kind: &str, prefix_base_custom: Option<String>) -
     let parent = canon(target.parent().ok_or("ERR_NOT_ALLOWED")?);
     let allowed: Vec<PathBuf> = match kind {
         "runner" => runner_bases().into_iter().map(|(b, _)| canon(&b)).collect(),
+        "shadercache" | "compatdata" => {
+            let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if !is_steam_appid(&name) {
+                return Err("ERR_NOT_ALLOWED".into());
+            }
+            let libs = steamapps_dirs();
+            // Prefixul unui joc instalat nu se șterge de aici
+            if kind == "compatdata" && steam_installed(&libs).contains_key(&name) {
+                return Err("ERR_NOT_ALLOWED".into());
+            }
+            libs.iter().map(|sa| canon(&sa.join(kind))).collect()
+        }
         "prefix" => {
             if !looks_like_prefix(&target) {
                 return Err("ERR_NOT_ALLOWED".into());
@@ -681,6 +803,25 @@ pub fn delete_item(path: &str, kind: &str, prefix_base_custom: Option<String>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_real_steam_appids_are_listed() {
+        assert!(is_steam_appid("620"));
+        assert!(!is_steam_appid("0"));
+        assert!(!is_steam_appid("3221225472")); // scurtătură non-Steam
+        assert!(!is_steam_appid("620.bak"));
+        assert!(!is_steam_appid(""));
+    }
+
+    #[test]
+    fn delete_refuses_steam_folders_outside_the_libraries() {
+        let tmp = std::env::temp_dir().join(format!("nd-dash-steam-{}", std::process::id()));
+        let fake = tmp.join("steamapps").join("shadercache").join("620");
+        fs::create_dir_all(&fake).unwrap();
+        assert!(delete_item(&fake.to_string_lossy(), "shadercache", None).is_err());
+        assert!(fake.is_dir());
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn pseudo_mounts_are_skipped() {

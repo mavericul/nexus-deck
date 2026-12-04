@@ -56,7 +56,15 @@ backups are never deleted automatically.
 
 ## Where backups are stored
 
-`~/.config/nexusdeck/backups/<game>/` on Linux, `%APPDATA%\nexusdeck\backups\<game>\` on Windows. Each
-backup is a `.zip` archive, so you can also open or copy them yourself.
+By default `~/.config/nexusdeck/backups/<game>/` on Linux, `%APPDATA%\nexusdeck\backups\<game>\` on
+Windows. Each backup is a `.zip` archive, so you can also open or copy them yourself.
+
+To keep them somewhere else, for example in a folder synced by Nextcloud, Syncthing or Dropbox, choose
+**Save Backups Folder** in [Launcher Config → Paths & Libraries](customization.md#paths--libraries).
+NexusDeck moves your existing backups there; if some can't be moved, they stay in the old folder and a message
+says how many. **Default** goes back to the default folder, moving them back the same way.
+
+Backups that appear in the folder on their own (copied from another PC, or synced) are picked up the next
+time you open a game's backups.
 
 For cloud saves of Epic games, see [Epic Games](epic-games.md#cloud-saves).

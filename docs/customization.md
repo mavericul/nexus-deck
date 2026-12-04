@@ -47,6 +47,7 @@ Open **Management → Launcher Config** in the sidebar.
 | **Start in Background** | NexusDeck starts hidden in the system tray. |
 | **Download Speed Limit** | In MB/s; empty or 0 means unlimited. Applies to GOG and GE-Proton downloads, and can be changed during a download. Epic downloads (made by legendary) aren't limited. |
 | **Notify About New GE-Proton Versions** | Shows a card when a new GE-Proton is released (Linux). See [Runners](runners.md#new-ge-proton-notification). |
+| **Library & Settings** | **Export** saves your library (with play time and sessions), emulation setup, tray and interface settings to one `.json` file. **Import** replaces them with the ones from such a file, then restarts NexusDeck. See [Moving to another PC](#moving-to-another-pc). |
 | **System Language** | English or Română. |
 | **Application Updates** | Check for and install NexusDeck updates. See [Getting started](getting-started.md#updating-nexusdeck). |
 | **System Dependencies Wizard** | Check and install Wine, Winetricks, GameMode, MangoHud and legendary (Linux). See [Getting started](getting-started.md#dependency-wizard). |
@@ -66,6 +67,7 @@ Linux only; the tab is hidden on Windows.
 | Option | |
 |---|---|
 | **Default Games Installation Directory** | The folder suggested when you install an Epic game. Empty means legendary's default. |
+| **Save Backups Folder** | Where [save backups](backups.md#where-backups-are-stored) are kept. Choosing a folder moves your existing backups into it (**Browse**); **Default** goes back to the default folder. Useful with a folder synced by Nextcloud or Syncthing. |
 | **Default Wine Prefix Directory** | Linux only. Where new prefixes are created: by the setup installer (`<folder>/<game>`) and for Epic installs (`<folder>/Epic/<game>`). Empty means `~/Games/Prefixes`. Existing games keep their prefix. |
 
 ### Interface
@@ -76,6 +78,23 @@ Linux only; the tab is hidden on Windows.
 | **Top Bar Resource Monitor** | CPU and RAM usage in the top bar. |
 | **Font Size** | Small, Medium (default), Large, Extra Large. |
 | **Interface Scaling** | Zoom the whole interface. |
+
+### Moving to another PC
+
+**Export** in **Launcher Config → General** creates `nexusdeck-backup-<date>.json` with:
+
+- your library: every game, its settings, play time and play sessions;
+- emulation setup (emulators and ROM folders);
+- system tray settings;
+- interface settings: theme and custom themes, language, layout, default runner, Big Picture settings.
+
+It doesn't contain your Epic or GOG logins (sign in again on the new PC), the games themselves, Wine prefixes
+or save backups. Paths are kept as they are, so games installed in another folder on the new PC need their
+paths changed.
+
+**Import** shows what the file contains and asks for confirmation. Your current files are first copied to
+`~/.config/nexusdeck/pre-import-<time>/` (`%APPDATA%\nexusdeck\` on Windows), so you can go back by copying
+them over. NexusDeck then restarts.
 
 ## System tray
 

@@ -19,6 +19,7 @@ use tauri::{
 
 use flate2::read::GzDecoder;
 use tar::Archive;
+mod appdata;
 mod backup;
 mod dashboard;
 mod throttle;
@@ -7411,6 +7412,11 @@ fn main() {
         backup::list_game_backups,
         backup::restore_game_backup,
         backup::delete_game_backup,
+        backup::get_backup_folder,
+        backup::set_backup_folder,
+        appdata::export_app_data,
+        appdata::pick_app_data_import,
+        appdata::apply_app_data_import,
         backup::detect_game_save_path,
         quick_settings::get_quick_system_settings,
         quick_settings::set_system_volume,

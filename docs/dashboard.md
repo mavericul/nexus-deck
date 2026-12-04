@@ -21,7 +21,7 @@ The first time you open this tab, NexusDeck measures your games; **Rescan** meas
 libraries this can take a moment.
 
 - **Games**, **Prefixes**, **Runners**: the space each one uses, and **Can be freed**: what deleting the
-  unused runners and prefixes listed below would free.
+  unused runners and prefixes and the shader cache of uninstalled Steam games would free.
 - **Space per game**: the game folder plus its Wine prefix (the second color on the bar). Steam sizes come
   from Steam's own manifests, Epic sizes from legendary; GOG and custom games are measured on disk. Games
   whose folder NexusDeck doesn't know (for example a custom game whose executable is inside its prefix) are
@@ -33,6 +33,12 @@ libraries this can take a moment.
   [Launcher Config](customization.md#paths--libraries)), including the `GOG` and `Epic` subfolders. A prefix
   that no game in your library uses can be deleted, for example after removing a game from the library
   without uninstalling it.
+- **Steam shader cache**: the shaders Steam compiled for each game (`steamapps/shadercache/<appid>`), in all
+  your Steam libraries, largest first. Games no longer installed are marked **not installed**. Deleting is
+  safe: Steam rebuilds the cache, so the next launch of that game may load longer or stutter for a while.
+- **Proton prefixes of uninstalled Steam games**: the `steamapps/compatdata/<appid>` folders Steam keeps
+  after you uninstall a game. Games without Steam Cloud may keep their saves here, so back them up first.
+  Prefixes of installed games and of non-Steam shortcuts are never listed.
 
 On Windows, where games run without Wine, the tab is called **Storage** and shows only **Games**, the number
 of installed games and the space per game.
