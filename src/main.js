@@ -2072,34 +2072,11 @@ const bpSystemState = Object.assign(
 );
 
 // Sunete scurte la navigarea din Big Picture (generate, fără fișiere audio). Se opresc din setări.
-let bpAudioCtx = null;
-const BP_SOUNDS = {
-  move: [[880, 0.04]],
-  tab: [[700, 0.05]],
-  select: [[660, 0.05], [990, 0.08]],
-  back: [[560, 0.05], [420, 0.07]],
-};
+// Sunetele se generează și se redau în Rust (comanda play_ui_sound): în AppImage, Web Audio din
+// WebKitGTK depinde de pluginuri GStreamer care nu sunt în pachet și nu se auzea nimic.
 function bpSound(kind) {
   if (bpSystemState.navSounds === false || !isBigPicture) return;
-  try {
-    bpAudioCtx = bpAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const ctx = bpAudioCtx;
-    if (ctx.state === "suspended") ctx.resume();
-    let at = ctx.currentTime + 0.005;
-    for (const [freq, dur] of BP_SOUNDS[kind] || []) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.05, at + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(at);
-      osc.stop(at + dur + 0.02);
-      at += dur * 0.75;
-    }
-  } catch (_) {}
+  getInvoke()?.("play_ui_sound", { kind })?.catch?.(() => {});
 }
 
 function saveBpSystemState() {
@@ -2932,6 +2909,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   await loadGames();
+  refreshSteamHistory();
   // Actualizările Epic: verificate în fundal, după pornire (legendary are nevoie de câteva secunde)
   setTimeout(() => checkEpicUpdates(), 8000);
   setTimeout(() => checkGogUpdates(), 10000);
@@ -3969,6 +3947,43 @@ async function fetchCoverForGame(game) {
   }
 }
 
+// Istoricul din clientul Steam (ultima rulare, timpul total). Păstrăm valoarea mai mare: NexusDeck
+// și Steam numără amândouă sesiunile pornite din NexusDeck, deci adunarea le-ar dubla.
+function mergeSteamHistory(game, lastPlayedMs, playtimeMinutes) {
+  let changed = false;
+  const minutes = Number(playtimeMinutes) || 0;
+  if (minutes > (Number(game.playtime_minutes) || 0)) {
+    game.playtime_minutes = minutes;
+    changed = true;
+  }
+  const last = Number(lastPlayedMs) || 0;
+  if (last > (Number(game.last_played) || 0)) {
+    game.last_played = last;
+    changed = true;
+  }
+  return changed;
+}
+
+// La pornire: doar istoricul jocurilor Steam deja din bibliotecă (fără scanarea completă).
+async function refreshSteamHistory() {
+  const invoke = getInvoke();
+  if (!invoke) return;
+  try {
+    const history = await invoke("get_steam_play_history");
+    if (!history) return;
+    let changed = false;
+    for (const g of games) {
+      if (!String(g.id || "").startsWith("steam_")) continue;
+      const h = history[g.steam_app_id || g.id.slice(6)];
+      if (h && mergeSteamHistory(g, h[0], h[1])) changed = true;
+    }
+    if (!changed) return;
+    await saveGamesToDisk();
+    renderGames();
+    if (isBigPicture) renderBigPicture();
+  } catch (_) {}
+}
+
 async function syncExternalGames() {
   const invoke = getInvoke();
   if (!invoke) return;
@@ -3977,6 +3992,7 @@ async function syncExternalGames() {
     const scannedGames = await invoke("scan_external_launchers");
     let addedCount = 0;
     let updatedCount = 0;
+    let historyChanged = false;
 
     // Index-uri în loc de games.find() pentru fiecare joc scanat: cu mii de jocuri Steam deținute,
     // căutarea liniară (cu toLowerCase la fiecare comparație) bloca interfața la sincronizare.
@@ -3998,6 +4014,9 @@ async function syncExternalGames() {
         if (!byTitle.has(titleKey)) byTitle.set(titleKey, scanned);
         addedCount++;
       } else {
+        if (sameId && mergeSteamHistory(existingGame, scanned.last_played, scanned.playtime_minutes)) {
+          historyChanged = true;
+        }
         const wasInstalled = checkInstalled(existingGame);
         const isNowInstalled = Boolean(
           scanned.is_installed || (scanned.exe_path && !scanned.exe_path.includes("steam://install/"))
@@ -4019,6 +4038,11 @@ async function syncExternalGames() {
       }
     });
 
+    if (historyChanged && addedCount === 0 && updatedCount === 0) {
+      await saveGamesToDisk();
+      renderGames();
+      if (isBigPicture) renderBigPicture();
+    }
     if (addedCount > 0 || updatedCount > 0) {
       await saveGamesToDisk();
       renderGames();

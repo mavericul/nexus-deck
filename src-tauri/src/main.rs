@@ -23,8 +23,10 @@ mod appdata;
 mod backup;
 mod dashboard;
 mod gameinfo;
+mod uisound;
 mod throttle;
 mod shortcuts;
+mod steam_history;
 mod emulation;
 mod epic_cloud;
 mod gog;
@@ -1526,6 +1528,12 @@ async fn resolve_steam_app_id(
     Ok(None)
 }
 
+/// Sunet de navigare din Big Picture (move / tab / select / back). Nu așteaptă redarea.
+#[tauri::command]
+fn play_ui_sound(kind: String) {
+    uisound::play(&kind);
+}
+
 /// Descrierea și datele unui joc pentru pagina lui (Steam, apoi PCGamingWiki).
 #[tauri::command]
 async fn get_game_info(
@@ -2593,18 +2601,38 @@ fn parse_vdf_apps_section(
     ids
 }
 
+/// Locurile în care poate sta clientul Steam (nativ, link-urile ~/.steam, Flatpak).
+fn steam_roots(home: &str) -> Vec<PathBuf> {
+    vec![
+        PathBuf::from(format!("{}/.local/share/Steam", home)),
+        PathBuf::from(format!("{}/.steam/root", home)),
+        PathBuf::from(format!("{}/.steam/steam", home)),
+        PathBuf::from(format!("{}/.var/app/com.valvesoftware.Steam/.local/share/Steam", home)),
+    ]
+}
+
+/// Doar istoricul din Steam (ultima rulare în ms, minute jucate), pe ID-ul aplicației. Citit la
+/// fiecare pornire, ca jocurile pornite direct din Steam să apară și ele în „Continuă”.
+#[tauri::command]
+async fn get_steam_play_history() -> Result<HashMap<String, (u64, u64)>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home = std::env::var("HOME").unwrap_or_default();
+        steam_history::collect(&steam_roots(&home))
+            .into_iter()
+            .map(|(id, h)| (id.to_string(), (h.last_played * 1000, h.playtime_minutes)))
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn scan_external_launchers() -> Result<Vec<Game>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut games = Vec::new();
         let home = std::env::var("HOME").unwrap_or_default();
 
-        let base_steam_roots = vec![
-            PathBuf::from(format!("{}/.local/share/Steam", home)),
-                                         PathBuf::from(format!("{}/.steam/root", home)),
-                                         PathBuf::from(format!("{}/.steam/steam", home)),
-                                         PathBuf::from(format!("{}/.var/app/com.valvesoftware.Steam/.local/share/Steam", home)),
-        ];
+        let base_steam_roots = steam_roots(&home);
 
         let mut shortcut_ids: std::collections::HashSet<u64> = std::collections::HashSet::new();
         let mut shortcut_names: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2855,6 +2883,26 @@ async fn scan_external_launchers() -> Result<Vec<Game>, String> {
                        protondb_updated_at: None,
  extra: Default::default(),
             });
+        }
+
+        // Istoricul din clientul Steam (ultima rulare, timpul total). Interfața îl îmbină cu ce a
+        // înregistrat NexusDeck, păstrând valorile mai mari.
+        let history = steam_history::collect(&base_steam_roots);
+        if !history.is_empty() {
+            for g in games.iter_mut() {
+                let Some(h) = g
+                    .steam_app_id
+                    .as_deref()
+                    .and_then(|id| id.parse::<u32>().ok())
+                    .and_then(|id| history.get(&id))
+                else {
+                    continue;
+                };
+                g.playtime_minutes = Some(h.playtime_minutes);
+                if h.last_played > 0 {
+                    g.extra.insert("last_played".into(), serde_json::json!(h.last_played * 1000));
+                }
+            }
         }
 
         #[cfg(target_os = "linux")]
@@ -7441,6 +7489,7 @@ fn main() {
         get_system_stats,
         get_available_runners,
         scan_external_launchers,
+        get_steam_play_history,
         kill_game_process,
         save_games,
         load_saved_games,
@@ -7475,6 +7524,7 @@ fn main() {
         resolve_steam_app_id,
         get_protondb_tier,
         get_game_info,
+        play_ui_sound,
         fetch_protondb_ratings,
         resolve_steam_titles,
         open_external_url,

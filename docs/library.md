@@ -15,6 +15,14 @@
   no search or filter, it starts with **Continue playing**: up to 4 games you played recently, as wide
   banners with a **Play** button.
 
+### Play history from Steam
+
+For Steam games, NexusDeck also reads the last played date and the total play time that the Steam client
+keeps (`userdata/<account>/config/localconfig.vdf`). It reads them every time it starts and when you sync
+Steam, so Continue playing and play times are filled in from the first launch, and games you start from
+Steam itself show up too. For each game NexusDeck keeps the larger value, so time is never counted twice.
+The per-day chart only shows sessions started from NexusDeck.
+
 ## Game page
 
 Click a game card (anywhere but its buttons), or **Details** on hover, to open its page:

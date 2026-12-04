@@ -27,6 +27,7 @@ dirs = "5.0"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 flate2 = "1.0"
 tar = "0.4"
+rodio = { version = "0.20", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rusqlite = { version = "0.31", features = ["bundled"] }
