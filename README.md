@@ -83,6 +83,7 @@ cargo tauri build
 
 ### 🗺️ Coming Next
 * Additional store integrations and community refinements
+* more QOL improvements in the UI
 
 ---
 
