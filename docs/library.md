@@ -11,7 +11,27 @@
   - **Management**: Dashboard, Runner Manager, Emulator Manager, Launcher Config.
   - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel,
     and the queued downloads below it.
-- **Library area**: the games of the current view, as a grid of cards or as a list.
+- **Library area**: the games of the current view, as a grid of cards or as a list. In **Installed**, with
+  no search or filter, it starts with **Continue playing**: up to 4 games you played recently, as wide
+  banners with a **Play** button.
+
+## Game page
+
+Click a game card (anywhere but its buttons), or **Details** on hover, to open its page:
+- a banner with the title, **Play** / **Stop** / **Install**, **Settings**, the game folder and **⋯**
+  (the same menu as right-click)
+- chips for the source, ProtonDB rating, runner, GameMode, MangoHud and collections
+- time played in the last 7 and 30 days, total playtime (with when you last played) and the number of
+  sessions (with the average session length)
+- a chart of the last 7 or 30 days, one bar per day; click **Last 7 days** or **Last 30 days** to switch
+- **About**: a short description of the game with its developer, publisher, release date and genres,
+  from the Steam store (in Romanian when the game's page is translated) or, for games that are not on
+  Steam, from PCGamingWiki. It's saved on your PC for 30 days, so the page doesn't wait for the network
+  every time. Not shown for emulated games.
+- the game's latest save backups, with **Restore** and **Create backup** (needs a save path in the
+  [game settings](game-settings.md))
+
+**Back** or **Esc** returns to the library.
 
 ## Game sources
 
@@ -62,18 +82,21 @@ The **Add Game** menu in the top bar:
 ## Finding games
 
 - **Search** (top bar) filters the current view by title as you type.
-- **Sort**: by name (A-Z, Z-A) or by source (A-Z, Z-A).
+- **Sort**: by name (A-Z, Z-A), by source (A-Z, Z-A), by last played or by playtime.
 - **View**: grid (cover cards) or list (compact rows). The choice is remembered.
 - In a source view (Steam, Epic, Lutris), installed games are listed first and the rest are grouped under
   **Uninstalled Games (Cloud)**.
 
 ## Game cards
 
-Each card shows the cover, the title, the runner or emulator, playtime, collections, and a status:
-Installed, Uninstalled, Installing %, Starting, Playing, or **Update** when an Epic update is available.
+Each card shows the cover, the title (up to 2 lines) and when you last played it with your total hours.
+The source, runner or emulator and collections are badges at the bottom of the cover. A status badge
+appears only when something is going on: Uninstalled, Installing %, Starting, Playing, or **Update** when an
+Epic update is available. The star is shown only on favorites; on other games it appears on hover.
 
 On hover:
-- **Play** (or **Stop** while the game runs, **Install** if it's not installed)
+- **Play** (or **Stop** while the game runs, **Install** if it's not installed), a big round button
+- **Details**: opens the [game page](#game-page)
 - **Settings**: opens the [game settings](game-settings.md)
 - **Delete**: removes the game from the library. Tick **Uninstall game** in the dialog to also delete its
   files from disk.

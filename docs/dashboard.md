@@ -5,7 +5,9 @@ Open it from **Management → Dashboard** in the sidebar. It has two tabs.
 ## Play Stats
 
 - **Last 7 days**, **Last 30 days**, **All time** and **Sessions** (with the average session length).
-- **Last 14 days**: a bar per day with the time you played; today's bar is highlighted.
+- **Chart**: a bar per day with the time you played, labelled with the date; today's bar is highlighted.
+  It shows the last 7 days by default; click **Last 7 days** or **Last 30 days** above it to switch. The
+  choice is remembered and also applies to the chart on each game's page.
 - **Most played**: the games with the most total playtime.
 - **Most played (last 30 days)** and **Recently played**.
 - **Library**: how many games you have, how many are installed and favorited, and how many come from each

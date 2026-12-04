@@ -113,6 +113,9 @@ let bpIndex = 0;
 // Câte jocuri din începutul caruselului (tabul Instalate) sunt din rândul „Continuă”
 const BP_RECENT_MAX = 5;
 let bpRecentCount = 0;
+// Rândurile din tab-ul Installed (Continue / Favorites / All games): [{ key, label, start, count }]
+// peste lista plată a caruselului; null = un singur rând, ca în celelalte tab-uri.
+let bpRows = null;
 let bpTab = "installed";
 let activeTab = "installed";
 let activeSource = "all";
@@ -132,6 +135,8 @@ let searchDebounceTimeout = null;
 
 import { t, setLanguage, getLanguage, applyTranslationsToDom } from "./i18n.js";
 import { initDashboard, recordPlaySession, renderSystemInfo } from "./dashboard.js";
+import { initGamePage, openGamePage, closeGamePage, refreshGamePage, isGamePageOpen, lastPlayedMs, lastPlayedLabel, relativeTime } from "./gamepage.js";
+import { confirmDialog } from "./confirm.js";
 import { LUCIDE_CATEGORY_TITLES, LUCIDE_ICONS_BY_CATEGORY, LUCIDE_ICON_TAGS } from "./lucideCategories.js";
 
 import {
@@ -2057,6 +2062,7 @@ const bpSystemState = Object.assign(
     fpsOverlay: false,
     globalMangohud: true,
     globalGamemode: true,
+    navSounds: true,
     wifiConnected: true,
     wifiName: cachedBpStatus?.network_name || "Wi-Fi",
     bluetoothEnabled: true,
@@ -2064,6 +2070,37 @@ const bpSystemState = Object.assign(
   },
   safeJsonParse(localStorage.getItem(BP_SYS_STORAGE_KEY), null) || {}
 );
+
+// Sunete scurte la navigarea din Big Picture (generate, fără fișiere audio). Se opresc din setări.
+let bpAudioCtx = null;
+const BP_SOUNDS = {
+  move: [[880, 0.04]],
+  tab: [[700, 0.05]],
+  select: [[660, 0.05], [990, 0.08]],
+  back: [[560, 0.05], [420, 0.07]],
+};
+function bpSound(kind) {
+  if (bpSystemState.navSounds === false || !isBigPicture) return;
+  try {
+    bpAudioCtx = bpAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = bpAudioCtx;
+    if (ctx.state === "suspended") ctx.resume();
+    let at = ctx.currentTime + 0.005;
+    for (const [freq, dur] of BP_SOUNDS[kind] || []) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.05, at + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + dur + 0.02);
+      at += dur * 0.75;
+    }
+  } catch (_) {}
+}
 
 function saveBpSystemState() {
   try {
@@ -2230,6 +2267,13 @@ function buildBpSettingsItemsForTab(tab) {
         label: t("bp.settings.global_gamemode") || "Global Feral GameMode",
         sublabel: t("bp.settings.global_gamemode_sub") || "CPU & performance governor boost",
         value: Boolean(sys.globalGamemode)
+      },
+      {
+        id: "nav_sounds",
+        type: "toggle",
+        label: t("bp.settings.nav_sounds"),
+        sublabel: t("bp.settings.nav_sounds_sub"),
+        value: sys.navSounds !== false
       }
     ];
   }
@@ -2702,6 +2746,9 @@ async function activateBpSettingsItem(dir = 1) {
       } else if (item.id === "night_light") {
         bpSystemState.nightLight = !bpSystemState.nightLight;
         if (typeof applyBpNightLightOverlay === "function") applyBpNightLightOverlay();
+      } else if (item.id === "nav_sounds") {
+        bpSystemState.navSounds = bpSystemState.navSounds === false;
+        bpSound("select");
       } else if (item.id === "fps_overlay") {
         bpSystemState.fpsOverlay = !bpSystemState.fpsOverlay;
         if (typeof toggleBpFpsOverlay === "function") toggleBpFpsOverlay(bpSystemState.fpsOverlay);
@@ -2800,6 +2847,10 @@ async function activateBpSettingsItem(dir = 1) {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  // Versiunea afișată vine din aplicație (tauri.conf.json), nu din HTML
+  window.__TAURI__?.app?.getVersion?.()
+    .then((v) => document.querySelectorAll("[data-app-version]").forEach((el) => (el.textContent = `v${v}`)))
+    .catch(() => {});
   initThemeCentre();
   applyTranslationsToDom();
   loadSavedUiSettings();
@@ -3402,7 +3453,7 @@ function setupAppDataTransfer() {
       const summary = await invoke("pick_app_data_import");
       if (!summary) return;
       const date = summary.exported_at ? new Date(summary.exported_at * 1000).toLocaleDateString() : "?";
-      if (!confirm(t("modal.cfg.appdata_confirm", { games: summary.games, date, version: summary.app_version || "?" }))) return;
+      if (!(await confirmDialog(t("modal.cfg.appdata_confirm", { games: summary.games, date, version: summary.app_version || "?" })))) return;
       await flushPendingSave();
       const ui = await invoke("apply_app_data_import", { path: summary.path });
       appDataImported = true;
@@ -4835,28 +4886,7 @@ function initGamesContainerEvents() {
       launchGame(game);
     } else if (e.target.closest(".btn-install")) {
       e.stopPropagation();
-
-      if (getSourceTag(game) === "STEAM" || game.id.startsWith("steam_")) {
-        if (installingGames[game.id] !== undefined) return;
-        const appId = game.id.replace("steam_", "");
-        const invoke = getInvoke();
-        if (invoke) {
-          invoke("launch_game", { game: { ...game, exe_path: `steam://install/${appId}` } })
-          .then(() => {
-            showToast(t("toast.steam_installing", { title: game.title }), "info");
-            startSteamInstallTracking(game);
-          })
-          .catch((err) => showToast(t("toast.error_generic", { err }), "error"));
-        }
-      } else if (getSourceTag(game) === "EPIC" || game.id.startsWith("epic_")) {
-        if (installingGames[game.id] !== undefined) return;
-        openEpicInstallModal(game);
-      } else if (isGogGame(game)) {
-        if (installingGames[game.id] !== undefined) return;
-        startGogInstall(game);
-      } else {
-        openEditModal(game);
-      }
+      installGameFromLibrary(game);
     } else if (e.target.closest(".btn-fav")) {
       e.stopPropagation();
       game.favorite = !game.favorite;
@@ -4868,6 +4898,9 @@ function initGamesContainerEvents() {
     } else if (e.target.closest(".btn-delete")) {
       e.stopPropagation();
       openRemoveConfirmModal(game);
+    } else if (e.target.closest(".btn-details") || !e.target.closest("button, a, input")) {
+      // Click pe card (sau pe „Details”): pagina jocului
+      openGamePage(game);
     }
   });
 
@@ -4882,6 +4915,30 @@ function initGamesContainerEvents() {
   });
 
   container.dataset.listenerAttached = "true";
+}
+
+function installGameFromLibrary(game) {
+  if (getSourceTag(game) === "STEAM" || game.id.startsWith("steam_")) {
+    if (installingGames[game.id] !== undefined) return;
+    const appId = game.id.replace("steam_", "");
+    const invoke = getInvoke();
+    if (invoke) {
+      invoke("launch_game", { game: { ...game, exe_path: `steam://install/${appId}` } })
+      .then(() => {
+        showToast(t("toast.steam_installing", { title: game.title }), "info");
+        startSteamInstallTracking(game);
+      })
+      .catch((err) => showToast(t("toast.error_generic", { err }), "error"));
+    }
+  } else if (getSourceTag(game) === "EPIC" || game.id.startsWith("epic_")) {
+    if (installingGames[game.id] !== undefined) return;
+    openEpicInstallModal(game);
+  } else if (isGogGame(game)) {
+    if (installingGames[game.id] !== undefined) return;
+    startGogInstall(game);
+  } else {
+    openEditModal(game);
+  }
 }
 
 function formatPlaytime(minutes) {
@@ -5051,6 +5108,10 @@ function renderGames() {
     displayGames.sort((a, b) => gameCollator.compare(srcTag(a), srcTag(b)));
   } else if (selectedSort === "source-desc") {
     displayGames.sort((a, b) => gameCollator.compare(srcTag(b), srcTag(a)));
+  } else if (selectedSort === "last-played") {
+    displayGames.sort((a, b) => lastPlayedMs(b) - lastPlayedMs(a) || gameCollator.compare(a.title, b.title));
+  } else if (selectedSort === "playtime") {
+    displayGames.sort((a, b) => (b.playtime_minutes || 0) - (a.playtime_minutes || 0) || gameCollator.compare(a.title, b.title));
   }
 
   const countBadge = document.getElementById("library-count-badge");
@@ -5093,6 +5154,7 @@ function renderGames() {
       game.favorite ? 1 : 0,
       (game.tags || []).join("\u0001"),
       game.playtime_minutes || 0,
+      lastPlayedLabel(game),
       getGameRunnerLabel(game),
       srcTag(game),
       getSourceBadgeText(game),
@@ -5113,35 +5175,36 @@ function renderGames() {
     }`;
     card.dataset.gameId = game.id;
 
-    let statusBadge = `<span class="text-emerald-400 font-bold flex items-center gap-1 shrink-0 ml-1"><i data-lucide="check-circle" class="w-3.5 h-3.5"></i> ${t("game.status.installed")}</span>`;
+    // Pe card apare doar starea neobișnuită (pornește, rulează, se instalează, neinstalat, update):
+    // „Installed” e de la sine înțeles în bibliotecă
+    let statusBadge = "";
     if (gameStatus === "starting") {
-      statusBadge = `<span class="text-amber-400 font-bold flex items-center gap-1 shrink-0 ml-1 animate-pulse"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i> ${t("game.status.starting")}</span>`;
+      statusBadge = `<span class="text-amber-400 font-bold flex items-center gap-1 shrink-0 animate-pulse"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i> ${t("game.status.starting")}</span>`;
     } else if (gameStatus === "playing") {
-      statusBadge = `<span class="text-emerald-400 font-bold flex items-center gap-1 shrink-0 ml-1 animate-pulse"><i data-lucide="play" class="w-3.5 h-3.5"></i> ${t("game.status.playing")}</span>`;
+      statusBadge = `<span class="text-emerald-400 font-bold flex items-center gap-1 shrink-0 animate-pulse"><i data-lucide="play" class="w-3.5 h-3.5"></i> ${t("game.status.playing")}</span>`;
     } else if (isInstalling) {
       const pct = installingGames[game.id];
       const label = pct > 0 ? t("game.status.installing_pct", { pct: pct.toFixed(0) }) : t("game.status.installing");
-      statusBadge = `<span class="text-cyan-400 font-bold flex items-center gap-1 shrink-0 ml-1 animate-pulse"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> <span data-installing-badge="${escapeHtml(game.id)}">${label}</span></span>`;
+      statusBadge = `<span class="text-cyan-400 font-bold flex items-center gap-1 shrink-0 animate-pulse"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> <span data-installing-badge="${escapeHtml(game.id)}">${label}</span></span>`;
     } else if (!inst) {
-      statusBadge = `<span class="text-slate-400 font-bold flex items-center gap-1 shrink-0 ml-1"><i data-lucide="download-cloud" class="w-3.5 h-3.5"></i> ${t("game.status.uninstalled")}</span>`;
+      statusBadge = `<span class="text-slate-400 font-bold flex items-center gap-1 shrink-0"><i data-lucide="download-cloud" class="w-3.5 h-3.5"></i> ${t("game.status.uninstalled")}</span>`;
     } else if (hasEpicUpdate(game)) {
-      statusBadge = `<span class="text-amber-400 font-bold flex items-center gap-1 shrink-0 ml-1" title="${escapeHtml(t("epic.update_tooltip", epicUpdates.get(game.id)))}"><i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i> ${t("epic.update_badge")}</span>`;
+      statusBadge = `<span class="text-amber-400 font-bold flex items-center gap-1 shrink-0" title="${escapeHtml(t("epic.update_tooltip", epicUpdates.get(game.id)))}"><i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i> ${t("epic.update_badge")}</span>`;
     }
 
-    let mainActionButton = `<button class="btn-play p-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-xl shadow-emerald-500/40"><i data-lucide="play" class="w-5 h-5 fill-current"></i></button>`;
+    let mainActionButton = `<button class="btn-play w-16 h-16 flex items-center justify-center rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-xl shadow-emerald-500/40 hover:scale-105" title="${escapeHtml(t("game.btn.launch"))}"><i data-lucide="play" class="w-7 h-7 fill-current"></i></button>`;
 
     if (gameStatus === "playing") {
-      mainActionButton = `<button class="btn-stop p-3.5 rounded-full bg-red-600 hover:bg-red-500 text-white transition shadow-xl shadow-red-600/40" title="${t("game.btn.force_stop_title")}"><i data-lucide="square" class="w-5 h-5 fill-current"></i></button>`;
+      mainActionButton = `<button class="btn-stop w-16 h-16 flex items-center justify-center rounded-full bg-red-600 hover:bg-red-500 text-white transition shadow-xl shadow-red-600/40" title="${t("game.btn.force_stop_title")}"><i data-lucide="square" class="w-6 h-6 fill-current"></i></button>`;
     } else if (isInstalling) {
       const pct = installingGames[game.id];
       const label = pct > 0 ? t("game.status.installing_pct", { pct: pct.toFixed(0) }) : t("game.status.installing");
       mainActionButton = `<div class="px-4 py-2.5 rounded-full bg-cyan-500/20 border border-cyan-400/60 text-cyan-300 font-bold text-xs flex items-center gap-2 shadow-xl backdrop-blur-md cursor-default"><i data-lucide="loader-2" class="w-4 h-4 animate-spin text-cyan-400"></i><span data-installing-pill="${escapeHtml(game.id)}">${label}</span></div>`;
     } else if (!inst) {
-      mainActionButton = `<button class="btn-install p-3.5 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-xl shadow-cyan-500/40" title="${t("game.btn.install_title")}"><i data-lucide="download" class="w-5 h-5"></i></button>`;
+      mainActionButton = `<button class="btn-install w-16 h-16 flex items-center justify-center rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-xl shadow-cyan-500/40 hover:scale-105" title="${t("game.btn.install_title")}"><i data-lucide="download" class="w-7 h-7"></i></button>`;
     }
 
     const coverImg = game.cover_url || "";
-    const runnerName = getGameRunnerLabel(game);
     const sourceTag = srcTag(game);
     const badgeClass = getSourceBadgeClass(sourceTag);
 
@@ -5154,10 +5217,16 @@ function renderGames() {
     ? displayTags.map(tag => `<span class="px-1.5 py-0.5 rounded text-[9px] bg-pink-950/80 text-pink-300 border border-pink-700/50">${escapeHtml(tag)}</span>`).join(" ")
     : "";
 
-    const playtimeText = formatPlaytime(game.playtime_minutes);
-    const playtimeBadge = playtimeText
-    ? `<span class="text-[10px] text-cyan-400 font-mono font-semibold flex items-center gap-1" title="${t("game.playtime_title")}"><i data-lucide="clock" class="w-3 h-3 text-cyan-400"></i> ${playtimeText}</span>`
-    : "";
+    // Sub titlu: când ai jucat ultima dată și cât (în loc de runner și „Installed”)
+    // Pe card: doar orele (144h), ca rândul să încapă lângă „Played yesterday”
+    const ptMin = game.playtime_minutes || 0;
+    const playtimeText = ptMin >= 60 ? `${Math.floor(ptMin / 60)}h` : ptMin > 0 ? `${ptMin}m` : "";
+    const lastPlayed = lastPlayedMs(game);
+    const metaText = lastPlayed
+      ? `${t("game.played_when", { when: relativeTime(lastPlayed) })}${playtimeText ? ` · ${playtimeText}` : ""}`
+      : playtimeText
+      ? playtimeText
+      : t("game.never_played");
 
     const imgElement = coverImg
     ? `<img src="${escapeHtml(coverImg)}" loading="lazy" decoding="async" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">`
@@ -5170,56 +5239,56 @@ function renderGames() {
     </div>
     `;
 
+    // Etichetele (magazin + ProtonDB) stau pe un rând, jos pe copertă, ca să nu acopere logo-ul jocului
+    const coverBadges = isInstalling ? "" : `
+    <div class="absolute bottom-2.5 left-2.5 right-2.5 z-30 flex items-center gap-1.5 flex-wrap group-hover:opacity-0 transition-opacity">
+    <span class="px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider nd-badge-bg ${badgeClass} border">
+    ${escapeHtml(getSourceBadgeText(game))}
+    </span>
+    ${getProtonDbBadgeHtml(game, true)}
+    </div>`;
+
     card.innerHTML = `
     <div class="relative w-full aspect-[3/4] overflow-hidden bg-slate-900 rounded-t-2xl">
     ${imgElement}
     ${fallbackPlaceholder}
-    <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent"></div>
+    <div class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t nd-cover-fade pointer-events-none"></div>
+    ${coverBadges}
 
-    <div class="absolute top-3 left-3 z-30 flex flex-col items-start gap-1.5">
-    <span class="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-slate-950/80 ${badgeClass} border">
-    ${escapeHtml(getSourceBadgeText(game))}
-    </span>
-    ${getProtonDbBadgeHtml(game)}
-    </div>
-
-    <button class="btn-fav absolute top-3 right-3 z-30 p-2 rounded-full bg-slate-950/80 hover:bg-slate-900 text-amber-400 transition" data-id="${escapeHtml(game.id)}">
+    <button class="btn-fav absolute top-2.5 right-2.5 z-30 p-1.5 rounded-full nd-badge-bg text-amber-400 transition ${game.favorite ? "" : "opacity-0 group-hover:opacity-100"}" data-id="${escapeHtml(game.id)}" title="${escapeHtml(t("ctx.favorite"))}">
     <i data-lucide="star" class="w-4 h-4 ${game.favorite ? "fill-current" : ""}"></i>
     </button>
 
     ${isInstalling ? `
-      <div class="absolute bottom-3 left-3 right-3 z-10 px-3 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-500/40 backdrop-blur-md flex items-center justify-between text-xs font-bold text-cyan-400 shadow-lg group-hover:opacity-0 transition-opacity">
+      <div class="absolute bottom-3 left-3 right-3 z-10 px-3 py-1.5 rounded-xl nd-badge-bg border border-cyan-500/40 backdrop-blur-md flex items-center justify-between text-xs font-bold text-cyan-400 shadow-lg group-hover:opacity-0 transition-opacity">
       <span class="flex items-center gap-1.5"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> ${t("game.status.installing")}</span>
       <span class="font-mono text-[11px]" data-installing-cover="${escapeHtml(game.id)}">${installingGames[game.id] > 0 ? installingGames[game.id].toFixed(0) + "%" : "..."}</span>
       </div>
       ` : ""}
 
-      <div class="absolute inset-0 bg-slate-950/80 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center gap-2.5 z-20 pointer-events-none group-hover:pointer-events-auto">
+      <div class="absolute inset-0 nd-veil opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center gap-3 z-20 pointer-events-none group-hover:pointer-events-auto">
       ${mainActionButton}
+      <div class="flex items-center gap-1.5">
+      <button class="btn-details nd-art-btn px-3 py-1.5 rounded-lg text-[11px] font-bold">${escapeHtml(t("game.btn.details"))}</button>
       ${inst ? `
-        <button class="btn-edit p-3 rounded-full bg-purple-950/90 text-purple-300 hover:bg-purple-900 transition">
-        <i data-lucide="settings" class="w-4 h-4"></i>
+        <button class="btn-edit nd-art-btn nd-accent-icon p-1.5 rounded-lg" title="${escapeHtml(t("gp.settings"))}">
+        <i data-lucide="settings" class="w-3.5 h-3.5"></i>
         </button>
-        <button class="btn-delete p-3 rounded-full bg-red-950/90 text-red-400 hover:bg-red-900 transition">
-        <i data-lucide="trash-2" class="w-4 h-4"></i>
+        <button class="btn-delete nd-art-btn nd-danger p-1.5 rounded-lg" title="${escapeHtml(t("ctx.remove"))}">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         </button>
         ` : ""}
         </div>
         </div>
-
-        <div class="p-3.5 bg-slate-900/90 flex-1 flex flex-col justify-between rounded-b-2xl">
-        <div>
-        <h3 class="font-extrabold text-sm text-slate-100 truncate group-hover:text-indigo-300 transition-colors">${escapeHtml(game.title)}</h3>
-        <span class="text-xs text-slate-400 font-mono block mt-1">${runnerName}</span>
         </div>
 
-        <div class="mt-3 flex items-center justify-between text-xs">
-        <div class="flex items-center gap-1.5 flex-wrap">
-        ${playtimeBadge}
-        ${tagsHtml}
-        </div>
+        <div class="px-3.5 pt-3 pb-3 bg-slate-900/90 flex-1 flex flex-col rounded-b-2xl">
+        <h3 class="font-extrabold text-sm leading-snug text-slate-100 line-clamp-2 min-h-[2.5rem] nd-title-hover transition-colors" title="${escapeHtml(game.title)}">${escapeHtml(game.title)}</h3>
+        <span class="text-[11px] text-slate-400 block mt-1 truncate" title="${escapeHtml(getGameRunnerLabel(game))}">${escapeHtml(metaText)}</span>
+        ${statusBadge || tagsHtml ? `<div class="mt-2 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1 flex-wrap min-w-0">${tagsHtml}</div>
         ${statusBadge}
-        </div>
+        </div>` : ""}
         </div>
         `;
         return card;
@@ -5267,6 +5336,7 @@ function renderGames() {
     <h4 class="font-extrabold text-base text-white">${escapeHtml(game.title)}</h4>
     <div class="flex items-center gap-2 mt-0.5">
     <span class="text-xs text-cyan-400 font-mono">${getGameRunnerLabel(game)}</span>
+    <span class="text-[11px] text-slate-500">${escapeHtml(lastPlayedLabel(game))}</span>
     ${getProtonDbBadgeHtml(game, true)}
     </div>
     </div>
@@ -5434,6 +5504,57 @@ function renderGames() {
   createIconsForNodes(freshNodes);
   reconcileChildren(container, nodes);
   pruneGameNodeCache(mode);
+  renderContinueRow(
+    searchTerm.length === 0 && activeTab === "installed" && activeSource === "all" && selectedTagFilter === "all"
+      ? installedGames
+      : []
+  );
+  refreshGamePage();
+}
+
+// „Continue playing”: ultimele jocuri jucate, pe banner, deasupra bibliotecii
+const CONTINUE_MAX = 4;
+let continueRowSig = "";
+function renderContinueRow(pool) {
+  const box = document.getElementById("continue-row");
+  if (!box) return;
+  const recent = pool
+    .filter((g) => lastPlayedMs(g) > 0)
+    .sort((a, b) => lastPlayedMs(b) - lastPlayedMs(a))
+    .slice(0, CONTINUE_MAX);
+  const sig = [getLanguage(), ...recent.map((g) => [g.id, g.title, g.banner_url, g.cover_url, runningGames[g.id] || "", lastPlayedLabel(g), g.playtime_minutes || 0].join("\u0001"))].join("\u0000");
+  if (sig === continueRowSig) return;
+  continueRowSig = sig;
+  box.classList.toggle("hidden", recent.length === 0);
+  if (recent.length === 0) {
+    box.innerHTML = "";
+    return;
+  }
+  const card = (g) => {
+    const art = g.banner_url || g.cover_url || "";
+    const status = runningGames[g.id];
+    const pt = formatPlaytime(g.playtime_minutes);
+    const action = status === "playing" || status === "starting"
+      ? `<button type="button" class="btn-stop absolute right-3 bottom-3 w-11 h-11 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center shadow-xl transition" title="${escapeHtml(t("game.btn.force_stop_title"))}"><i data-lucide="square" class="w-4 h-4 fill-current"></i></button>`
+      : `<button type="button" class="btn-play absolute right-3 bottom-3 w-11 h-11 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-xl shadow-emerald-500/30 transition hover:scale-105" title="${escapeHtml(t("game.btn.launch"))}"><i data-lucide="play" class="w-5 h-5 fill-current"></i></button>`;
+    return `
+    <div class="continue-card group relative h-36 rounded-2xl overflow-hidden border border-slate-800/80 cursor-pointer gp-hero" data-game-id="${escapeHtml(g.id)}">
+      ${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" style="object-position: center ${g.banner_url ? "35%" : "20%"}" onerror="this.remove()">` : ""}
+      <div class="continue-shade absolute inset-0"></div>
+      <div class="absolute left-4 bottom-3 right-16 min-w-0">
+        <h3 class="gp-stat-value font-display font-bold text-base leading-tight line-clamp-2">${escapeHtml(g.title)}</h3>
+        <p class="gp-stat-label text-[11px] mt-1 truncate">${escapeHtml(status === "playing" ? t("game.status.playing") : lastPlayedLabel(g))}${pt ? ` · ${escapeHtml(pt)}` : ""}</p>
+      </div>
+      ${action}
+    </div>`;
+  };
+  box.innerHTML = `
+    <div class="flex items-center gap-2.5 mb-3">
+      <i data-lucide="history" class="w-5 h-5 text-cyan-400"></i>
+      <h2 class="gp-stat-label text-xs font-black uppercase tracking-widest">${escapeHtml(t("lib.continue_playing"))}</h2>
+    </div>
+    <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">${recent.map(card).join("")}</div>`;
+  if (window.lucide) window.lucide.createIcons({ root: box });
 }
 
 async function exportGameProfile(game) {
@@ -5955,6 +6076,7 @@ function setBpTab(tab) {
 }
 
 function cycleBpTab(dir) {
+  bpSound("tab");
   const idx = BP_LIBRARY_TABS.indexOf(bpTab);
   setBpTab(BP_LIBRARY_TABS[(idx + dir + BP_LIBRARY_TABS.length) % BP_LIBRARY_TABS.length]);
 }
@@ -6008,19 +6130,29 @@ function getBpGamesFiltered() {
   let bpGames = games.filter(g => !isToolOrRuntime(g.title) && !g.hidden);
 
   bpRecentCount = 0;
+  bpRows = null;
   if (bpTab === "installed") {
     bpGames = bpGames.filter(checkInstalled);
     bpGames.sort((a, b) => a.title.localeCompare(b.title));
-    // „Continuă”: ultimele jocuri jucate, primele în carusel (fără căutare activă)
+    // Fără căutare: rânduri pe verticală, ca în Steam. Un joc poate apărea în mai multe rânduri.
     if (bpSearchQuery.trim() === "") {
       const recent = bpGames
-        .filter((g) => g.last_played)
-        .sort((a, b) => b.last_played - a.last_played)
+        .filter((g) => lastPlayedMs(g) > 0)
+        .sort((a, b) => lastPlayedMs(b) - lastPlayedMs(a))
         .slice(0, BP_RECENT_MAX);
-      if (recent.length > 0) {
-        const recentIds = new Set(recent.map((g) => g.id));
-        bpRecentCount = recent.length;
-        return clampBpIndex([...recent, ...bpGames.filter((g) => !recentIds.has(g.id))]);
+      const rows = [];
+      const flat = [];
+      const addRow = (key, label, list) => {
+        if (!list.length) return;
+        rows.push({ key, label, start: flat.length, count: list.length });
+        flat.push(...list);
+      };
+      addRow("continue", t("bp.continue"), recent);
+      addRow("favorites", t("bp.row.favorites"), bpGames.filter((g) => g.favorite));
+      addRow("all", t("bp.all_games"), bpGames);
+      if (rows.length > 1) {
+        bpRows = rows;
+        return clampBpIndex(flat);
       }
     }
   } else if (bpTab === "favorites") {
@@ -6100,18 +6232,53 @@ function updateBpTabUi() {
   });
 }
 
-// Fundalul estompat din spatele eroului. La fiecare imagine nouă se pune un element NOU în locul celui
-// vechi, în loc să se schimbe imaginea pe același element: în WebKitGTK, stratul compus reutilizat afișa
-// uneori alternativ imaginea veche și cea nouă (și, odată cu ea, zona eroului de deasupra).
+// Fundalul estompat din spatele eroului. Fiecare imagine e un strat NOU în #bp-ambient-bg, nu aceeași
+// imagine schimbată pe loc: în WebKitGTK, stratul compus reutilizat afișa uneori alternativ imaginea
+// veche și cea nouă. Opacitatea fundalului e pe container; cel nou apare în timp ce cel vechi dispare
+// (amândouă în același timp, ca cel vechi să nu mai poată rămâne vizibil peste cel nou), apoi cel vechi
+// e scos din pagină.
 let bpAmbientUrl = "";
+let bpAmbientToken = 0;
 function setBpAmbient(url) {
   if (!url || url === bpAmbientUrl) return;
-  const old = document.getElementById("bp-ambient-bg");
-  if (!old) return;
+  const box = document.getElementById("bp-ambient-bg");
+  if (!box) return;
   bpAmbientUrl = url;
-  const fresh = old.cloneNode(false);
-  fresh.style.backgroundImage = `url(${JSON.stringify(url)})`;
-  old.replaceWith(fresh);
+  const token = ++bpAmbientToken;
+  const show = () => {
+    // Între timp s-a cerut altă imagine: aceasta nu mai apare deloc
+    if (token !== bpAmbientToken) return;
+    const fresh = document.createElement("div");
+    fresh.className = "bp-ambient-layer";
+    fresh.style.backgroundImage = `url(${JSON.stringify(url)})`;
+    box.appendChild(fresh);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!fresh.isConnected) return;
+        box.querySelectorAll(".bp-ambient-layer").forEach((el) => el.classList.toggle("bp-ambient-in", el === fresh));
+      })
+    );
+    setTimeout(() => {
+      // Rămâne doar ultimul strat (și cele care au pornit după el)
+      const layers = [...box.querySelectorAll(".bp-ambient-layer")];
+      const keepFrom = layers.indexOf(fresh);
+      if (keepFrom > 0) layers.slice(0, keepFrom).forEach((el) => el.remove());
+    }, 400);
+  };
+  // Imaginea se încarcă înainte de tranziție, altfel ar apărea întâi un strat gol peste cel vechi
+  const img = new Image();
+  img.src = url;
+  (img.decode ? img.decode() : Promise.resolve()).then(show, show);
+}
+
+// Titlul eroului rămâne pe un singur rând: un titlu pe două rânduri împingea rândurile de carduri sub
+// bara de jos. Titlurile lungi primesc un font mai mic, iar ce tot nu încape se termină cu „…”.
+function bpHeroTitleSize(title) {
+  const n = String(title || "").length;
+  if (n > 30) return "clamp(2rem, 3vw, 3rem)";
+  if (n > 20) return "clamp(2.5rem, 3.6vw, 3.75rem)";
+  if (n > 14) return "clamp(3rem, 4.2vw, 4.25rem)";
+  return "";
 }
 
 function updateBpHero() {
@@ -6137,7 +6304,8 @@ function updateBpHero() {
 
   if (heroTitle) {
     heroTitle.textContent = game.title;
-    heroTitle.style.fontSize = "";
+    heroTitle.title = game.title;
+    heroTitle.style.fontSize = bpHeroTitleSize(game.title);
   }
 
   if (heroRunner) {
@@ -6145,12 +6313,12 @@ function updateBpHero() {
     heroRunner.textContent = isEmulatedGame(game)
       ? `${emuSystemShort(game.system)} · ${getGameRunnerLabel(game)}`
       : sourceTag;
-    heroRunner.className = `px-4 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border ${getSourceBadgeClass(sourceTag)}`;
+    heroRunner.className = `h-8 inline-flex items-center px-4 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border ${getSourceBadgeClass(sourceTag)}`;
   }
 
   if (heroPlaytime) {
     const pt = formatPlaytime(game.playtime_minutes);
-    heroPlaytime.className = "text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 py-1.5 rounded-lg border border-slate-800";
+    heroPlaytime.className = "h-8 text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 rounded-lg border border-slate-800";
     if (pt) {
       heroPlaytime.innerHTML = `<i data-lucide="clock" class="w-4 h-4 text-cyan-400"></i> ${pt}`;
     } else {
@@ -6161,12 +6329,20 @@ function updateBpHero() {
   if (heroDesc && isEmulatedGame(game)) {
     heroDesc.textContent = t("bp.emu.game_desc");
   } else if (heroDesc) {
-    heroDesc.textContent = game.launch_args
-    ? t("bp.args_desc", { args: game.launch_args })
-    : t("bp.ready_desc");
+    // Informații reale în locul textului generic: ultima sesiune, ProtonDB, runner, argumente
+    const tier = (game.protondb_tier || "").toLowerCase();
+    const chips = [
+      // „Never played” apare deja în pastila timpului de joc
+      lastPlayedMs(game) ? lastPlayedLabel(game) : "",
+      !isWindows && tier && tier !== "none" ? `ProtonDB ${tier.charAt(0).toUpperCase()}${tier.slice(1)}` : "",
+      getGameRunnerLabel(game),
+      game.launch_args ? t("bp.args_chip", { args: game.launch_args }) : "",
+    ].filter(Boolean);
+    heroDesc.innerHTML = chips.map((c) => `<span class="bp-hero-chip">${escapeHtml(c)}</span>`).join("");
   }
 
   if (bgAmbient) {
+    // Bannerul (hero) arată mai bine decât coperta întinsă pe tot ecranul
     setBpAmbient(game.banner_url || game.cover_url || "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=80");
   }
 
@@ -6206,18 +6382,18 @@ function updateBpHeroForSystem(entry) {
 
   if (heroTitle) {
     heroTitle.textContent = entry.title;
-    // Numele lungi („Sega Mega Drive / Genesis”) ar împinge caruselul în afara ecranului
-    heroTitle.style.fontSize = entry.title.length > 18 ? "clamp(2.25rem, 4.5vw, 3.75rem)" : "";
+    heroTitle.title = entry.title;
+    heroTitle.style.fontSize = bpHeroTitleSize(entry.title);
   }
   if (heroRunner) {
     heroRunner.textContent = info?.emulator
       ? `${emuSystemShort(entry.__emuSystem)} · ${emuEmulatorName(info.emulator)}`
       : emuSystemShort(entry.__emuSystem);
-    heroRunner.className = `px-4 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border ${getSourceBadgeClass("EMULATOR")}`;
+    heroRunner.className = `h-8 inline-flex items-center px-4 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border ${getSourceBadgeClass("EMULATOR")}`;
   }
   if (heroPlaytime) {
     const pt = formatPlaytime(entry.playtime_minutes);
-    heroPlaytime.className = "text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 py-1.5 rounded-lg border border-slate-800";
+    heroPlaytime.className = "h-8 text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 rounded-lg border border-slate-800";
     heroPlaytime.innerHTML = `<i data-lucide="gamepad-2" class="w-4 h-4 text-cyan-400"></i> ${escapeHtml(t("sidebar.games_count", { count: entry.count }))}${
       pt ? ` <span class="text-slate-500">·</span> <i data-lucide="clock" class="w-4 h-4 text-cyan-400"></i> ${pt}` : ""}`;
   }
@@ -6244,15 +6420,16 @@ function updateBpHeroForStoreLibrary(entry) {
 
   if (heroTitle) {
     heroTitle.textContent = entry.title;
-    heroTitle.style.fontSize = "";
+    heroTitle.title = entry.title;
+    heroTitle.style.fontSize = bpHeroTitleSize(entry.title);
   }
   if (heroRunner) {
     const tag = entry.source.toUpperCase();
     heroRunner.textContent = t(`bp.tab.${entry.source}`);
-    heroRunner.className = `px-4 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border ${getSourceBadgeClass(tag)}`;
+    heroRunner.className = `h-8 inline-flex items-center px-4 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border ${getSourceBadgeClass(tag)}`;
   }
   if (heroPlaytime) {
-    heroPlaytime.className = "text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 py-1.5 rounded-lg border border-slate-800";
+    heroPlaytime.className = "h-8 text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 rounded-lg border border-slate-800";
     heroPlaytime.innerHTML = `<i data-lucide="cloud" class="w-4 h-4 text-cyan-400"></i> ${escapeHtml(t("sidebar.games_count", { count: entry.count }))}`;
   }
   if (heroDesc) heroDesc.textContent = t("bp.store.library_desc");
@@ -6301,7 +6478,8 @@ function syncBpFocusToGame(gameId) {
   const carousel = document.getElementById("bp-carousel");
   if (!carousel) return;
   const cards = [...carousel.querySelectorAll(".glass-card")];
-  const wanted = cards.find((c) => c.dataset.bpGameId === gameId);
+  // Cu rânduri, același joc poate avea mai multe carduri: cel corect e cel de la bpIndex
+  const wanted = cards[bpIndex]?.dataset.bpGameId === gameId ? cards[bpIndex] : cards.find((c) => c.dataset.bpGameId === gameId);
   const focused = cards.filter((c) => c.classList.contains("bp-focused"));
   if (wanted && focused.length === 1 && focused[0] === wanted) return;
   console.warn("[NexusDeck] selecție desincronizată în Big Picture", {
@@ -6315,7 +6493,79 @@ function syncBpFocusToGame(gameId) {
   if (wanted) setBpFocus(wanted, true);
 }
 
-function moveBpFocus(nextIndex) {
+function bpRowOf(idx) {
+  return bpRows?.find((r) => idx >= r.start && idx < r.start + r.count) || null;
+}
+
+// Aduce cardul în vedere: pe orizontală în rândul lui și, cu rânduri, rândul sus în zona de jos
+// Rândul cu focus ajunge sus în zona rândurilor. Cu transform, nu cu derulare: în WebKitGTK, derularea
+// lină a unui container cu overflow: hidden rămânea uneori blocată la jumătate, iar cardurile ieșeau
+// desenate peste erou.
+function setBpRowsOffset(section, behavior) {
+  const carousel = document.getElementById("bp-carousel");
+  const wrap = carousel?.parentElement;
+  if (!carousel || !wrap || !section) return;
+  wrap.scrollTop = 0;
+  const visible = wrap.clientHeight - carousel.offsetTop;
+  const max = Math.max(0, carousel.offsetHeight - visible);
+  const y = Math.max(0, Math.min(section.offsetTop - carousel.offsetTop, max));
+  if (behavior === "instant") {
+    carousel.style.transition = "none";
+    carousel.style.transform = `translate3d(0, ${-y}px, 0)`;
+    void carousel.offsetHeight;
+    carousel.style.transition = "";
+  } else {
+    carousel.style.transform = `translate3d(0, ${-y}px, 0)`;
+  }
+}
+
+// Lățimea cardurilor din rânduri: aceeași ca în celelalte taburi, dar cât să încapă un rând întreg
+// (cu glow-ul cardului selectat) pe înălțimea rămasă sub erou.
+function sizeBpRowCards() {
+  const carousel = document.getElementById("bp-carousel");
+  const wrap = carousel?.parentElement;
+  if (!carousel || !wrap || !carousel.classList.contains("bp-rows")) return;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // Ca în celelalte taburi (w-72), cât încape pe înălțime
+  const byWidth = 18 * rem;
+  // Rândul = eticheta + spațiul benzii + coperta 3:4 + subsolul cardului (titlu și sursă) + loc pentru glow
+  const avail = wrap.clientHeight - carousel.offsetTop;
+  const byHeight = ((avail - 5.5 * rem - 4.6 * rem) * 3) / 4;
+  const w = Math.round(Math.max(10 * rem, Math.min(byWidth, byHeight)));
+  carousel.style.setProperty("--bp-card-w", `${w}px`);
+}
+
+let bpResizeTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(bpResizeTimer);
+  bpResizeTimer = setTimeout(() => {
+    if (document.getElementById("big-picture-view")?.classList.contains("hidden")) return;
+    sizeBpRowCards();
+    const cards = document.querySelectorAll("#bp-carousel .glass-card");
+    scrollBpToCard(cards[bpIndex], "instant");
+  }, 120);
+});
+
+function scrollBpToCard(card, behavior) {
+  const carousel = document.getElementById("bp-carousel");
+  if (!carousel || !card) return;
+  const track = card.parentElement;
+  if (track?.classList.contains("bp-row-track")) {
+    const left = card.offsetLeft - track.clientWidth / 2 + card.clientWidth / 2;
+    track.scrollTo({ left: Math.max(0, Math.min(left, track.scrollWidth - track.clientWidth)), behavior });
+    setBpRowsOffset(track.parentElement, behavior);
+    return;
+  }
+  const container = carousel.parentElement || carousel;
+  const containerWidth = container.clientWidth;
+  let targetScroll = card.offsetLeft - containerWidth / 2 + card.clientWidth / 2;
+  const maxScroll = carousel.scrollWidth - container.clientWidth;
+  targetScroll = Math.max(0, Math.min(targetScroll, maxScroll));
+  container.scrollTo({ left: targetScroll, behavior });
+}
+
+// crossRow: săritura vine de la sus / jos sau de la un click, nu de la stânga / dreapta
+function moveBpFocus(nextIndex, crossRow = false) {
   const carousel = document.getElementById("bp-carousel");
   if (!carousel) return;
   const cards = carousel.querySelectorAll('.glass-card');
@@ -6323,29 +6573,29 @@ function moveBpFocus(nextIndex) {
   let bpGames = getBpGamesFiltered();
   if (!bpGames.length) return;
 
+  // Stânga / dreapta rămân în rândul curent
+  const row = crossRow ? null : bpRowOf(bpIndex);
+  if (row) nextIndex = Math.max(row.start, Math.min(nextIndex, row.start + row.count - 1));
+  const prev = bpIndex;
   setBpFocus(cards[bpIndex], false);
   bpIndex = Math.max(0, Math.min(nextIndex, cards.length - 1));
   const targetCard = cards[bpIndex];
   setBpFocus(targetCard, true);
+  if (bpIndex !== prev) bpSound("move");
 
-  const container = carousel.parentElement || carousel;
-  if (container && targetCard) {
-    const containerWidth = container.clientWidth;
-    const cardLeft = targetCard.offsetLeft;
-    const cardWidth = targetCard.clientWidth;
-
-    let targetScroll = cardLeft - (containerWidth / 2) + (cardWidth / 2);
-
-    const maxScroll = carousel.scrollWidth - container.clientWidth;
-    targetScroll = Math.max(0, Math.min(targetScroll, maxScroll));
-
-    container.scrollTo({
-      left: targetScroll,
-      behavior: "smooth"
-    });
-  }
+  scrollBpToCard(targetCard, "smooth");
 
   updateBpHero();
+}
+
+function moveBpRow(dir) {
+  getBpGamesFiltered();
+  if (!bpRows) return;
+  const ri = bpRows.findIndex((r) => bpIndex >= r.start && bpIndex < r.start + r.count);
+  const next = bpRows[ri + dir];
+  if (ri < 0 || !next) return;
+  const col = bpIndex - bpRows[ri].start;
+  moveBpFocus(next.start + Math.min(col, next.count - 1), true);
 }
 
 // Cardul „Neinstalate”: un mozaic cu copertele câtorva jocuri neinstalate
@@ -6486,7 +6736,7 @@ function renderBigPicture() {
 
     card.dataset.bpGameId = game.id;
     card.addEventListener("click", () => {
-      moveBpFocus(idx);
+      moveBpFocus(idx, true);
     });
 
     if (idx < bpRecentCount) {
@@ -6512,37 +6762,42 @@ function renderBigPicture() {
     }
   });
 
-  const endSpacer = document.createElement("div");
-  endSpacer.className = "shrink-0 pointer-events-none select-none text-transparent";
-  endSpacer.style.width = "1.5rem";
-  endSpacer.style.minWidth = "1.5rem";
-  endSpacer.innerHTML = "&nbsp;";
-  fragment.appendChild(endSpacer);
-
-  carousel.appendChild(fragment);
+  const wrap = carousel.parentElement;
+  carousel.classList.toggle("bp-rows", Boolean(bpRows));
+  wrap?.classList.toggle("bp-rows-wrap", Boolean(bpRows));
+  if (bpRows) {
+    // Rânduri: fiecare cu eticheta și propria bandă orizontală; ordinea cardurilor rămâne cea plată
+    const cardEls = [...fragment.children];
+    bpRows.forEach((row) => {
+      const section = document.createElement("section");
+      section.className = "bp-row";
+      section.dataset.bpRow = row.key;
+      const label = document.createElement("h3");
+      label.className = "bp-row-label";
+      label.textContent = row.label;
+      const track = document.createElement("div");
+      track.className = "bp-row-track no-scrollbar";
+      cardEls.slice(row.start, row.start + row.count).forEach((el) => track.appendChild(el));
+      section.append(label, track);
+      carousel.appendChild(section);
+    });
+  } else {
+    const endSpacer = document.createElement("div");
+    endSpacer.className = "shrink-0 pointer-events-none select-none text-transparent";
+    endSpacer.style.width = "1.5rem";
+    endSpacer.style.minWidth = "1.5rem";
+    endSpacer.innerHTML = "&nbsp;";
+    fragment.appendChild(endSpacer);
+    carousel.appendChild(fragment);
+    carousel.style.transform = "";
+    wrap?.scrollTo({ top: 0, behavior: "instant" });
+  }
 
   updateBpHero();
-
-  const container = carousel.parentElement || carousel;
+  sizeBpRowCards();
 
   const cards = carousel.querySelectorAll('.glass-card');
-  const targetCard = cards[bpIndex];
-
-  if (container && targetCard) {
-    const containerWidth = container.clientWidth;
-    const cardLeft = targetCard.offsetLeft;
-    const cardWidth = targetCard.clientWidth;
-
-    let targetScroll = cardLeft - (containerWidth / 2) + (cardWidth / 2);
-
-    const maxScroll = carousel.scrollWidth - container.clientWidth;
-    targetScroll = Math.max(0, Math.min(targetScroll, maxScroll));
-
-    container.scrollTo({
-      left: targetScroll,
-      behavior: "instant"
-    });
-  }
+  scrollBpToCard(cards[bpIndex], "instant");
 
   if (window.lucide) window.lucide.createIcons();
 }
@@ -7436,6 +7691,22 @@ function applyBpStatusToDom(status) {
     }
   }
 
+  // Bateria controllerului: doar cât timp e conectat un controller (driverul o poate raporta și după)
+  const padPill = document.getElementById("bp-pad-pill");
+  if (padPill) {
+    const padConnected = Boolean(navigator.getGamepads && Array.from(navigator.getGamepads()).some(Boolean));
+    const pct = status.controller_battery;
+    const show = padConnected && typeof pct === "number";
+    padPill.classList.toggle("hidden", !show);
+    if (show) {
+      const icon = document.getElementById("bp-pad-icon");
+      document.getElementById("bp-pad-label").textContent = `${pct}%`;
+      if (icon) {
+        icon.className = `${status.controller_charging ? "text-cyan-400" : pct <= 20 ? "text-rose-400" : pct <= 45 ? "text-amber-400" : "text-emerald-400"} flex items-center`;
+      }
+    }
+  }
+
   if (batPill && batIcon && batLabel) {
     if (status.has_battery) {
       const pct = status.battery_percent;
@@ -7478,6 +7749,10 @@ function ensureBpStatusWidgets() {
   <div id="bp-bat-pill" class="hidden px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center gap-2 text-xs font-bold text-slate-200">
   <span id="bp-bat-icon" class="flex items-center"></span>
   <span id="bp-bat-label" class="font-mono">100%</span>
+  </div>
+  <div id="bp-pad-pill" class="hidden px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center gap-2 text-xs font-bold text-slate-200" title="${escapeHtml(t("bp.controller_battery"))}">
+  <span id="bp-pad-icon" class="flex items-center"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg></span>
+  <span id="bp-pad-label" class="font-mono">--</span>
   </div>
   `;
 
@@ -7743,14 +8018,18 @@ function startGamepadLoop() {
 
           if (dpadLeft && !lastPadState.left) { if (bpGames.length > 0) moveBpFocus(bpIndex - 1); }
           if (dpadRight && !lastPadState.right) { if (bpGames.length > 0) moveBpFocus(bpIndex + 1); }
+          if (dpadUp && !lastPadState.up) moveBpRow(-1);
+          if (dpadDown && !lastPadState.down) moveBpRow(1);
 
           if (lb && !lastPadState.lb) cycleBpTab(-1);
           if (rb && !lastPadState.rb) cycleBpTab(1);
 
           if (btnA && !lastPadState.btnA) {
+            bpSound("select");
             bpActivate(bpGames[bpIndex]);
           }
           if (btnB && !lastPadState.btnB) {
+            bpSound("back");
             if (bpSearchQuery.trim() !== "") {
               window.resetBpSearch();
             } else if (!bpLevelBack()) {
@@ -8264,6 +8543,45 @@ function setupEventListeners() {
       openModal: openModalAnimated,
       closeModal: closeModalAnimated,
       onRunnersChanged: () => { if (typeof loadRunners === "function") loadRunners(); },
+    });
+    initGamePage({
+      getInvoke,
+      getGames: () => games,
+      isInstalled: checkInstalled,
+      isEmulated: isEmulatedGame,
+      isWindows,
+      getRunningStatus: (id) => runningGames[id],
+      getInstallingPct: (id) => installingGames[id],
+      getSourceTag,
+      getSourceBadgeText,
+      getSourceBadgeClass,
+      getProtonDbBadgeHtml,
+      getRunnerLabel: getGameRunnerLabel,
+      formatPlaytime,
+      formatBytes: formatBackupBytes,
+      formatBackupError,
+      launchGame: (g) => { if (!runningGames[g.id]) launchGame(g); },
+      stopGame: stopGameProcess,
+      installGame: installGameFromLibrary,
+      openEditModal,
+      openGameFolder: openGameFilesFolder,
+      showContextMenu,
+      showToast,
+      createIcons: (root) => { try { window.lucide?.createIcons({ root }); } catch { window.lucide?.createIcons(); } },
+    });
+    // Rândul „Continue playing”: Play / Stop direct, click pe card deschide pagina jocului
+    document.getElementById("continue-row")?.addEventListener("click", async (e) => {
+      const card = e.target.closest("[data-game-id]");
+      const game = card && games.find((g) => g.id === card.dataset.gameId);
+      if (!game) return;
+      if (e.target.closest(".btn-stop")) await stopGameProcess(game);
+      else if (e.target.closest(".btn-play")) { if (!runningGames[game.id]) launchGame(game); }
+      else openGamePage(game);
+    });
+    document.getElementById("continue-row")?.addEventListener("contextmenu", (e) => {
+      const card = e.target.closest("[data-game-id]");
+      const game = card && games.find((g) => g.id === card.dataset.gameId);
+      if (game) showContextMenu(e, game);
     });
     document.getElementById("close-about-modal")?.addEventListener("click", () => { closeModalAnimated("about-modal"); });
     document.getElementById("btn-close-about-ok")?.addEventListener("click", () => { closeModalAnimated("about-modal"); });
@@ -9254,8 +9572,15 @@ function setupEventListeners() {
                             } else if (key === "arrowleft" || key === "a") {
                               e.preventDefault();
                               moveBpFocus(bpIndex - 1);
+                            } else if ((key === "arrowup" || key === "w") && !bpSettingsState.open) {
+                              e.preventDefault();
+                              moveBpRow(-1);
+                            } else if ((key === "arrowdown" || key === "s") && !bpSettingsState.open) {
+                              e.preventDefault();
+                              moveBpRow(1);
                             } else if (key === "enter") {
                               e.preventDefault();
+                              bpSound("select");
                               const g = bpGames[bpIndex];
                               if (isBpPseudoEntry(g)) bpActivate(g);
                               else if (g && checkInstalled(g)) launchGame(g);
@@ -9296,7 +9621,7 @@ async function renameGlobalTag(oldTag) {
 }
 
 async function deleteGlobalTag(tagToDelete) {
-  if (!confirm(t("lib.delete_tag_confirm", { tag: tagToDelete }))) return;
+  if (!(await confirmDialog(t("lib.delete_tag_confirm", { tag: tagToDelete }), { danger: true }))) return;
 
   games.forEach(g => {
     if (g.tags && Array.isArray(g.tags)) {
@@ -9315,6 +9640,10 @@ window.addEventListener("gamepadconnected", (e) => {
   showToast(t("toast.controller_connected", { id: e.gamepad.id }), "success");
   updateBpGamepadLabels(e.gamepad.id);
   startGamepadLoop();
+  if (isBigPicture) updateBpDeviceStatus();
+});
+window.addEventListener("gamepaddisconnected", () => {
+  if (cachedBpStatus) applyBpStatusToDom(cachedBpStatus);
 });
 
 function updateSidebarNavUi() {
@@ -9445,7 +9774,7 @@ function setupSourceSidebarListeners() {
     if (!selectedSourceCtx) return;
     const srcName = selectedSourceCtx.toUpperCase();
 
-    if (confirm(t("lib.disconnect_confirm", { source: srcName }))) {
+    if (await confirmDialog(t("lib.disconnect_confirm", { source: srcName }))) {
       games = games.filter(g => getSourceTag(g).toLowerCase() !== selectedSourceCtx.toLowerCase());
       await saveGamesToDisk();
       if (selectedSourceCtx === "gog") getInvoke()?.("logout_gog")?.catch(() => {});
@@ -9570,7 +9899,7 @@ async function renderGameBackups(game) {
       btn.addEventListener("click", async () => {
         const savePath = document.getElementById("edit-game-save-path").value.trim();
         if (!savePath) return showToast(t("backup_err_dir_missing"), "error");
-        if (!confirm(t("backup_confirm_restore"))) return;
+        if (!(await confirmDialog(t("backup_confirm_restore"), { okLabel: t("backup_restore_btn") }))) return;
 
         try {
           await invoke("restore_game_backup", {
@@ -9588,7 +9917,7 @@ async function renderGameBackups(game) {
 
     container.querySelectorAll(".btn-delete-bkp").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        if (!confirm(t("backup_confirm_delete"))) return;
+        if (!(await confirmDialog(t("backup_confirm_delete"), { danger: true }))) return;
         try {
           await invoke("delete_game_backup", {
             gameId: game.id,

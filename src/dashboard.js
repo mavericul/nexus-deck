@@ -1,6 +1,8 @@
 // Dashboard (statistici de joc + spațiu pe disc / curățenie) și „About your system”.
 // Dependențele din main.js vin prin initDashboard(), ca modulul să nu depindă de starea globală.
 import { t } from "./i18n.js";
+import { getChartRange, setChartRange, dayBuckets, playChartHtml } from "./playchart.js";
+import { confirmDialog } from "./confirm.js";
 
 let deps = null;
 let diskReport = null;
@@ -25,6 +27,13 @@ export function initDashboard(d) {
   );
   document.getElementById("btn-dash-scan")?.addEventListener("click", scanDisk);
   document.getElementById("dash-storage")?.addEventListener("click", onStorageClick);
+  // Plăcuțele „7 zile” / „30 de zile” schimbă intervalul graficului
+  document.getElementById("dash-stats")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-dash-range]");
+    if (!btn) return;
+    setChartRange(Number(btn.dataset.dashRange));
+    renderStats();
+  });
 }
 
 /// Înregistrează o sesiune de joc: [început (secunde Unix), durată (secunde)].
@@ -104,17 +113,12 @@ function renderStats() {
   if (!root) return;
   const games = deps.getGames();
   const now = Math.round(Date.now() / 1000);
-  const todayStart = (() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return Math.round(d.getTime() / 1000);
-  })();
 
   let week = 0;
   let month = 0;
   let sessionCount = 0;
   let sessionTotal = 0;
-  const days = new Array(14).fill(0);
+  const allSessions = [];
   const perGameMonth = new Map();
 
   games.forEach((g) => {
@@ -123,13 +127,10 @@ function renderStats() {
       sessionCount++;
       sessionTotal += dur;
       const end = start + dur;
-      if (end >= now - 7 * DAY) week += dur;
       if (end >= now - 30 * DAY) {
-        month += dur;
         perGameMonth.set(g.id, (perGameMonth.get(g.id) || 0) + dur);
       }
-      const idx = start >= todayStart ? 13 : 12 - Math.floor((todayStart - start - 1) / DAY);
-      if (idx >= 0 && idx < 14) days[idx] += dur;
+      allSessions.push([start, dur]);
     });
   });
 
@@ -158,44 +159,39 @@ function renderStats() {
     .sort((a, b) => b.last_played - a.last_played)
     .slice(0, 5);
 
-  const dayMax = Math.max(...days, 1);
+  const range = getChartRange();
+  const days = dayBuckets(allSessions, range);
+  // Totalurile din plăcuțe pe aceleași zile calendaristice ca graficul, ca să se potrivească
+  const sumDays = (n) => dayBuckets(allSessions, n).reduce((acc, d) => acc + d.sec, 0);
+  week = sumDays(7);
+  month = sumDays(30);
   const locale = document.documentElement.lang || undefined;
-  const dayLabels = days.map((_, i) => {
-    const d = new Date((todayStart - (13 - i) * DAY) * 1000);
-    return d.toLocaleDateString(locale, { weekday: "short" }).slice(0, 2);
-  });
 
-  const tile = (label, value, sub = "") => `
-    <div class="dash-card rounded-xl p-3">
+  const tile = (label, value, sub = "", r = 0) => {
+    const tag = r ? "button" : "div";
+    const attrs = r ? ` type="button" data-dash-range="${r}" aria-pressed="${range === r}"` : "";
+    return `
+    <${tag}${attrs} class="dash-card ${r ? "dash-card-btn" : ""} ${range === r ? "dash-card-active" : ""} flex flex-col items-stretch justify-start text-left rounded-xl p-3">
       <div class="text-[10px] uppercase tracking-wider dash-muted font-bold">${esc(label)}</div>
       <div class="font-display text-xl font-bold dash-strong mt-0.5">${esc(value)}</div>
       ${sub ? `<div class="text-[10px] dash-muted mt-0.5">${esc(sub)}</div>` : ""}
-    </div>`;
+    </${tag}>`;
+  };
 
   root.innerHTML = `
     <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-      ${tile(t("dash.this_week"), fmtDuration(week))}
-      ${tile(t("dash.this_month"), fmtDuration(month))}
+      ${tile(t("dash.this_week"), fmtDuration(week), "", 7)}
+      ${tile(t("dash.this_month"), fmtDuration(month), "", 30)}
       ${tile(t("dash.all_time"), fmtDuration(allTimeMin * 60))}
       ${tile(t("dash.sessions"), String(sessionCount), sessionCount ? t("dash.avg_session", { d: fmtDuration(sessionTotal / sessionCount) }) : "")}
     </div>
 
     <div class="dash-card rounded-xl p-3.5">
       <div class="flex items-center justify-between mb-2">
-        <h4 class="font-display text-xs font-bold dash-strong">${esc(t("dash.last_14_days"))}</h4>
+        <h4 class="font-display text-xs font-bold dash-strong">${esc(t(range === 30 ? "dash.this_month" : "dash.this_week"))}</h4>
         <span class="text-[10px] dash-muted">${esc(t("dash.sessions_note"))}</span>
       </div>
-      <div class="flex items-end gap-1.5 h-24">
-        ${days
-          .map(
-            (sec, i) => `
-          <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end" title="${esc(fmtDuration(sec))}">
-            <div class="dash-bar w-full rounded-t ${i === 13 ? "dash-bar-today" : ""}" style="height:${sec ? Math.max(4, (sec / dayMax) * 100) : 0}%"></div>
-            <span class="text-[9px] dash-muted">${esc(dayLabels[i])}</span>
-          </div>`
-          )
-          .join("")}
-      </div>
+      ${playChartHtml(days, { fmt: fmtDuration, barClass: "dash-bar", todayClass: "dash-bar-today", labelClass: "dash-muted", height: "h-24" })}
     </div>
 
     <div class="grid md:grid-cols-2 gap-2.5">
@@ -494,7 +490,11 @@ async function onStorageClick(e) {
     shadercache: "dash.confirm_shadercache",
     compatdata: "dash.confirm_compatdata",
   }[kind] || "dash.confirm_prefix";
-  if (!confirm(t(confirmKey, { name: btn.dataset.dashName }))) return;
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const ok = await confirmDialog(t(confirmKey, { name: btn.dataset.dashName }), { danger: true });
+  btn.disabled = false;
+  if (!ok) return;
   const invoke = deps.getInvoke();
   btn.disabled = true;
   try {

@@ -212,7 +212,7 @@ footer .word{font-size:16px}
   <div class="wrap">
     <a class="brand" href="#top" aria-label="NexusDeck home"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></a>
     <nav aria-label="Sections">
-      <a href="#library">Library</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a>
+      <a href="#library">Library</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a>
     </nav>
     <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download</a>
   </div>
@@ -225,11 +225,11 @@ footer .word{font-size:16px}
       <h1>All your games. <em>One launcher.</em></h1>
       <p class="lead">Steam, Epic, GOG, Lutris and your retro collection in one library, with Proton tuned per game, a couch mode for the TV and saves you can always roll back.</p>
       <div class="ctas">
-        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 1.6.0</a>
+        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 1.7.0</a>
         <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">View source on GitHub</a>
       </div>
       <p class="meta">Free and open source · MIT licensed · No account needed</p>
-      <div class="shot"><img src="shots/library.jpg" alt="NexusDeck library: a grid of installed games from Steam, Epic and GOG with ProtonDB ratings, playtime and a sidebar of sources" width="2160" height="1350"></div>
+      <div class="shot"><img src="shots/library.jpg" alt="NexusDeck library: a Continue playing row with four recent games above a grid of installed games from Steam, Epic and GOG with ProtonDB ratings and playtime" width="2160" height="1350"></div>
     </div>
   </section>
 
@@ -258,21 +258,40 @@ footer .word{font-size:16px}
     </div>
   </section>
 
+  <section id="game-page">
+    <div class="wrap">
+      <div class="wide-head">
+        <div>
+          <div class="eyebrow">New in 1.7</div>
+          <h2>A page for every game</h2>
+          <p class="lead" style="margin-top:16px">Open a game and see everything about it in one place: its artwork, how much you play it, what it is about and the saves you have kept. Your last four games wait in a Continue playing row at the top of the library.</p>
+        </div>
+        <ul class="points">
+          <li><span><b>Play time chart</b> for the last 7 or 30 days, with dates</span></li>
+          <li><span><b>About</b>: description, developer and release date from Steam or PCGamingWiki</span></li>
+          <li><span><b>Save backups</b> right next to the Launch button</span></li>
+        </ul>
+      </div>
+      <div class="shot"><img src="shots/gamepage.jpg" alt="Game page for Baldur's Gate 3: hero artwork with Launch and Settings buttons, play time tiles and a 7-day bar chart, an About panel with developer, publisher, release date and genres, and a list of save backups" loading="lazy" width="2160" height="1350"></div>
+    </div>
+  </section>
+
   <section id="couch">
     <div class="wrap">
       <div class="wide-head">
         <div>
           <div class="eyebrow">Big Picture</div>
           <h2>Made for the couch</h2>
-          <p class="lead" style="margin-top:16px">Big Picture turns your PC into a console. Pick up any controller and NexusDeck shows its own buttons, with your last games waiting up front.</p>
+          <p class="lead" style="margin-top:16px">Big Picture turns your PC into a console. Pick up any controller and NexusDeck shows its own buttons, with your games in rows behind the artwork of the one you are on.</p>
         </div>
         <ul class="points">
-          <li><span><b>Continue playing</b>: your most recent games, first</span></li>
+          <li><span><b>Rows</b>: Continue playing, Favorites, then all your games</span></li>
+          <li><span><b>Controller battery</b>, Wi-Fi and the clock at a glance</span></li>
           <li><span><b>Xbox, PlayStation and Nintendo</b> button glyphs, automatically</span></li>
-          <li><span><b>Keyboard too</b>: WASD or arrows, Q and E to switch tabs</span></li>
+          <li><span><b>Navigation sounds</b>, and the keyboard works too</span></li>
         </ul>
       </div>
-      <div class="shot wide"><img src="shots/bigpicture.jpg" alt="Big Picture mode on a 1080p screen: ELDEN RING highlighted with a Play Game button above a row of game covers, tabs for each store and controller hints at the bottom" loading="lazy" width="2400" height="1350"></div>
+      <div class="shot wide"><img src="shots/bigpicture.jpg" alt="Big Picture mode on a 1080p screen: ELDEN RING selected in a Continue row with its artwork blurred behind, a Favorites row below, controller battery and Wi-Fi at the top and Xbox button hints at the bottom" loading="lazy" width="2400" height="1350"></div>
     </div>
   </section>
 
@@ -283,12 +302,12 @@ footer .word{font-size:16px}
         <h2>Windows games on Linux, tuned</h2>
         <p class="lead" style="margin-top:16px">Pick the Proton or Wine runner for each game, keep its prefix where you want it, and add launch options. GE-Proton downloads in one click, and ProtonDB ratings tell you what to expect before you press play.</p>
         <ul class="points">
-          <li><span><b>Save backups</b> with a note, restored in a click</span></li>
+          <li><span><b>Save backups</b> with a note, in a folder you choose</span></li>
           <li><span><b>Automatic backup</b> before each launch, the last 3 kept</span></li>
           <li><span><b>DXVK, GameMode and MangoHud</b> switches per game</span></li>
         </ul>
       </div>
-      <div class="shot natural portrait"><img src="shots/settings.jpg" alt="Settings for The Witcher 3: runner set to GE-Proton10-26, a Wine prefix path and a list of save backups with Restore and Delete buttons" loading="lazy" width="936" height="1287"></div>
+      <div class="shot natural portrait"><img src="shots/settings.jpg" alt="Settings for The Witcher 3: runner set to GE-Proton10-26, a Wine prefix path and a list of save backups with Restore and Delete buttons" loading="lazy" width="864" height="1215"></div>
     </div>
   </section>
 
@@ -327,7 +346,7 @@ footer .word{font-size:16px}
       </div>
 
       <div class="studio">
-        <div class="shot natural"><img src="shots/theme-centre.jpg" alt="Theme Centre: a gallery of seven preset themes, a Studio tab and Import and Export JSON buttons" loading="lazy" width="1224" height="943"></div>
+        <div class="shot natural"><img src="shots/theme-centre.jpg" alt="Theme Centre: a gallery of seven preset themes, a Studio tab and Import and Export JSON buttons" loading="lazy" width="1152" height="873"></div>
         <div>
           <h2 style="font-size:28px">Theme Centre</h2>
           <p class="lead" style="margin-top:14px">Every preset is one click away in the gallery. When none fits, open the Studio and build your own.</p>
@@ -345,21 +364,21 @@ footer .word{font-size:16px}
   <section id="dashboard">
     <div class="wrap feat flip">
       <div class="text">
-        <div class="eyebrow">New in 1.5.5</div>
+        <div class="eyebrow">Dashboard</div>
         <h2>Know where your time and space go</h2>
         <p class="lead" style="margin-top:16px">The Dashboard shows how much you play, day by day, and which games, prefixes and runners take up your disk.</p>
         <ul class="points">
-          <li><span><b>Play Stats</b>: last 7 and 30 days, all time, the last 14 days per day</span></li>
+          <li><span><b>Play Stats</b>: a chart of the last 7 or 30 days, all time, most played</span></li>
           <li><span><b>Storage &amp; Cleanup</b>: space per game with its Wine prefix</span></li>
-          <li><span><b>Free space</b> by deleting runners and prefixes nothing uses</span></li>
+          <li><span><b>Free space</b>: unused runners and prefixes, Steam shader cache, Proton data of uninstalled Steam games</span></li>
         </ul>
       </div>
       <div style="min-width:0">
         <div class="tabs" role="tablist" aria-label="Dashboard tabs" id="dash-tabs">
-          <button class="tab" role="tab" aria-selected="true" data-src="shots/dashboard.jpg" data-alt="Dashboard Play Stats: playtime totals, a bar chart of the last 14 days and the most played games">Play Stats</button>
-          <button class="tab" role="tab" aria-selected="false" data-src="shots/storage.jpg" data-alt="Dashboard Storage and Cleanup: disk usage for games, prefixes and runners and what can be freed">Storage &amp; Cleanup</button>
+          <button class="tab" role="tab" aria-selected="true" data-src="shots/dashboard.jpg" data-alt="Dashboard Play Stats: playtime totals, a bar chart of the last 7 days and the most played games">Play Stats</button>
+          <button class="tab" role="tab" aria-selected="false" data-src="shots/storage.jpg" data-alt="Dashboard Storage and Cleanup: disk usage for games, prefixes, runners and Steam shader cache, and what can be freed">Storage &amp; Cleanup</button>
         </div>
-        <div class="shot natural"><img id="dash-img" src="shots/dashboard.jpg" alt="Dashboard Play Stats: playtime totals, a bar chart of the last 14 days and the most played games" loading="lazy" width="1222" height="1258"></div>
+        <div class="shot natural"><img id="dash-img" src="shots/dashboard.jpg" alt="Dashboard Play Stats: playtime totals, a bar chart of the last 7 days and the most played games" loading="lazy" width="1152" height="1188"></div>
       </div>
     </div>
   </section>
@@ -374,7 +393,8 @@ footer .word{font-size:16px}
 ├─ library            <span># your games, playtime, sessions</span>
 ├─ backups/           <span># save backups</span>
 └─ epic, gog sessions <span># readable only by you (0600)</span>
-<b>~/.local/share/nexusdeck/icons/</b>  <span># shortcut icons</span></div>
+<b>~/.local/share/nexusdeck/icons/</b>  <span># shortcut icons</span>
+<span># Export it all to one file, import it on a new PC</span></div>
         <div class="priv-links">
           <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">Read the code</a>
         </div>
@@ -407,7 +427,7 @@ footer .word{font-size:16px}
           <div class="host-list">
             <span>Steam, Epic, GOG · the stores you log in to</span>
             <span>ProtonDB · ratings</span>
-            <span>Steam store, SteamGridDB · artwork</span>
+            <span>Steam store, SteamGridDB · artwork, game info</span>
             <span>PCGamingWiki · game info</span>
             <span>GitHub · updates, GE-Proton</span>
             <span>libretro, Flathub · emulators</span>
@@ -424,7 +444,7 @@ footer .word{font-size:16px}
       <h2>Bring your games home</h2>
       <p class="lead">Free, for Linux and Windows.</p>
       <div class="ctas">
-        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 1.6.0</a>
+        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 1.7.0</a>
         <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">Star on GitHub</a>
       </div>
     </div>
@@ -434,7 +454,7 @@ footer .word{font-size:16px}
 <footer>
   <div class="wrap">
     <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></span>
-    <span>Version 1.6.0 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
+    <span>Version 1.7.0 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
   </div>
 </footer>
 

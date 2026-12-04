@@ -37,9 +37,14 @@ goes back, on every controller.
 
 ## The main screen
 
-At the top: the tabs, search, Wi-Fi / Ethernet status, battery, clock, **Settings** and **Exit**.
-In the middle: the selected game (title, source or emulator, playtime) with its main button: **Play**,
-**Install**, **Installing %** or **Playing**. At the bottom: the carousel of games.
+At the top: the tabs, search, Wi-Fi / Ethernet status, battery, controller battery, clock, **Settings** and
+**Exit**. In the middle: the selected game (title, source or emulator, playtime, and chips with when you last
+played it, its ProtonDB rating and runner) with its main button: **Play**, **Install**, **Installing %** or
+**Playing**. Its artwork fills the background and fades into the next game's as you move. Below: the games.
+
+The controller battery is shown while a wireless controller is connected and reports its level: on Linux,
+controllers the kernel exposes as a battery (Xbox through xpadneo, DualSense, DualShock and others), on
+Windows, Xbox controllers.
 
 ### Tabs
 
@@ -52,10 +57,11 @@ In the middle: the selected game (title, source or emulator, playtime) with its 
 
 ### Continue
 
-The **Installed** tab starts with the 5 games you launched most recently, from any source, marked
-**Continue** and followed by a divider and the rest of your games in alphabetical order. Since the carousel
-opens on its first card, the game you played last is selected when you enter Big Picture. Games appear here
-once you have launched them with NexusDeck 1.4.6 or later.
+The **Installed** tab is split into rows: **Continue** (the 5 games you played most recently, from any
+source), **Favorites**, then **All games** in alphabetical order. **Left / Right** move within a row,
+**Up / Down** move between rows. A game can appear in more than one row. The game you played last is
+selected when you enter Big Picture. Games appear in **Continue** once you have launched them with
+NexusDeck 1.4.6 or later.
 
 ### Steam, Epic and GOG
 
@@ -122,7 +128,7 @@ and **B** closes the panel.
 
 | Tab | Items |
 |---|---|
-| **Quick Access** | Screen brightness, master volume, mute, night light, FPS overlay, global MangoHud, global GameMode |
+| **Quick Access** | Screen brightness, master volume, mute, night light, FPS overlay, navigation sounds, global MangoHud, global GameMode |
 | **Network & BT** | Wi-Fi on/off (shows the network name), Bluetooth on/off (Linux) |
 | **System** | Check for updates / Download & Restart, check dependencies, reload the interface |
 | **Theme** | Switch between preset and custom themes |
@@ -133,5 +139,6 @@ Bluetooth and dependency items are hidden.
 
 - **Night light** tints the screen to reduce blue light.
 - **FPS overlay** shows how fast the interface is drawn.
+- **Navigation sounds** are the soft clicks played when you move, switch tabs, select or go back. On by default.
 - **Global MangoHud / GameMode** are master switches: when off, no game starts with MangoHud or GameMode,
   whatever its own setting. They are the same switches as in **Launcher Config → Performance**.

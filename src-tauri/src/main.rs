@@ -22,6 +22,7 @@ use tar::Archive;
 mod appdata;
 mod backup;
 mod dashboard;
+mod gameinfo;
 mod throttle;
 mod shortcuts;
 mod emulation;
@@ -1082,6 +1083,91 @@ pub struct BpDeviceStatus {
     pub has_battery: bool,
     pub battery_percent: u8,
     pub is_charging: bool,
+    /// Bateria controllerului, dacă driverul o raportează (interfața o arată doar cu un controller conectat)
+    pub controller_battery: Option<u8>,
+    pub controller_charging: bool,
+}
+
+/// Bateria primului controller găsit: (procent, se încarcă).
+#[cfg(target_os = "linux")]
+fn controller_battery() -> (Option<u8>, bool) {
+    // Driverele de controller își numesc bateria după ele: ps-controller-battery-* (DualSense / DS4),
+    // sony_controller_battery_*, nintendo_switch_controller_battery_*, xpadneo / xone, hid-*-battery (Bluetooth).
+    // Mouse-urile Logitech (hidpp_battery_*) au și ele scope=Device, așa că le sărim.
+    const NAMES: &[&str] = &["controller", "gamepad", "xpadneo", "xbox", "gip", "dualsense", "wiimote", "hid-"];
+    let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else { return (None, false) };
+    let mut found: Vec<(String, u8, bool)> = Vec::new();
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if name.starts_with("bat") || name.contains("hidpp") || !NAMES.iter().any(|n| name.contains(n)) {
+            continue;
+        }
+        let base = e.path();
+        let read = |f: &str| std::fs::read_to_string(base.join(f)).map(|s| s.trim().to_string()).unwrap_or_default();
+        if read("scope") != "Device" {
+            continue;
+        }
+        let pct = read("capacity").parse::<u8>().ok().or_else(|| match read("capacity_level").as_str() {
+            "Full" => Some(100),
+            "High" => Some(80),
+            "Normal" => Some(55),
+            "Low" => Some(20),
+            "Critical" => Some(5),
+            _ => None,
+        });
+        if let Some(pct) = pct {
+            let status = read("status").to_lowercase();
+            found.push((name, pct.min(100), status == "charging" || status == "full"));
+        }
+    }
+    found.sort();
+    found.into_iter().next().map_or((None, false), |(_, p, c)| (Some(p), c))
+}
+
+#[cfg(target_os = "windows")]
+fn controller_battery() -> (Option<u8>, bool) {
+    // XInput (controllerele Xbox), încărcat dinamic: fără dependențe noi la link
+    #[repr(C)]
+    struct BatteryInfo {
+        battery_type: u8,
+        battery_level: u8,
+    }
+    type GetBattery = unsafe extern "system" fn(u32, u8, *mut BatteryInfo) -> u32;
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut std::ffi::c_void;
+        fn GetProcAddress(module: *mut std::ffi::c_void, name: *const u8) -> *mut std::ffi::c_void;
+    }
+    unsafe {
+        let dll: Vec<u16> = "xinput1_4.dll\0".encode_utf16().collect();
+        let module = LoadLibraryW(dll.as_ptr());
+        if module.is_null() {
+            return (None, false);
+        }
+        let proc = GetProcAddress(module, b"XInputGetBatteryInformation\0".as_ptr());
+        if proc.is_null() {
+            return (None, false);
+        }
+        let get: GetBattery = std::mem::transmute(proc);
+        for user in 0..4u32 {
+            let mut info = BatteryInfo { battery_type: 0, battery_level: 0 };
+            // 0 = ERROR_SUCCESS; tipul 0 = deconectat, 1 = cu fir (fără baterie de arătat)
+            if get(user, 0, &mut info) == 0 && info.battery_type >= 2 {
+                let pct = match info.battery_level {
+                    0 => 5,
+                    1 => 30,
+                    2 => 65,
+                    _ => 100,
+                };
+                return (Some(pct), false);
+            }
+        }
+        (None, false)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn controller_battery() -> (Option<u8>, bool) {
+    (None, false)
 }
 
 #[tauri::command]
@@ -1201,6 +1287,7 @@ async fn get_bp_device_status() -> BpDeviceStatus {
         }
 
 
+        let (controller_battery, controller_charging) = controller_battery();
         BpDeviceStatus {
             network_type,
             network_name,
@@ -1208,6 +1295,8 @@ async fn get_bp_device_status() -> BpDeviceStatus {
             has_battery,
             battery_percent,
             is_charging,
+            controller_battery,
+            controller_charging,
         }
     })
     .await
@@ -1218,6 +1307,8 @@ async fn get_bp_device_status() -> BpDeviceStatus {
                has_battery: false,
                battery_percent: 0,
                is_charging: false,
+               controller_battery: None,
+               controller_charging: false,
     })
 }
 #[tauri::command]
@@ -1433,6 +1524,17 @@ async fn resolve_steam_app_id(
     }
 
     Ok(None)
+}
+
+/// Descrierea și datele unui joc pentru pagina lui (Steam, apoi PCGamingWiki).
+#[tauri::command]
+async fn get_game_info(
+    state: tauri::State<'_, AppHttpClient>,
+    app_id: Option<String>,
+    title: String,
+    lang: String,
+) -> Result<Option<gameinfo::GameInfo>, String> {
+    Ok(gameinfo::fetch(&state.client, app_id, title, lang).await)
 }
 
 #[tauri::command]
@@ -7372,6 +7474,7 @@ fn main() {
         uninstall_epic_game,
         resolve_steam_app_id,
         get_protondb_tier,
+        get_game_info,
         fetch_protondb_ratings,
         resolve_steam_titles,
         open_external_url,

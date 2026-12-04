@@ -86,6 +86,57 @@
     .modal-box::-webkit-scrollbar-track { background: transparent !important; margin-block: 18px; }
     .modal-box::-webkit-scrollbar-thumb { border: 3px solid transparent; background-clip: padding-box !important; border-radius: 6px; }
 
+    /* Rândul „Continue playing” și pagina jocului */
+    /* Peste imagini umbra e mereu întunecată și textul alb, și în temele luminoase */
+    /* Umbrele peste imagini (pagina jocului, „Continue playing”) au culoarea fundalului temei: întunecate
+       în temele întunecate, deschise în Light, iar textul de deasupra urmează tema ca restul paginii. */
+    .continue-shade { background: linear-gradient(90deg, rgba(var(--nd-bg-primary-rgb), 0.92) 0%, rgba(var(--nd-bg-primary-rgb), 0.5) 55%, rgba(var(--nd-bg-primary-rgb), 0.05) 100%); }
+    .gp-hero { background: var(--nd-bg-secondary); }
+    .gp-hero-shade { background: linear-gradient(0deg, rgba(var(--nd-bg-primary-rgb), 0.95) 0%, rgba(var(--nd-bg-primary-rgb), 0.55) 50%, rgba(var(--nd-bg-primary-rgb), 0.15) 100%), linear-gradient(90deg, rgba(var(--nd-bg-primary-rgb), 0.8) 0%, rgba(var(--nd-bg-primary-rgb), 0) 65%); }
+    /* Butoane și etichete peste imagini (pagina jocului, hover pe card) */
+    .nd-art-btn { background-color: rgba(var(--nd-bg-primary-rgb), 0.82) !important; border: 1px solid var(--nd-border) !important; color: var(--nd-text-primary) !important; transition: background-color .15s, border-color .15s, color .15s; }
+    .nd-art-btn:hover { background-color: rgba(var(--nd-accent-rgb), 0.22) !important; border-color: rgba(var(--nd-accent-rgb), 0.6) !important; }
+    .nd-art-btn.nd-accent-icon i, .nd-art-btn.nd-accent-icon svg { color: var(--nd-accent); }
+    .nd-art-btn.nd-danger { color: #f87171 !important; }
+    .nd-art-btn.nd-danger:hover { background-color: rgba(239, 68, 68, 0.22) !important; border-color: rgba(239, 68, 68, 0.6) !important; }
+    .nd-art-chip { background-color: rgba(var(--nd-bg-primary-rgb), 0.8) !important; border: 1px solid var(--nd-border) !important; color: var(--nd-text-primary) !important; }
+    .nd-badge-bg { background-color: rgba(var(--nd-bg-primary-rgb), 0.85) !important; }
+    .nd-veil { background-color: rgba(var(--nd-bg-primary-rgb), 0.7); }
+    .nd-cover-fade { --tw-gradient-stops: rgba(var(--nd-bg-primary-rgb), 0.85), transparent; }
+    .group:hover .nd-title-hover { color: var(--nd-accent) !important; }
+    .nd-accent-text { color: var(--nd-accent) !important; }
+    .gp-bar-on { background: linear-gradient(0deg, var(--nd-accent), var(--nd-glow)); }
+    .gp-bar-off { background: rgba(var(--nd-accent-rgb), 0.15); }
+    .gp-bar-on:hover { filter: brightness(1.25); }
+    /* Plăcuțele de statistici din pagina jocului urmează tema; cele de 7 / 30 de zile aleg intervalul graficului */
+    .gp-stat { background: rgba(var(--nd-bg-secondary-rgb), 0.6); border: 1px solid var(--nd-border); }
+    .gp-stat-label { color: var(--nd-text-secondary); }
+    .gp-stat-value { color: var(--nd-text-primary); }
+    .gp-stat-btn { cursor: pointer; transition: border-color .15s, background-color .15s; }
+    .gp-stat-btn:hover { border-color: rgba(var(--nd-accent-rgb), 0.55); }
+    .gp-stat-active { border-color: var(--nd-accent); background: rgba(var(--nd-accent-rgb), 0.12); }
+    /* Etichetele din antetul paginii jocului (sursă, ProtonDB, runner...) au aceeași înălțime */
+    .gp-chips > * { height: 1.75rem; display: inline-flex; align-items: center; gap: 0.3rem; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box; }
+
+    /* Big Picture: fundalul jocului selectat, cu tranziție între jocuri */
+    #big-picture-view .bp-ambient { position: absolute; inset: 0; overflow: hidden; opacity: 0.4; pointer-events: none; }
+    #big-picture-view .bp-ambient-layer { position: absolute; inset: -8%; background-size: cover; background-position: center 30%; filter: blur(24px) saturate(1.15); opacity: 0; transition: opacity 0.28s ease-out; will-change: opacity; }
+    #big-picture-view .bp-ambient-layer.bp-ambient-in { opacity: 1; }
+    .bp-ambient-shade { background: linear-gradient(90deg, rgba(var(--nd-bg-primary-rgb), 0.92) 0%, rgba(var(--nd-bg-primary-rgb), 0.6) 38%, rgba(var(--nd-bg-primary-rgb), 0.12) 75%), linear-gradient(0deg, rgb(var(--nd-bg-primary-rgb)) 10%, rgba(var(--nd-bg-primary-rgb), 0.6) 48%, rgba(var(--nd-bg-primary-rgb), 0.1) 78%); }
+    .bp-hero-chip { height: 1.9rem; display: inline-flex; align-items: center; padding: 0 0.75rem; border-radius: 0.6rem; background: rgba(var(--nd-bg-secondary-rgb), 0.78); border: 1px solid var(--nd-border); color: var(--nd-text-primary); font-size: 0.8rem; font-weight: 600; white-space: nowrap; max-width: 28rem; overflow: hidden; text-overflow: ellipsis; }
+    /* Big Picture: rândurile din Installed (Continue / Favorites / All games) */
+    .bp-rows-wrap { flex: 1 1 0%; min-height: 0; overflow: hidden !important; contain: paint; padding-top: 0.5rem !important; padding-bottom: 0 !important; }
+    #bp-carousel.bp-rows { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1); will-change: transform; }
+    .bp-row { position: relative; padding-bottom: 0.25rem; }
+    .bp-row-label { position: relative; z-index: 1; padding: 0 3.5rem; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--nd-text-secondary); }
+    /* Banda taie tot ce iese din ea pe verticală (overflow-x: auto), așa că are loc pentru glow-ul și
+       mărirea cardului selectat; marginile negative păstrează aceeași distanță vizuală între rânduri. */
+    .bp-row-track { position: relative; display: flex; align-items: center; gap: 1.75rem; padding: 2.6rem 3.5rem; margin: -1.6rem 0 -1.4rem; overflow-x: auto; overflow-y: hidden; }
+    .bp-rows .glass-card { width: var(--bp-card-w, 13rem) !important; flex: 0 0 var(--bp-card-w, 13rem); border-radius: 1.25rem !important; }
+    .bp-rows .glass-card > div:first-child { border-radius: 1.25rem 1.25rem 0 0 !important; }
+    .bp-rows .glass-card > div:last-child { padding: 0.75rem 0.9rem !important; border-radius: 0 0 1.25rem 1.25rem !important; }
+    .bp-rows .glass-card h4 { font-size: 1rem !important; }
+
     .no-scrollbar::-webkit-scrollbar { display: none !important; }
     .no-scrollbar { -ms-overflow-style: none !important; scrollbar-width: none !important; }
 
@@ -747,6 +798,9 @@ aside [class*="bg-slate-8"],
 /* Dashboard: culorile temei */
 #dashboard-modal .dash-card { background-color: rgba(var(--nd-bg-secondary-rgb), 0.6); border: 1px solid var(--nd-border); }
 #dashboard-modal .dash-strong { color: var(--nd-text-primary); }
+#dashboard-modal .dash-card-btn { cursor: pointer; transition: border-color .15s, background-color .15s; }
+#dashboard-modal .dash-card-btn:hover { border-color: rgba(var(--nd-accent-rgb), 0.55); }
+#dashboard-modal .dash-card-active { border-color: var(--nd-accent); background-color: rgba(var(--nd-accent-rgb), 0.12); }
 #dashboard-modal .dash-muted { color: var(--nd-text-secondary); }
 #dashboard-modal .dash-divider { border-color: var(--nd-border); }
 #dashboard-modal .dash-tab { color: var(--nd-text-secondary); border-color: transparent; }
@@ -1463,7 +1517,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
         <button id="btn-open-about" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900/90 text-indigo-300 border border-indigo-700/50 hover:border-indigo-500 transition cursor-pointer flex items-center gap-1.5 shadow-sm">
           <i data-lucide="info" class="w-3.5 h-3.5 text-cyan-400"></i>
-          <span>v1.5.7</span>
+          <span data-app-version>v1.7.0</span>
         </button>
 
         <div class="relative inline-flex rounded-xl shadow-lg shadow-indigo-600/30">
@@ -1654,7 +1708,8 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
       </aside>
 
       <main class="flex-1 bg-slate-950 overflow-y-auto flex flex-col">
-        <div class="px-6 pt-6 pb-3 flex items-center justify-between shrink-0">
+        <div id="game-page" class="hidden p-6 pt-6"></div>
+        <div id="library-header" class="px-6 pt-6 pb-3 flex items-center justify-between shrink-0">
           <div class="flex items-center gap-3">
             <h1 id="library-title" class="text-2xl font-black text-white tracking-tight" data-i18n="lib.all_games">All Library Games</h1>
             <span id="library-count-badge" class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-slate-900 border border-slate-800 text-slate-400">0 items</span>
@@ -1666,6 +1721,8 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
               <option value="name-desc" data-i18n="lib.sort.name_desc">Sort by Name (Z-A)</option>
               <option value="source-asc" data-i18n="lib.sort.source_asc">Sort by Source (A-Z)</option>
               <option value="source-desc" data-i18n="lib.sort.source_desc">Sort by Source (Z-A)</option>
+              <option value="last-played" data-i18n="lib.sort.last_played">Sort by Last Played</option>
+              <option value="playtime" data-i18n="lib.sort.playtime">Sort by Play Time</option>
             </select>
 
             <div class="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1">
@@ -1675,7 +1732,8 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           </div>
         </div>
 
-        <div class="p-6 pt-2 flex-1">
+        <div id="library-content" class="p-6 pt-2 flex-1">
+          <div id="continue-row" class="hidden mb-8"></div>
           <div id="emu-system-chips" class="hidden flex flex-wrap gap-2 mb-5"></div>
           <div id="games-container" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 items-start"></div>
         </div>
@@ -1684,8 +1742,8 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
 
 <!-- BIG PICTURE MODE -->
     <div id="big-picture-view" class="hidden fixed inset-0 z-50 bg-slate-950 flex flex-col justify-between overflow-hidden">
-      <div id="bp-ambient-bg" class="absolute inset-0 bg-cover bg-center filter blur-xl opacity-30 scale-110 pointer-events-none"></div>
-      <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/30"></div>
+      <div id="bp-ambient-bg" class="bp-ambient"></div>
+      <div class="bp-ambient-shade absolute inset-0 pointer-events-none"></div>
 
       <header class="relative z-10 px-10 py-6 flex items-center justify-between">
         <div class="flex items-center gap-8">
@@ -1739,17 +1797,17 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
         </div>
       </header>
 
-      <div id="bp-game-hero" class="relative z-10 px-12 py-2 flex flex-col justify-end max-w-3xl">
+      <div id="bp-game-hero" class="relative z-10 px-12 py-2 flex flex-col justify-end max-w-[min(72vw,68rem)]">
 <div id="bp-hero-status" class="flex items-center gap-3 mb-3">
-          <span id="bp-hero-runner" class="px-3 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-slate-950/80 border">System Wine</span>
-          <span id="bp-hero-playtime" class="text-xs text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-3 py-1 rounded-md border border-slate-800">
+          <span id="bp-hero-runner" class="h-8 inline-flex items-center px-4 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-950/80 border">System Wine</span>
+          <span id="bp-hero-playtime" class="h-8 text-sm text-slate-300 font-medium flex items-center gap-1.5 bg-slate-900/80 px-4 rounded-lg border border-slate-800">
             <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-500"></i> <span data-i18n="game.never_played">Never played</span>
           </span>
         </div>
-        <h2 id="bp-hero-title" class="text-6xl md:text-7xl font-black text-white tracking-tight drop-shadow-lg" data-i18n="bp.select_game">Select a Game</h2>
-        <p id="bp-hero-desc" class="text-sm text-slate-300 mt-3 line-clamp-2 leading-relaxed" data-i18n="bp.select_desc">
+        <h2 id="bp-hero-title" class="text-6xl md:text-7xl font-black text-white tracking-tight drop-shadow-lg truncate leading-tight pb-1" data-i18n="bp.select_game">Select a Game</h2>
+        <div id="bp-hero-desc" class="text-sm text-slate-300 mt-4 flex flex-wrap items-center gap-2 leading-relaxed" data-i18n="bp.select_desc">
           Select any added game to launch or edit configuration.
-        </p>
+        </div>
 
         <div class="mt-5">
           <button id="bp-btn-play" class="px-8 py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-sm flex items-center gap-3 shadow-xl shadow-emerald-500/25 transform hover:scale-105 transition">
@@ -2449,7 +2507,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
     <div>
       <div class="text-sm font-semibold text-white" data-i18n="modal.cfg.updates">Application Updates</div>
       <div id="updater-status-text" class="text-xs text-slate-400">
-        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version">v1.5.7</span>
+        <span data-i18n="modal.cfg.current_version">Current version:</span> <span id="updater-current-version" data-app-version>v1.7.0</span>
       </div>
     </div>
     <button
@@ -2845,7 +2903,7 @@ html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]
           <div class="text-center py-1">
             <h3 class="font-display text-xl font-black text-white tracking-wider">NEXUS<span class="about-accent">DECK</span></h3>
             <p class="text-slate-400 text-[11px] mt-0.5" data-i18n="modal.about.tagline">All your gaming in one place</p>
-            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold">v1.5.7</span>
+            <span class="about-version inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-mono font-bold" data-app-version>v1.7.0</span>
           </div>
 
           <div class="about-card p-3 rounded-xl space-y-2">
