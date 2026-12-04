@@ -10,6 +10,9 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  # deploy-pages citește artifact-ul prin API-ul Actions: fără asta (cu permisiuni explicite) poate
+  # să nu-l vadă deloc („Found 0 artifact(s)”)
+  actions: read
 
 concurrency:
   group: pages
