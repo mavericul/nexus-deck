@@ -1,0 +1,1412 @@
+// Vederea desktop: bara laterală, biblioteca (aceleași filtre, sortări și secțiuni ca renderGames din
+// src/main.js), „Continue playing” și pagina jocului (gamepage.js). Big Picture se deschide din bara de
+// sus și se închide înapoi aici, în aceeași fereastră, ca în aplicație.
+
+use super::*;
+use nexusdeck_core::backup::{self, BackupEntry};
+use nexusdeck_core::gameinfo::GameInfo;
+use nexusdeck_core::metadata;
+
+const CONTINUE_MAX: usize = 4;
+const SORTS: [&str; 6] = ["name-asc", "name-desc", "source-asc", "source-desc", "last-played", "playtime"];
+
+pub struct DeskState {
+    pub active: bool,
+    pub nav: String,
+    pub sort: usize,
+    pub grid: bool,
+    pub query: String,
+    /// Pagina jocului deschisă
+    pub page: Option<String>,
+    pub range: u32,
+    /// Cardurile afișate: ID → (secțiunea, poziția), ca o copertă sosită să-și găsească locul
+    index: HashMap<String, Vec<(usize, usize)>>,
+    sections: Vec<Rc<VecModel<DCard>>>,
+    recent: Vec<String>,
+    banners: HashMap<String, Option<Image>>,
+    about: HashMap<String, Option<GameInfo>>,
+    backups: Vec<BackupEntry>,
+    /// Restaurarea cere a doua apăsare (ID-ul backup-ului, momentul primei apăsări)
+    restore_armed: Option<(String, Instant)>,
+    pub windowed: bool,
+    /// Jocul meniului contextual / al ferestrei deschise
+    ctx: Option<String>,
+    /// Calea jurnalului afișat (pentru „Deschide fișierul” și copiere)
+    log_path: Option<String>,
+}
+
+impl DeskState {
+    pub fn new(active: bool, windowed: bool) -> Self {
+        DeskState {
+            active,
+            nav: "installed".into(),
+            sort: 0,
+            grid: true,
+            query: String::new(),
+            page: None,
+            range: 7,
+            index: HashMap::new(),
+            sections: Vec::new(),
+            recent: Vec::new(),
+            banners: HashMap::new(),
+            about: HashMap::new(),
+            backups: Vec::new(),
+            restore_armed: None,
+            windowed,
+            ctx: None,
+            log_path: None,
+        }
+    }
+}
+
+// Traducerile pentru Desk.t(): separat de STATE, pentru că Slint le cere și în timp ce starea e împrumutată
+thread_local! {
+    static TR: RefCell<Option<I18n>> = const { RefCell::new(None) };
+}
+
+pub fn set_translations(lang: &str) {
+    TR.with(|t| *t.borrow_mut() = Some(I18n::new(lang)));
+}
+
+fn t(key: &str) -> String {
+    TR.with(|t| t.borrow().as_ref().map(|i| i.t(key)).unwrap_or_else(|| key.to_string()))
+}
+
+fn tv(key: &str, vars: &[(&str, &str)]) -> String {
+    TR.with(|t| t.borrow().as_ref().map(|i| i.tv(key, vars)).unwrap_or_else(|| key.to_string()))
+}
+
+fn ro(state: &State) -> bool {
+    state.lang == "ro"
+}
+
+/// Ce n-a fost încă mutat în prototip
+fn later(ui: &AppWindow) {
+    let ro = with_state(|s| ro(s)).unwrap_or(false);
+    toast(ui, if ro { "Vine într-o etapă următoare a prototipului" } else { "Coming in a later stage of the prototype" });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ajutoare (aceleași reguli ca aplicația)
+// ---------------------------------------------------------------------------------------------
+
+fn sessions(g: &Game) -> Vec<(u64, u64)> {
+    g.extra
+        .get("play_sessions")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| {
+                    let s = s.as_array()?;
+                    Some((s.first()?.as_f64()? as u64, s.get(1).and_then(|d| d.as_f64()).unwrap_or(0.0) as u64))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn today_start() -> i64 {
+    let now = chrono::Local::now();
+    now.date_naive().and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).earliest()).map(|d| d.timestamp()).unwrap_or(0)
+}
+
+/// dayBuckets: secundele jucate în fiecare din ultimele `n` zile (ultima = azi)
+fn day_buckets(sessions: &[(u64, u64)], n: usize) -> Vec<(i64, u64)> {
+    let start = today_start();
+    let mut days: Vec<(i64, u64)> = (0..n).map(|i| (start - (n as i64 - 1 - i as i64) * 86_400, 0)).collect();
+    for &(begin, dur) in sessions {
+        if dur == 0 {
+            continue;
+        }
+        let begin = begin as i64;
+        let idx = if begin >= start { n as i64 - 1 } else { n as i64 - 2 - (start - begin - 1) / 86_400 };
+        if idx >= 0 && (idx as usize) < n {
+            days[idx as usize].1 += dur;
+        }
+    }
+    days
+}
+
+fn fmt_hours(sec: u64) -> String {
+    let m = (sec as f64 / 60.0).round() as u64;
+    if m >= 60 {
+        format!("{}h {}m", m / 60, m % 60)
+    } else {
+        format!("{m}m")
+    }
+}
+
+/// Data scurtă de sub bare: „Nov 28” / „28 nov”
+fn short_date(ts: i64, ro: bool) -> String {
+    let Some(d) = chrono::DateTime::from_timestamp(ts, 0).map(|d| d.with_timezone(&chrono::Local)) else { return String::new() };
+    if ro {
+        const M: [&str; 12] = ["ian", "feb", "mar", "apr", "mai", "iun", "iul", "aug", "sept", "oct", "nov", "dec"];
+        format!("{} {}", d.format("%-d"), M[d.format("%m").to_string().parse::<usize>().unwrap_or(1) - 1])
+    } else {
+        d.format("%b %-d").to_string()
+    }
+}
+
+/// formatBackupBytes
+fn fmt_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0 B".into();
+    }
+    let units = ["B", "KB", "MB", "GB"];
+    let i = ((bytes as f64).ln() / 1024f64.ln()).floor().min(3.0) as usize;
+    let v = bytes as f64 / 1024f64.powi(i as i32);
+    if i == 0 {
+        format!("{v:.0} {}", units[i])
+    } else {
+        format!("{v:.1} {}", units[i])
+    }
+}
+
+fn fmt_backup_date(secs: u64, ro: bool) -> String {
+    let Some(d) = chrono::DateTime::from_timestamp(secs as i64, 0).map(|d| d.with_timezone(&chrono::Local)) else { return String::new() };
+    if ro {
+        const M: [&str; 12] = ["ian.", "feb.", "mar.", "apr.", "mai", "iun.", "iul.", "aug.", "sept.", "oct.", "nov.", "dec."];
+        format!("{} {} {}, {}", d.format("%-d"), M[d.format("%m").to_string().parse::<usize>().unwrap_or(1) - 1], d.format("%Y"), d.format("%H:%M"))
+    } else {
+        d.format("%b %-d, %Y, %-I:%M %p").to_string()
+    }
+}
+
+/// lastPlayedLabel: „Played yesterday”, gol pentru timp de joc fără dată, altfel „Never played”
+fn last_played_label(state: &State, g: &Game) -> String {
+    let ms = g.last_played_ms();
+    if ms > 0 {
+        return tv("game.played_when", &[("when", &relative_time(ms, &state.lang, &state.tr))]);
+    }
+    if g.playtime_minutes.unwrap_or(0) > 0 {
+        String::new()
+    } else {
+        t("game.never_played")
+    }
+}
+
+fn hex(c: u32) -> Color {
+    Color::from_argb_encoded(c)
+}
+
+/// getSourceBadgeClass (culoarea textului)
+fn source_color(tag: &str, accent: Color) -> Color {
+    match tag {
+        "STEAM" => hex(0xff38bdf8),
+        "EMULATOR" => hex(0xfffb923c),
+        "LUTRIS" => hex(0xfffbbf24),
+        "EPIC" | "HEROIC" | "" => accent,
+        _ => hex(0xff34d399),
+    }
+}
+
+/// getProtonDbBadgeHtml: (text, fg, bg, border)
+fn proton_badge(g: &Game) -> Option<(String, Color, Color, Color)> {
+    if cfg!(windows) || !matches!(source_tag(g), "STEAM" | "EPIC" | "GOG") {
+        return None;
+    }
+    let tier = g.protondb_tier.as_deref().unwrap_or("").to_lowercase();
+    let (fg, bg, border) = match tier.as_str() {
+        "native" => (0xff34d399, 0xe6022c22, 0x6610b981),
+        "platinum" => (0xff67e8f9, 0xe6083344, 0x8022d3ee),
+        "gold" => (0xfffbbf24, 0xe6451a03, 0x66f59e0b),
+        "silver" => (0xffe2e8f0, 0xf20f172a, 0x6694a3b8),
+        "bronze" => (0xfffb923c, 0xe6431407, 0x66f97316),
+        "borked" => (0xfff87171, 0xe6450a0a, 0x66ef4444),
+        _ => return None,
+    };
+    Some((tier.to_uppercase(), hex(fg), hex(bg), hex(border)))
+}
+
+/// Bannerul, apoi eroul Steam, apoi coperta (ca fundalul din Big Picture, dar clar)
+fn banner_of(g: &Game) -> Option<String> {
+    hero_of(g)
+}
+
+fn sort_key(s: &str) -> String {
+    s.to_lowercase()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Biblioteca
+// ---------------------------------------------------------------------------------------------
+
+fn card(state: &mut State, gi: usize, accent: Color) -> DCard {
+    let g = state.games[gi].clone();
+    let inst = g.is_installed();
+    let status = state.status.get(&g.id).cloned().unwrap_or_default();
+    let installing = installs::installing(state, &g.id);
+    let (status, status_label) = if status == "starting" {
+        ("starting", t("game.status.starting"))
+    } else if status == "playing" {
+        ("playing", t("game.status.playing"))
+    } else if let Some(p) = installing {
+        ("installing", if p > 0.0 { tv("game.status.installing_pct", &[("pct", &format!("{p:.0}"))]) } else { t("game.status.installing") })
+    } else if !inst {
+        ("uninstalled", t("game.status.uninstalled"))
+    } else {
+        ("", String::new())
+    };
+    let pt = g.playtime_minutes.unwrap_or(0);
+    let pt_short = if pt >= 60 { format!("{}h", pt / 60) } else if pt > 0 { format!("{pt}m") } else { String::new() };
+    let lp = g.last_played_ms();
+    let meta = if lp > 0 {
+        let when = tv("game.played_when", &[("when", &relative_time(lp, &state.lang, &state.tr))]);
+        if pt_short.is_empty() { when } else { format!("{when} · {pt_short}") }
+    } else if !pt_short.is_empty() {
+        pt_short
+    } else {
+        t("game.never_played")
+    };
+    let tags: Vec<SharedString> = g
+        .tags
+        .iter()
+        .flatten()
+        .filter(|t| !["installed", "lutris", "epic games", "steam", "gog"].contains(&t.to_lowercase().as_str()))
+        .map(|t| t.as_str().into())
+        .collect();
+    let proton = proton_badge(&g);
+    let dim = !inst && installing.is_none();
+    let color = state.image(&g.id, false);
+    let base = if dim { state.image(&g.id, true) } else { color.clone() };
+    DCard {
+        id: g.id.clone().into(),
+        title: g.title.clone().into(),
+        meta: meta.into(),
+        runner: state.runner_label(&g).into(),
+        played: last_played_label(state, &g).into(),
+        badge: state.badge_text(&g).into(),
+        badge_fg: source_color(source_tag(&g), accent),
+        tier: proton.as_ref().map(|p| p.0.clone()).unwrap_or_default().into(),
+        tier_fg: proton.as_ref().map(|p| p.1).unwrap_or_default(),
+        tier_bg: proton.as_ref().map(|p| p.2).unwrap_or_default(),
+        tier_border: proton.as_ref().map(|p| p.3).unwrap_or_default(),
+        has_cover: base.is_some(),
+        cover: base.unwrap_or_default(),
+        cover_hover: color.unwrap_or_default(),
+        installed: inst,
+        fav: g.favorite == Some(true),
+        status: status.into(),
+        status_label: status_label.into(),
+        progress: installing.map(|p| p / 100.0).unwrap_or(0.0),
+        tags: ModelRc::new(VecModel::from(tags)),
+    }
+}
+
+fn nav_matches(state: &State, g: &Game) -> bool {
+    let nav = state.desk.nav.as_str();
+    match nav {
+        "hidden" => g.hidden == Some(true),
+        _ if g.hidden == Some(true) => false,
+        "installed" => g.is_installed(),
+        "favorites" => g.favorite == Some(true),
+        _ => {
+            if let Some(tag) = nav.strip_prefix("tag:") {
+                g.tags.as_ref().is_some_and(|t| t.iter().any(|x| x == tag))
+            } else {
+                source_tag(g).eq_ignore_ascii_case(nav)
+            }
+        }
+    }
+}
+
+fn sort_games(state: &State, v: &mut [usize]) {
+    let gs = &state.games;
+    let name = |i: &usize| sort_key(&gs[*i].title);
+    match SORTS[state.desk.sort] {
+        "name-desc" => v.sort_by_key(|i| std::cmp::Reverse(name(i))),
+        "source-asc" => v.sort_by_key(|i| source_tag(&gs[*i])),
+        "source-desc" => v.sort_by_key(|i| std::cmp::Reverse(source_tag(&gs[*i]))),
+        "last-played" => v.sort_by(|a, b| gs[*b].last_played_ms().cmp(&gs[*a].last_played_ms()).then_with(|| name(a).cmp(&name(b)))),
+        "playtime" => v.sort_by(|a, b| gs[*b].playtime_minutes.unwrap_or(0).cmp(&gs[*a].playtime_minutes.unwrap_or(0)).then_with(|| name(a).cmp(&name(b)))),
+        _ => v.sort_by_key(name),
+    }
+}
+
+/// Bara laterală, biblioteca și pagina jocului, din starea curentă
+pub fn refresh(ui: &AppWindow) {
+    with_state(|s| refresh_in(ui, s));
+}
+
+pub fn refresh_in(ui: &AppWindow, state: &mut State) {
+    if !state.desk.active {
+        return;
+    }
+    let d = ui.global::<Desk>();
+    let accent = ui.global::<Theme>().get_accent();
+    let valid: Vec<usize> = (0..state.games.len()).filter(|&i| !is_tool(&state.games[i])).collect();
+    let gs = &state.games;
+    let visible: Vec<usize> = valid.iter().copied().filter(|&i| gs[i].hidden != Some(true)).collect();
+
+    // Bara laterală
+    d.set_nav(state.desk.nav.clone().into());
+    d.set_count_installed(visible.iter().filter(|&&i| gs[i].is_installed()).count() as i32);
+    d.set_count_favorites(visible.iter().filter(|&&i| gs[i].favorite == Some(true)).count() as i32);
+    d.set_count_hidden(valid.iter().filter(|&&i| gs[i].hidden == Some(true)).count() as i32);
+    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR"]
+        .iter()
+        .map(|tag| {
+            let n = visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count();
+            if n == 0 { SharedString::new() } else { tv("sidebar.games_count", &[("count", &n.to_string())]).into() }
+        })
+        .collect();
+    d.set_src_counts(ModelRc::new(VecModel::from(src_counts)));
+    let mut tag_counts: Vec<(String, usize)> = Vec::new();
+    for &i in &visible {
+        for tag in gs[i].tags.iter().flatten() {
+            match tag_counts.iter_mut().find(|(n, _)| n == tag) {
+                Some(e) => e.1 += 1,
+                None => tag_counts.push((tag.clone(), 1)),
+            }
+        }
+    }
+    tag_counts.sort_by_key(|(n, _)| n.to_lowercase());
+    d.set_tags(ModelRc::new(VecModel::from(tag_counts.iter().map(|(n, c)| DTag { name: n.into(), count: c.to_string().into() }).collect::<Vec<_>>())));
+    // Descărcarea în curs
+    let dl = state.installs.iter().next().map(|(id, p)| (state.game(id).map(|g| g.title.clone()).unwrap_or_default(), *p));
+    d.set_dl_title(dl.as_ref().map(|x| x.0.clone()).unwrap_or_default().into());
+    d.set_dl_progress(dl.map(|x| x.1 / 100.0).unwrap_or(-1.0));
+
+    // Ce se afișează
+    let q = state.desk.query.trim().to_lowercase();
+    let nav = state.desk.nav.clone();
+    let mut shown: Vec<usize> = if !q.is_empty() {
+        valid.iter().copied().filter(|&i| gs[i].title.to_lowercase().contains(&q)).collect()
+    } else {
+        valid.iter().copied().filter(|&i| nav_matches(state, &state.games[i])).collect()
+    };
+    let title = if !q.is_empty() {
+        tv("lib.search_results", &[("query", state.desk.query.trim())])
+    } else {
+        match nav.as_str() {
+            "hidden" => t("lib.hidden_games"),
+            "favorites" => t("lib.favorite_games"),
+            "installed" => t("lib.installed_games"),
+            "emulator" => tv("lib.source_prefix", &[("source", &t("sidebar.emulation"))]),
+            n => match n.strip_prefix("tag:") {
+                Some(tag) => tv("lib.collection_prefix", &[("name", tag)]),
+                None => tv("lib.source_prefix", &[("source", &n.to_uppercase())]),
+            },
+        }
+    };
+    sort_games(state, &mut shown);
+    d.set_lib_title(title.into());
+    d.set_lib_count(tv("lib.items_count", &[("count", &shown.len().to_string())]).into());
+    d.set_sort(state.desk.sort as i32);
+    d.set_grid(state.desk.grid);
+    d.set_empty(t("lib.no_games").into());
+
+    // Secțiunile
+    let is_source = !matches!(nav.as_str(), "installed" | "favorites" | "hidden") && !nav.starts_with("tag:");
+    let mut groups: Vec<(String, i32, String, Vec<usize>)> = Vec::new();
+    if q.is_empty() && nav == "emulator" {
+        let mut systems: Vec<String> = Vec::new();
+        for &i in &shown {
+            let sys = system_of(&state.games[i]);
+            if !systems.contains(&sys) {
+                systems.push(sys);
+            }
+        }
+        systems.sort_by_key(|s| sys_short(s));
+        for sys in systems {
+            let list: Vec<usize> = shown.iter().copied().filter(|&i| system_of(&state.games[i]) == sys).collect();
+            let emu = state
+                .emu
+                .as_ref()
+                .and_then(|e| e.systems.iter().find(|x| x.id == sys).and_then(|x| x.emulator.clone()))
+                .map(|e| emulator_name(&e))
+                .unwrap_or_default();
+            groups.push((sys_name(&sys), 3, emu, list));
+        }
+    } else if q.is_empty() && is_source {
+        let (inst, rest): (Vec<usize>, Vec<usize>) = shown.iter().partition(|&&i| state.games[i].is_installed());
+        if !inst.is_empty() {
+            groups.push((t("lib.installed_games"), 1, String::new(), inst));
+        }
+        if !rest.is_empty() {
+            groups.push((t("lib.uninstalled_cloud"), 2, String::new(), rest));
+        }
+    } else if !shown.is_empty() {
+        groups.push((String::new(), 0, String::new(), shown));
+    }
+
+    state.desk.index.clear();
+    state.desk.sections.clear();
+    let mut secs = Vec::new();
+    for (si, (label, kind, sub, list)) in groups.into_iter().enumerate() {
+        let cards: Vec<DCard> = list.iter().map(|&i| card(state, i, accent)).collect();
+        for (ci, &i) in list.iter().enumerate() {
+            state.desk.index.entry(state.games[i].id.clone()).or_default().push((si, ci));
+        }
+        let has_tags = cards.iter().any(|c| c.tags.row_count() > 0);
+        let model = Rc::new(VecModel::from(cards));
+        state.desk.sections.push(model.clone());
+        secs.push(DSection {
+            label: label.to_uppercase().into(),
+            kind,
+            count: list.len().to_string().into(),
+            sub: sub.into(),
+            has_tags,
+            cards: ModelRc::from(model),
+        });
+    }
+    d.set_sections(ModelRc::new(VecModel::from(secs)));
+
+    // „Continue playing”: doar pe „Installed”, fără căutare
+    let mut recent: Vec<usize> = Vec::new();
+    if q.is_empty() && nav == "installed" {
+        recent = visible.iter().copied().filter(|&i| state.games[i].is_installed() && state.games[i].last_played_ms() > 0).collect();
+        recent.sort_by_key(|&i| std::cmp::Reverse(state.games[i].last_played_ms()));
+        recent.truncate(CONTINUE_MAX);
+    }
+    state.desk.recent = recent.iter().map(|&i| state.games[i].id.clone()).collect();
+    let items: Vec<DRecent> = recent.iter().map(|&i| recent_card(state, i)).collect();
+    d.set_recent(ModelRc::new(VecModel::from(items)));
+
+    if state.desk.page.is_some() {
+        update_page(ui, state);
+    }
+}
+
+fn recent_card(state: &mut State, gi: usize) -> DRecent {
+    let g = state.games[gi].clone();
+    let playing = matches!(state.status.get(&g.id).map(String::as_str), Some("playing" | "starting"));
+    let pt = fmt_playtime(g.playtime_minutes.unwrap_or(0));
+    let when = if playing { t("game.status.playing") } else { last_played_label(state, &g) };
+    let meta = match (when.is_empty(), pt.is_empty()) {
+        (false, false) => format!("{when} · {pt}"),
+        (true, false) => pt,
+        _ => when,
+    };
+    let art = banner(state, &g);
+    DRecent { id: g.id.clone().into(), title: g.title.clone().into(), meta: meta.into(), has_art: art.is_some(), art: art.unwrap_or_default(), playing }
+}
+
+/// Bannerul (clar, mare) pentru „Continue” și pagina jocului; se cere o singură dată
+fn banner(state: &mut State, g: &Game) -> Option<Image> {
+    if let Some(img) = state.desk.banners.get(&g.id) {
+        return img.clone();
+    }
+    if let Some(url) = banner_of(g) {
+        if state.requested.insert((g.id.clone(), Kind::Banner)) {
+            let _ = state.hero_tx.send(Job { key: g.id.clone(), url, kind: Kind::Banner });
+        }
+    }
+    None
+}
+
+/// Kind::Banner sosit pe firul UI
+pub fn banner_arrived(ui: &AppWindow, state: &mut State, key: &str, img: Option<Image>) {
+    state.desk.banners.insert(key.to_string(), img);
+    if state.desk.recent.iter().any(|id| id == key) || state.desk.page.as_deref() == Some(key) {
+        refresh_in(ui, state);
+    }
+}
+
+/// O copertă sosită: cardurile care o folosesc
+pub fn cover_arrived(ui: &AppWindow, state: &mut State, key: &str) {
+    let Some(places) = state.desk.index.get(key).cloned() else { return };
+    let Some(gi) = state.games.iter().position(|g| g.id == key) else { return };
+    let accent = ui.global::<Theme>().get_accent();
+    let c = card(state, gi, accent);
+    for (si, ci) in places {
+        if let Some(m) = state.desk.sections.get(si) {
+            if ci < m.row_count() {
+                m.set_row_data(ci, c.clone());
+            }
+        }
+    }
+}
+
+fn need_cover(id: &str) {
+    with_state(|s| {
+        if s.covers.contains_key(id) {
+            return;
+        }
+        let Some(url) = s.game(id).and_then(cover_of) else { return };
+        if s.requested.insert((id.to_string(), Kind::Cover)) {
+            let _ = s.cover_tx.send(Job { key: id.to_string(), url, kind: Kind::Cover });
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pagina jocului
+// ---------------------------------------------------------------------------------------------
+
+fn update_page(ui: &AppWindow, state: &mut State) {
+    let d = ui.global::<Desk>();
+    let Some(id) = state.desk.page.clone() else { return };
+    let Some(g) = state.game(&id).cloned() else {
+        state.desk.page = None;
+        d.set_page_open(false);
+        return;
+    };
+    let accent = ui.global::<Theme>().get_accent();
+    let inst = g.is_installed();
+    d.set_p_id(g.id.clone().into());
+    d.set_p_title(g.title.clone().into());
+    let art = banner(state, &g);
+    d.set_p_has_art(art.is_some());
+    d.set_p_art(art.unwrap_or_default());
+    d.set_p_installed(inst);
+    let status = state.status.get(&id).cloned().unwrap_or_default();
+    let (action, label) = if status == "playing" || status == "starting" {
+        ("stop", t("game.btn.stop"))
+    } else if let Some(p) = installs::installing(state, &id) {
+        ("installing", if p > 0.0 { tv("game.status.installing_pct", &[("pct", &format!("{p:.0}"))]) } else { t("game.status.installing") })
+    } else if !inst {
+        ("install", t("game.btn.install"))
+    } else {
+        ("play", t("game.btn.launch"))
+    };
+    d.set_p_action(action.into());
+    d.set_p_action_label(label.into());
+
+    // Etichetele de lângă butoane
+    let tag = source_tag(&g);
+    let fg = source_color(tag, accent);
+    let mut chips = vec![DChip { text: state.badge_text(&g).into(), kind: 1, fg, bg: state_bg(ui), border: fg.with_alpha(0.4) }];
+    if let Some((text, fg, bg, border)) = proton_badge(&g) {
+        chips.push(DChip { text: text.into(), kind: 2, fg, bg, border });
+    }
+    if !is_emulated(&g) {
+        chips.push(DChip { text: state.runner_label(&g).into(), kind: 3, ..Default::default() });
+    }
+    if g.use_gamemode && !cfg!(windows) {
+        chips.push(DChip { text: "GameMode".into(), ..Default::default() });
+    }
+    if g.use_mangohud && !cfg!(windows) {
+        chips.push(DChip { text: "MangoHud".into(), ..Default::default() });
+    }
+    for tag in g.tags.iter().flatten() {
+        chips.push(DChip { text: tag.into(), ..Default::default() });
+    }
+    d.set_p_chips(ModelRc::new(VecModel::from(chips)));
+
+    // Statisticile din sesiuni
+    let sess = sessions(&g);
+    let total: u64 = sess.iter().map(|s| s.1).sum();
+    let count = sess.len() as u64;
+    let sum = |n| day_buckets(&sess, n).iter().map(|d| d.1).sum::<u64>();
+    let range = state.desk.range;
+    let lp = g.last_played_ms();
+    let last_when = if lp > 0 {
+        tv("game.played_when", &[("when", &relative_time(lp, &state.lang, &state.tr))])
+    } else if g.playtime_minutes.unwrap_or(0) > 0 {
+        String::new()
+    } else {
+        t("game.never_played")
+    };
+    let pt = fmt_playtime(g.playtime_minutes.unwrap_or(0));
+    let stats = vec![
+        DStat { label: t("dash.this_week").to_uppercase().into(), value: fmt_hours(sum(7)).into(), sub: "".into(), range: 7 },
+        DStat { label: t("dash.this_month").to_uppercase().into(), value: fmt_hours(sum(30)).into(), sub: "".into(), range: 30 },
+        DStat { label: t("gp.playtime").to_uppercase().into(), value: if pt.is_empty() { "0m".into() } else { pt.into() }, sub: last_when.into(), range: 0 },
+        DStat {
+            label: t("gp.sessions").to_uppercase().into(),
+            value: count.to_string().into(),
+            sub: if count > 0 { format!("{}: {}", t("gp.avg_session"), fmt_hours(total / count)).into() } else { "".into() },
+            range: 0,
+        },
+    ];
+    d.set_p_stats(ModelRc::new(VecModel::from(stats)));
+    d.set_p_range(range as i32);
+    let days = day_buckets(&sess, range as usize);
+    let max = days.iter().map(|d| d.1).max().unwrap_or(0).max(1) as f32;
+    let n = days.len();
+    let every = if n > 10 { 5 } else { 1 };
+    let ro = ro(state);
+    let bars: Vec<DBar> = days
+        .iter()
+        .enumerate()
+        .map(|(i, (ts, sec))| DBar {
+            label: if (n - 1 - i) % every == 0 { short_date(*ts, ro).into() } else { "".into() },
+            frac: *sec as f32 / max,
+        })
+        .collect();
+    d.set_p_chart_title(t(if range == 30 { "dash.this_month" } else { "dash.this_week" }).into());
+    d.set_p_days_played(tv("gp.days_played", &[("n", &days.iter().filter(|d| d.1 > 0).count().to_string())]).into());
+    d.set_p_bars(ModelRc::new(VecModel::from(bars)));
+    d.set_p_no_sessions(if count == 0 { t("gp.no_sessions") } else { String::new() }.into());
+
+    // Despre
+    match state.desk.about.get(&id) {
+        _ if is_emulated(&g) => d.set_about_state(0),
+        None => d.set_about_state(1),
+        Some(None) => d.set_about_state(0),
+        Some(Some(info)) => {
+            d.set_about_state(2);
+            d.set_about_text(info.description.clone().into());
+            let source = if info.source == "steam" { "Steam" } else { "PCGamingWiki" };
+            d.set_about_link(if info.url.is_empty() { String::new() } else { tv("gp.view_on", &[("source", source)]) }.into());
+            let facts: Vec<DFact> = [
+                (t("gp.developer"), info.developers.join(", ")),
+                (t("gp.publisher"), info.publishers.join(", ")),
+                (t("gp.release"), info.release.clone()),
+                (t("gp.genres"), info.genres.join(", ")),
+            ]
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| DFact { k: k.into(), v: v.into() })
+            .collect();
+            d.set_about_facts(ModelRc::new(VecModel::from(facts)));
+        }
+    }
+
+    // Backup-urile
+    let label = |b: &BackupEntry| match b.label.as_str() {
+        "AUTO_PRE_RESTORE" => t("backup_auto_pre_restore"),
+        "AUTO_PRE_LAUNCH" => t("backup_auto_pre_launch"),
+        "" => t("backup_manual_label"),
+        l => l.to_string(),
+    };
+    let list: Vec<DBackup> = state
+        .desk
+        .backups
+        .iter()
+        .take(4)
+        .map(|b| DBackup { id: b.id.clone().into(), label: label(b).into(), meta: format!("{} · {}", fmt_backup_date(b.created_at, ro), fmt_bytes(b.size_bytes)).into() })
+        .collect();
+    d.set_backups(ModelRc::new(VecModel::from(list)));
+    let more = state.desk.backups.len().saturating_sub(4);
+    d.set_backups_more(if more > 0 { tv("gp.more_backups", &[("n", &more.to_string())]) } else { String::new() }.into());
+    d.set_can_backup(g.save_path.as_deref().is_some_and(|p| !p.trim().is_empty()));
+}
+
+fn state_bg(ui: &AppWindow) -> Color {
+    ui.global::<Theme>().get_bg().with_alpha(0.85)
+}
+
+fn info_cache(id: &str, lang: &str) -> PathBuf {
+    cache_path(&format!("gameinfo:{lang}:{id}")).with_extension("json")
+}
+
+/// „Despre”: din cache (30 de zile dacă a fost găsit, 3 dacă nu), altfel de pe Steam / PCGamingWiki
+fn load_about(ui: &AppWindow, g: &Game, lang: &str) {
+    let id = g.id.clone();
+    if is_emulated(g) || with_state(|s| s.desk.about.contains_key(&id)).unwrap_or(true) {
+        return;
+    }
+    let path = info_cache(&id, lang);
+    if let Ok(raw) = std::fs::read_to_string(&path).map(|r| serde_json::from_str::<Value>(&r).unwrap_or(Value::Null)) {
+        let saved = raw["t"].as_u64().unwrap_or(0);
+        let info = parse_info(&raw["info"]);
+        let ttl = if info.is_some() { 30 } else { 3 } * 86_400_000;
+        if now_ms().saturating_sub(saved) < ttl {
+            with_state(|s| s.desk.about.insert(id, info));
+            return;
+        }
+    }
+    let app_id = g.steam_id();
+    let (title, lang) = (g.title.clone(), lang.to_string());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::events::block_on(metadata::get_game_info(app_id, title, lang));
+        let info = match res {
+            Ok(info) => {
+                let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+                let _ = std::fs::write(&path, json!({ "t": now_ms(), "info": info }).to_string());
+                info
+            }
+            // Fără rețea: nu se ține minte
+            Err(_) => None,
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            with_state(|s| {
+                s.desk.about.insert(id.clone(), info);
+                if s.desk.page.as_deref() == Some(&id) {
+                    update_page(&ui, s);
+                }
+            });
+        });
+    });
+}
+
+fn parse_info(v: &Value) -> Option<GameInfo> {
+    if !v.is_object() {
+        return None;
+    }
+    let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let info = GameInfo { description: s("description"), developers: list("developers"), publishers: list("publishers"), release: s("release"), genres: list("genres"), source: s("source"), url: s("url") };
+    (!info.description.is_empty()).then_some(info)
+}
+
+fn load_backups(ui: &AppWindow, id: &str) {
+    ui.global::<Desk>().set_backups_loading(true);
+    let weak = ui.as_weak();
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        let list = nexusdeck_core::events::block_on(backup::list_game_backups(id.clone())).unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            with_state(|s| {
+                if s.desk.page.as_deref() == Some(&id) {
+                    s.desk.backups = list;
+                    ui.global::<Desk>().set_backups_loading(false);
+                    update_page(&ui, s);
+                }
+            });
+        });
+    });
+}
+
+pub fn open_page(ui: &AppWindow, id: &str) {
+    let Some((g, lang)) = with_state(|s| {
+        s.desk.page = Some(id.to_string());
+        s.desk.backups.clear();
+        s.desk.restore_armed = None;
+        s.game(id).cloned().map(|g| (g, s.lang.clone()))
+    })
+    .flatten() else {
+        return;
+    };
+    play_sound("select");
+    load_about(ui, &g, &lang);
+    load_backups(ui, id);
+    with_state(|s| update_page(ui, s));
+    ui.global::<Desk>().set_page_open(true);
+    ui.invoke_desk_reset_page_scroll();
+}
+
+pub fn close_page(ui: &AppWindow) {
+    with_state(|s| s.desk.page = None);
+    play_sound("back");
+    ui.global::<Desk>().set_page_open(false);
+}
+
+fn backup_create(ui: &AppWindow) {
+    let Some(Some((id, save))) = with_state(|s| {
+        let g = s.game(s.desk.page.as_deref()?)?;
+        Some((g.id.clone(), g.save_path.clone().filter(|p| !p.trim().is_empty())?))
+    }) else {
+        return;
+    };
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::events::block_on(backup::create_game_backup(id.clone(), save, None));
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match res {
+                Ok(_) => toast(&ui, &t("backup_toast_created")),
+                Err(e) => toast(&ui, &format!("{} ({e})", t("backup_err_generic"))),
+            }
+            load_backups(&ui, &id);
+        });
+    });
+}
+
+/// Restaurarea suprascrie salvările: a doua apăsare în 5 secunde o confirmă
+fn backup_restore(ui: &AppWindow, backup_id: &str) {
+    let ready = with_state(|s| {
+        let armed = s.desk.restore_armed.as_ref().is_some_and(|(b, at)| b == backup_id && at.elapsed() < Duration::from_secs(5));
+        s.desk.restore_armed = if armed { None } else { Some((backup_id.to_string(), Instant::now())) };
+        let g = s.game(s.desk.page.as_deref()?)?;
+        Some((armed, g.id.clone(), g.save_path.clone().unwrap_or_default(), ro(s)))
+    })
+    .flatten();
+    let Some((armed, id, save, ro)) = ready else { return };
+    if !armed {
+        toast(ui, if ro { "Apasă din nou Restaurează ca să confirmi" } else { "Press Restore again to confirm" });
+        return;
+    }
+    let weak = ui.as_weak();
+    let backup_id = backup_id.to_string();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::events::block_on(backup::restore_game_backup(id.clone(), backup_id, save));
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match res {
+                Ok(_) => toast(&ui, &t("backup_toast_restored")),
+                Err(e) => toast(&ui, &format!("{} ({e})", t("backup_err_generic"))),
+            }
+            load_backups(&ui, &id);
+        });
+    });
+}
+
+/// Folderul jocului instalat, în managerul de fișiere
+fn open_folder(ui: &AppWindow) {
+    let Some(Some(g)) = with_state(|s| s.desk.page.as_deref().and_then(|id| s.game(id).cloned())) else { return };
+    let gog = extra_str(&g, "gog_install_path");
+    let dir = if !gog.is_empty() {
+        Some(PathBuf::from(gog))
+    } else if g.exe_path.contains("://") {
+        None
+    } else {
+        PathBuf::from(&g.exe_path).parent().map(PathBuf::from)
+    };
+    match dir.filter(|d| d.is_dir()) {
+        Some(d) => {
+            let _ = std::process::Command::new("xdg-open").arg(d).spawn();
+        }
+        None => later(ui),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Comutarea cu Big Picture, CPU / RAM
+// ---------------------------------------------------------------------------------------------
+
+pub fn enter_big_picture(ui: &AppWindow) {
+    let windowed = with_state(|s| {
+        s.desk.active = false;
+        s.desk.windowed
+    })
+    .unwrap_or(true);
+    ui.global::<Desk>().set_active(false);
+    ui.set_fullscreen_mode(!windowed);
+    rebuild_rows(ui);
+    ui.invoke_focus_bp();
+    play_sound("select");
+}
+
+pub fn exit_big_picture(ui: &AppWindow) {
+    with_state(|s| {
+        s.desk.active = true;
+        s.osk = None;
+        s.drawer = None;
+    });
+    ui.set_osk_open(false);
+    ui.set_settings_open(false);
+    ui.set_fullscreen_mode(false);
+    ui.global::<Desk>().set_active(true);
+    refresh(ui);
+    ui.invoke_focus_desktop();
+}
+
+pub fn is_active() -> bool {
+    with_state(|s| s.desk.active).unwrap_or(false)
+}
+
+#[derive(Default)]
+pub struct CpuSample {
+    idle: u64,
+    total: u64,
+}
+
+/// get_system_stats: CPU-ul din /proc/stat (între două citiri), RAM-ul din /proc/meminfo
+pub fn update_stats(ui: &AppWindow, prev: &mut CpuSample) {
+    if let Ok(stat) = std::fs::read_to_string("/proc/stat") {
+        if let Some(line) = stat.lines().next() {
+            let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+            if v.len() >= 4 {
+                let idle = v[3] + v.get(4).copied().unwrap_or(0);
+                let total: u64 = v.iter().take(8).sum();
+                let (di, dt) = (idle.saturating_sub(prev.idle), total.saturating_sub(prev.total));
+                if prev.total > 0 && dt > 0 {
+                    let pct = ((1.0 - di as f64 / dt as f64) * 1000.0).round() / 10.0;
+                    ui.global::<Desk>().set_cpu(format!("{pct}%").into());
+                }
+                *prev = CpuSample { idle, total };
+            }
+        }
+    }
+    if let Ok(mem) = std::fs::read_to_string("/proc/meminfo") {
+        let field = |k: &str| mem.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+        let (total, avail) = (field("MemTotal:"), field("MemAvailable:"));
+        if total > 0.0 {
+            let gb = |kb: f64| (kb / 1024.0 / 1024.0 * 10.0).round() / 10.0;
+            ui.global::<Desk>().set_ram(format!("{} / {}GB", gb(total - avail), gb(total)).into());
+        }
+    }
+}
+
+/// Versiunea aplicației, din tauri.conf.json
+pub fn app_version() -> String {
+    let conf: Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap_or(Value::Null);
+    format!("v{}", conf["version"].as_str().unwrap_or("?"))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Legăturile cu interfața
+// ---------------------------------------------------------------------------------------------
+
+pub fn wire(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    d.on_t(|k| t(&k).into());
+    d.set_version(app_version().into());
+
+    macro_rules! on {
+        ($setter:ident, |$ui:ident $(, $arg:ident)*| $body:expr) => {{
+            let w = ui.as_weak();
+            d.$setter(move |$($arg),*| {
+                if let Some($ui) = w.upgrade() {
+                    $body
+                }
+            });
+        }};
+    }
+
+    on!(on_nav_to, |ui, key| {
+        with_state(|s| {
+            s.desk.nav = key.to_string();
+            s.desk.query.clear();
+            s.desk.page = None;
+        });
+        ui.global::<Desk>().set_query("".into());
+        ui.global::<Desk>().set_page_open(false);
+        play_sound("tab");
+        refresh(&ui);
+        ui.invoke_desk_reset_scroll();
+    });
+    on!(on_set_sort, |ui, i| {
+        with_state(|s| s.desk.sort = (i.max(0) as usize).min(SORTS.len() - 1));
+        refresh(&ui);
+    });
+    on!(on_set_grid, |ui, g| {
+        with_state(|s| s.desk.grid = g);
+        refresh(&ui);
+    });
+    on!(on_query_edited, |ui, q| {
+        with_state(|s| {
+            s.desk.query = q.to_string();
+            s.desk.page = None;
+        });
+        ui.global::<Desk>().set_page_open(false);
+        refresh(&ui);
+        ui.invoke_desk_reset_scroll();
+    });
+    on!(on_open_game, |ui, id| open_page(&ui, &id));
+    on!(on_play, |ui, id| launch(&ui, &id));
+    on!(on_stop, |ui, id| stop_game(&ui, &id));
+    on!(on_install, |ui, id| install(&ui, &id));
+    on!(on_toggle_fav, |ui, id| {
+        let id = id.to_string();
+        update_game(&id, |g| g.favorite = Some(g.favorite != Some(true)));
+        play_sound("select");
+        refresh(&ui);
+    });
+    on!(on_need_cover, |_ui, id| need_cover(&id));
+    on!(on_page_back, |ui| close_page(&ui));
+    on!(on_page_range, |ui, r| {
+        with_state(|s| {
+            s.desk.range = if r == 30 { 30 } else { 7 };
+            update_page(&ui, s);
+        });
+    });
+    on!(on_page_folder, |ui| open_folder(&ui));
+    on!(on_about_open, |_ui| {
+        let url = with_state(|s| s.desk.page.as_ref().and_then(|id| s.desk.about.get(id).cloned().flatten()).map(|i| i.url)).flatten();
+        if let Some(url) = url.filter(|u| u.starts_with("http")) {
+            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        }
+    });
+    on!(on_backup_create, |ui| backup_create(&ui));
+    on!(on_backup_restore, |ui, id| backup_restore(&ui, &id));
+    on!(on_big_picture, |ui| enter_big_picture(&ui));
+    // Încă în aplicație: setările jocului, ștergerea, meniul „…”, Add Game, Theme Centre, paginile de administrare
+    on!(on_game_settings, |ui, _id| later(&ui));
+    on!(on_remove, |ui, id| open_remove(&ui, &id));
+    on!(on_page_more, |ui| later(&ui));
+    on!(on_add_game, |ui, _install| later(&ui));
+    on!(on_context_menu, |ui, id, x, y| context_menu(&ui, &id, x, y));
+    on!(on_ctx_action, |ui, action| ctx_action(&ui, &action));
+    on!(on_modal_action, |ui, action| modal_action(&ui, &action));
+    on!(on_theme_centre, |ui| later(&ui));
+    on!(on_about_app, |ui| open_about(&ui));
+    on!(on_manage, |ui, _page| later(&ui));
+    on!(on_source_action, |ui, _src| later(&ui));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Notificările (showToast): 0 info, 1 succes, 2 eroare, 3 avertisment
+// ---------------------------------------------------------------------------------------------
+
+pub fn dtoast(ui: &AppWindow, text: &str, kind: i32) {
+    dtoast_for(ui, text, kind, 4000);
+}
+
+fn dtoast_for(ui: &AppWindow, text: &str, kind: i32, ms: u64) {
+    let d = ui.global::<Desk>();
+    d.set_toast(text.into());
+    d.set_toast_kind(kind);
+    let weak = ui.as_weak();
+    let text = text.to_string();
+    Timer::single_shot(Duration::from_millis(ms), move || {
+        if let Some(ui) = weak.upgrade() {
+            let d = ui.global::<Desk>();
+            if d.get_toast() == text.as_str() {
+                d.set_toast(SharedString::new());
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meniul contextual al jocului (showContextMenu și acțiunile lui din main.js)
+// ---------------------------------------------------------------------------------------------
+
+fn game_by_id(id: &str) -> Option<Game> {
+    with_state(|s| s.games.iter().find(|g| g.id == id).cloned()).flatten()
+}
+
+fn ctx_game() -> Option<Game> {
+    with_state(|s| s.desk.ctx.clone()).flatten().and_then(|id| game_by_id(&id))
+}
+
+fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
+    let Some(g) = game_by_id(id) else { return };
+    with_state(|s| s.desk.ctx = Some(g.id.clone()));
+    let tag = source_tag(&g);
+    // Scurtăturile au sens doar pentru jocurile instalate; jocurile Steam sunt deja în Steam
+    let can_shortcut = if is_emulated(&g) { !g.exe_path.is_empty() } else { g.is_installed() };
+    let d = ui.global::<Desk>();
+    d.set_add_menu(false);
+    d.set_ctx_hidden(g.hidden == Some(true));
+    d.set_ctx_epic_update(g.extra.get("epic_update_available").and_then(|v| v.as_bool()) == Some(true) && g.is_installed());
+    d.set_ctx_shortcut(can_shortcut);
+    d.set_ctx_steam(can_shortcut && !g.id.starts_with("steam_"));
+    d.set_ctx_wine(!cfg!(windows) && tag != "STEAM" && tag != "NATIVE");
+    d.set_ctx_x(x);
+    d.set_ctx_y(y);
+    d.set_ctx_open(true);
+}
+
+fn ctx_action(ui: &AppWindow, action: &str) {
+    let d = ui.global::<Desk>();
+    d.set_ctx_open(false);
+    let Some(g) = ctx_game() else { return };
+    match action {
+        "play" => launch(ui, &g.id),
+        "browse" => {
+            let (exe, prefix, title) = (g.exe_path.clone(), g.wine_prefix.clone(), g.title.clone());
+            let weak = ui.as_weak();
+            std::thread::spawn(move || {
+                if let Err(e) = nexusdeck_core::wine_tools::open_game_folder(exe, prefix, Some(title)) {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2);
+                        }
+                    });
+                }
+            });
+        }
+        "log" => open_log(ui, &g),
+        "prefix" => {
+            d.set_prefix_path(SharedString::new());
+            d.set_modal("prefix".into());
+        }
+        "shortcut" => make_shortcut(ui, g, false),
+        "steam" => make_shortcut(ui, g, true),
+        "favorite" => {
+            update_game(&g.id, |x| x.favorite = Some(x.favorite != Some(true)));
+            refresh(ui);
+        }
+        "hide" => {
+            let hide = g.hidden != Some(true);
+            update_game(&g.id, move |x| x.hidden = Some(hide));
+            refresh(ui);
+            let key = if hide { "toast.game_hidden" } else { "toast.game_unhidden" };
+            dtoast(ui, &tv(key, &[("title", &g.title)]), 0);
+        }
+        "remove" => open_remove(ui, &g.id),
+        a if a.starts_with("wine:") => {
+            let tool = a.trim_start_matches("wine:").to_string();
+            dtoast(ui, &tv("toast.wine_tool_opening", &[("tool", &tool)]), 0);
+            let (prefix, runner) = (g.wine_prefix.clone(), Some(g.runner_path.clone()).filter(|r| !r.is_empty()));
+            let weak = ui.as_weak();
+            std::thread::spawn(move || {
+                if let Err(e) = nexusdeck_core::wine_tools::run_wine_tool(tool, prefix, runner) {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2);
+                        }
+                    });
+                }
+            });
+        }
+        // Actualizarea Epic, coperta, colecțiile și setările jocului vin în etapa următoare
+        _ => later(ui),
+    }
+}
+
+/// Imaginea pentru scurtătură (coperta / bannerul jocului), ca fetch_shortcut_image
+fn shortcut_image(url: Option<&str>) -> Option<(Vec<u8>, String)> {
+    let url = url.map(str::trim).filter(|u| !u.is_empty())?;
+    let data = fetch(url)?;
+    let ext = nexusdeck_core::shortcuts::image_ext(&data)?;
+    Some((data, ext.to_string()))
+}
+
+fn make_shortcut(ui: &AppWindow, g: Game, steam: bool) {
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result: Result<(String, i32, u64), String> = if steam {
+            let cover = shortcut_image(g.cover_url.as_deref());
+            let hero = g.banner_url.as_deref().filter(|b| Some(*b) != g.cover_url.as_deref()).and_then(|b| shortcut_image(Some(b)));
+            match nexusdeck_core::shortcuts::add_to_steam(&g.id, &g.title, nexusdeck_core::shortcuts::SteamArtwork { cover, hero }) {
+                Ok(_) => Ok((tv("shortcut.steam_added", &[("title", &g.title)]), 1, 7000)),
+                Err(e) if e == "ERR_STEAM_RUNNING" => Ok((t("shortcut.steam_running"), 2, 8000)),
+                Err(e) if e == "ERR_STEAM_NOT_FOUND" => Ok((t("shortcut.steam_not_found"), 2, 4000)),
+                Err(e) => Err(e),
+            }
+        } else {
+            let icon = shortcut_image(g.cover_url.as_deref()).and_then(|(data, ext)| {
+                let dir = dirs::data_dir()?.join("nexusdeck").join("icons");
+                let path = dir.join(format!("{}.{}", g.id, ext));
+                (std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&path, &data).is_ok()).then_some(path)
+            });
+            nexusdeck_core::shortcuts::create_desktop_shortcut(&g.id, &g.title, icon)
+                .map(|_| (tv("shortcut.created", &[("title", &g.title)]), 1, 4000))
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match result {
+                Ok((text, kind, ms)) => dtoast_for(&ui, &text, kind, ms),
+                Err(e) => dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2),
+            }
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ferestrele: ștergerea, jurnalul lansării, .exe în prefix
+// ---------------------------------------------------------------------------------------------
+
+fn open_remove(ui: &AppWindow, id: &str) {
+    let Some(g) = game_by_id(id) else { return };
+    with_state(|s| s.desk.ctx = Some(g.id.clone()));
+    let d = ui.global::<Desk>();
+    // modal.remove.confirm_html, fără etichetele HTML
+    let text = tv("modal.remove.confirm_html", &[("title", &g.title)]).replace("<b>", "").replace("</b>", "");
+    d.set_m_title(text.into());
+    d.set_m_uninstall(false);
+    d.set_modal("remove".into());
+}
+
+fn open_log(ui: &AppWindow, g: &Game) {
+    let view = nexusdeck_core::launch_log::read(&g.id);
+    let d = ui.global::<Desk>();
+    d.set_m_title(g.title.clone().into());
+    match &view {
+        Some(v) => {
+            let when = chrono::DateTime::from_timestamp(v.modified as i64, 0)
+                .map(|t| t.with_timezone(&chrono::Local).format("%d.%m.%Y, %H:%M:%S").to_string())
+                .unwrap_or_default();
+            let clipped = if v.clipped { t("log.clipped") } else { String::new() };
+            let meta: Vec<&str> = [when.as_str(), v.path.as_str(), clipped.as_str()].into_iter().filter(|x| !x.is_empty()).collect();
+            d.set_log_meta(meta.join(" · ").into());
+            d.set_log_text(if v.content.trim().is_empty() { t("log.empty") } else { v.content.clone() }.into());
+        }
+        None => {
+            d.set_log_meta(SharedString::new());
+            d.set_log_text(t("log.empty").into());
+        }
+    }
+    d.set_log_has_file(view.is_some());
+    with_state(|s| s.desk.log_path = view.map(|v| v.path));
+    d.set_modal("log".into());
+}
+
+/// Copiază în clipboard prin wl-copy (Wayland) sau xclip (X11)
+fn copy_text(text: &str) -> bool {
+    use std::io::Write;
+    let tries: [(&str, &[&str]); 2] = [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])];
+    for (cmd, args) in tries {
+        if let Ok(mut child) = std::process::Command::new(cmd).args(args).stdin(std::process::Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().map(|s| s.success()).unwrap_or(false) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Alegerea unui .exe: kdialog (KDE) sau zenity
+fn pick_exe() -> Option<String> {
+    let home = dirs::home_dir().map(|h| h.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
+    let out = std::process::Command::new("kdialog")
+        .args(["--getopenfilename", &home, "*.exe *.msi *.bat|Windows (*.exe, *.msi, *.bat)"])
+        .output()
+        .or_else(|_| {
+            std::process::Command::new("zenity").args(["--file-selection", "--file-filter=*.exe *.msi *.bat"]).output()
+        })
+        .ok()?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !path.is_empty()).then_some(path)
+}
+
+fn modal_action(ui: &AppWindow, action: &str) {
+    let d = ui.global::<Desk>();
+    match action {
+        "remove-confirm" => {
+            d.set_modal(SharedString::new());
+            if let Some(g) = ctx_game() {
+                remove_from_library(ui, g, d.get_m_uninstall());
+            }
+        }
+        "log-copy" => {
+            let text = d.get_log_text().to_string();
+            if copy_text(&text) {
+                dtoast(ui, &t("log.copied"), 1);
+            } else {
+                dtoast(ui, &tv("toast.error_generic", &[("err", "wl-copy / xclip")]), 2);
+            }
+        }
+        "log-open" => {
+            if let Some(path) = with_state(|s| s.desk.log_path.clone()).flatten() {
+                let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+            }
+        }
+        "prefix-browse" => {
+            let weak = ui.as_weak();
+            std::thread::spawn(move || {
+                if let Some(path) = pick_exe() {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.global::<Desk>().set_prefix_path(path.into());
+                        }
+                    });
+                }
+            });
+        }
+        "prefix-run" => {
+            let exe = d.get_prefix_path().trim().to_string();
+            let Some(g) = ctx_game().filter(|_| !exe.is_empty()) else {
+                dtoast(ui, &t("toast.prefix_invalid_exe"), 2);
+                return;
+            };
+            match nexusdeck_core::wine_tools::run_exe_in_prefix(exe, g.wine_prefix.clone(), Some(g.runner_path.clone()).filter(|r| !r.is_empty())) {
+                Ok(()) => {
+                    dtoast(ui, &t("toast.prefix_launched"), 1);
+                    d.set_modal(SharedString::new());
+                }
+                Err(e) => dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2),
+            }
+        }
+        _ => {}
+    }
+}
+
+/// btn-confirm-remove: dezinstalarea opțională, apoi jocurile din magazine rămân ca neinstalate,
+/// iar cele adăugate manual dispar din bibliotecă
+fn remove_from_library(ui: &AppWindow, g: Game, uninstall_files: bool) {
+    let weak = ui.as_weak();
+    let finish = move |ui: &AppWindow, g: Game| {
+        let tag = source_tag(&g);
+        if tag != "CUSTOM" && tag != "NATIVE" {
+            let steam_exe = (tag == "STEAM").then(|| format!("steam://install/{}", g.id.trim_start_matches("steam_")));
+            update_game(&g.id, move |x| {
+                x.extra.insert("is_installed".into(), json!(false));
+                x.exe_path = steam_exe.clone().unwrap_or_default();
+            });
+            dtoast(ui, &tv("toast.game_moved_cloud", &[("title", &g.title)]), 0);
+        } else {
+            remove_game(&g.id);
+            dtoast(ui, &tv("toast.game_deleted", &[("title", &g.title)]), 0);
+        }
+        rebuild_rows(ui);
+    };
+    if !uninstall_files {
+        finish(ui, g);
+        return;
+    }
+    dtoast(ui, &tv("toast.game_uninstalling_files", &[("title", &g.title)]), 0);
+    std::thread::spawn(move || {
+        let tag = source_tag(&g);
+        let result = if tag == "EPIC" || g.id.starts_with("epic_") {
+            nexusdeck_core::epic_install::uninstall_blocking(g.id.clone(), g.exe_path.clone())
+        } else if is_gog(&g) {
+            nexusdeck_core::gog::uninstall_blocking(extra_str(&g, "gog_install_path").to_string(), g.wine_prefix.clone())
+        } else {
+            nexusdeck_core::fsutil::uninstall_game_files_blocking(g.exe_path.clone(), g.wine_prefix.clone())
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match &result {
+                Ok(()) => dtoast(&ui, &tv("toast.game_files_deleted", &[("title", &g.title)]), 1),
+                Err(e) => dtoast(&ui, &tv("toast.error_generic", &[("err", e)]), 2),
+            }
+            finish(&ui, g);
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Despre NexusDeck: informațiile despre sistem (renderSystemInfo din dashboard.js)
+// ---------------------------------------------------------------------------------------------
+
+fn about_bytes(bytes: u64) -> String {
+    let units = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = bytes as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < units.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 { format!("{v:.0} {}", units[i]) } else { format!("{v:.1} {}", units[i]) }
+}
+
+fn open_about(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    d.set_modal("about".into());
+    if d.get_sys_rows().row_count() > 0 {
+        return;
+    }
+    d.set_sys_loading(true);
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let s = nexusdeck_core::dashboard::system_info();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let row = |label: &str, value: String, sub: String| DSysRow { label: t(label).into(), value: value.into(), sub: sub.into() };
+            let mut rows = vec![row("about.os", s.os.clone(), String::new())];
+            if let Some(k) = s.kernel.clone().filter(|k| !k.is_empty()) {
+                rows.push(row("about.kernel", k, String::new()));
+            }
+            if let Some(de) = s.desktop.clone().filter(|k| !k.is_empty()) {
+                rows.push(row("about.desktop", de, String::new()));
+            }
+            let mut cpu = Vec::new();
+            if let Some(c) = s.cpu_cores {
+                cpu.push(tv("about.cores", &[("n", &c.to_string())]));
+            }
+            cpu.push(tv("about.threads", &[("n", &s.cpu_threads.to_string())]));
+            if let Some(m) = s.cpu_max_mhz {
+                cpu.push(format!("{:.2} GHz", m as f64 / 1000.0));
+            }
+            rows.push(row("about.cpu", s.cpu.clone(), cpu.join(" · ")));
+            if s.gpus.is_empty() {
+                rows.push(row("about.gpu", t("about.unknown"), String::new()));
+            }
+            for (i, g) in s.gpus.iter().enumerate() {
+                let extra: Vec<String> = [g.vram_bytes.map(about_bytes), g.driver.clone()].into_iter().flatten().collect();
+                let mut r = row("about.gpu", g.name.clone(), extra.join(" · "));
+                if i > 0 {
+                    r.label = SharedString::new();
+                }
+                rows.push(r);
+            }
+            let pct = if s.ram_total_bytes > 0 { (s.ram_used_bytes as f64 / s.ram_total_bytes as f64 * 100.0).round() as u64 } else { 0 };
+            rows.push(row(
+                "about.ram",
+                about_bytes(s.ram_total_bytes),
+                tv("about.ram_used", &[("used", &about_bytes(s.ram_used_bytes)), ("pct", &pct.to_string())]),
+            ));
+            let disks: Vec<DDisk> = s
+                .disks
+                .iter()
+                .map(|disk| {
+                    let used = disk.total_bytes.saturating_sub(disk.available_bytes);
+                    let meta: Vec<&str> = [disk.kind.as_str(), disk.fs.as_str()].into_iter().filter(|x| !x.is_empty()).collect();
+                    DDisk {
+                        mount: disk.mount.clone().into(),
+                        meta: meta.join(" · ").into(),
+                        free: tv("about.disk_free", &[("free", &about_bytes(disk.available_bytes)), ("total", &about_bytes(disk.total_bytes))]).into(),
+                        frac: if disk.total_bytes > 0 { (used as f32 / disk.total_bytes as f32).min(1.0) } else { 0.0 },
+                    }
+                })
+                .collect();
+            let d = ui.global::<Desk>();
+            d.set_sys_rows(ModelRc::new(VecModel::from(rows)));
+            d.set_sys_disks(ModelRc::new(VecModel::from(disks)));
+            d.set_sys_loading(false);
+        });
+    });
+}

@@ -1,7 +1,9 @@
-# Big Picture în Slint (prototip)
+# NexusDeck în Slint (prototip)
 
-Un test pentru NexusDeck 2.0: Big Picture desenat nativ (Slint, OpenGL), fără WebView, peste
+Un test pentru NexusDeck 2.0: interfața desenată nativ (Slint, OpenGL), fără WebView, peste
 aceeași logică ca aplicația (`crates/nexusdeck-core`). Nu face parte din build-ul aplicației.
+Are vederea desktop (biblioteca și pagina jocului) și Big Picture, în aceeași fereastră, ca în
+aplicație.
 
 Folosește biblioteca reală (`~/.config/nexusdeck/games.json`) și pornește jocurile exact ca
 aplicația: Steam, Proton / Wine, Epic, GOG, emulatoare, cu hook-uri, Gamescope și MangoHud.
@@ -27,8 +29,9 @@ Istoricul din Steam completează rândul „Continue” (doar în memorie).
 
 ```
 cd prototypes/bp-slint
-cargo run --release                           # ecran complet
-cargo run --release -- --windowed
+cargo run --release                           # vederea desktop, în fereastră
+cargo run --release -- --bp                   # direct în Big Picture (ecran complet)
+cargo run --release -- --bp --windowed        # Big Picture în fereastră
 cargo run --release -- --theme emerald-matrix --lang ro
 ```
 
@@ -36,7 +39,35 @@ cargo run --release -- --theme emerald-matrix --lang ro
 `nordic-frost`, `daylight-clean`, `sakura-blossom`, `mint-breeze`), `--lang` e `en` sau `ro`.
 Prima compilare durează câteva minute. Binarul final e în `target/release/nexusdeck-bp-slint`.
 
-## Ce face (ca Big Picture-ul din aplicație)
+## Vederea desktop
+
+- **Aspectul**: culorile și pattern-ul de fundal ale temei (grid, puncte, diagonale, iconițe
+  etc., ca în Theme Centre), tab-urile din bara laterală și butoanele colorate după accentul temei.
+- **Bara de sus**: versiunea aplicației și logo-ul (deschid „Despre NexusDeck”, cu informațiile
+  despre sistem), meniul Add Game, căutarea (filtrează după titlu, Ctrl+F, Esc o șterge),
+  CPU / RAM, butonul Big Picture.
+- **Bara laterală**: Installed / Favorites / Hidden cu numărul de jocuri, sursele (Steam, Epic,
+  GOG, Lutris, Emulation), colecțiile (etichetele), descărcarea în curs.
+- **Biblioteca**: grilă sau listă, sortare (nume, sursă, ultima rulare, timp de joc), „Continue
+  playing” pe Installed, secțiuni ca în aplicație (instalate / neinstalate la magazine, câte una
+  pe sistem la Emulare). Coperțile jocurilor neinstalate sunt gri și își recapătă culoarea la
+  hover. Pe card: Play / Stop / Install, steaua de favorit, starea (rulează, se instalează).
+  Coperțile se încarcă doar când cardul ajunge pe ecran.
+- **Meniul contextual** (click dreapta pe un joc sau „…” pe pagina lui): pornește jocul,
+  folderul jocului, jurnalul ultimei lansări (cu Copiază / Deschide fișierul), un .exe în prefix,
+  Wine Tools (Winetricks, Task Manager, Control Panel, registry, winecfg, consola, Bash),
+  scurtătura pe desktop, Adaugă în Steam, favorit, ascunde / arată, eliminarea din bibliotecă
+  (cu dezinstalarea opțională a fișierelor).
+- **Pagina jocului** (click pe card): bannerul, Play / Stop / Install, folderul jocului, sursa,
+  ProtonDB, runner-ul, GameMode / MangoHud, etichetele; ultimele 7 / 30 de zile, timpul de joc,
+  sesiunile, graficul pe zile; „Despre joc” de pe Steam / PCGamingWiki (ținut minte 30 de zile);
+  backup-urile salvărilor, cu Creează și Restaurează (restaurarea cere a doua apăsare). Esc sau
+  „Bibliotecă” te întorc.
+- Încă doar în aplicație (un toast spune asta): setările jocului, colecțiile, coperta automată,
+  actualizarea Epic, fereastra Add Game și instalatorul, scanarea ROM-urilor, Theme Centre,
+  Dashboard, Runner / Emulator Manager, Launcher Config, conectarea la magazine.
+
+## Big Picture (ca în aplicație)
 
 - **File**: Installed, Favorites, Steam, Epic, GOG, Emulation.
   - Installed are rândurile Continue / Favorites / All games.
@@ -73,10 +104,10 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
 | Enter / Space | A | pornește jocul, intră în sistem / „Not installed”, alege în meniuri |
 | X | X | opțiunile jocului |
 | Q / E | LB / RB | fila anterioară / următoare |
-| Esc / Backspace | B | înapoi / ieșire |
+| Esc / Backspace | B | înapoi; din bibliotecă, înapoi la desktop |
 | Y sau / | Y | căutare (tastatura fizică scrie direct) |
 | Tab | View / Select | setări rapide (LB / RB sau stânga / dreapta: fila) |
-| | Start | ieșire |
+| | Start | înapoi la desktop |
 
 Mouse-ul merge și el: un click selectează cardul, al doilea îl pornește.
 Cât rulează un joc, fereastra se minimizează și revine când jocul se închide.

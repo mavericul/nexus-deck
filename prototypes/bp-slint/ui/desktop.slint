@@ -1,0 +1,2600 @@
+// Vederea desktop din NexusDeck: bara de sus, bara laterală, biblioteca (grilă / listă, „Continue
+// playing”, sortare, căutare) și pagina jocului. Aceleași mărimi ca în aplicație (Tailwind, în px CSS).
+// Datele vin din Rust prin globalul Desk; textele prin Desk.t(cheie), din aceleași traduceri.
+
+import { Theme, Icon, Logo } from "common.slint";
+
+export struct DCard {
+    id: string,
+    title: string,
+    // „Played yesterday · 102h” (grilă) / eticheta runner-ului (listă)
+    meta: string,
+    runner: string,
+    played: string,
+    badge: string,
+    badge-fg: color,
+    tier: string,
+    tier-fg: color,
+    tier-bg: color,
+    tier-border: color,
+    cover: image,
+    // Coperta color pentru jocurile neinstalate (cea de bază e gri), la hover
+    cover-hover: image,
+    has-cover: bool,
+    installed: bool,
+    fav: bool,
+    // "" / "starting" / "playing" / "installing" / "uninstalled" / "update"
+    status: string,
+    status-label: string,
+    progress: float,
+    tags: [string],
+}
+
+export struct DSection {
+    label: string,
+    // 0 fără antet, 1 instalate, 2 neinstalate (nor), 3 sistem emulat
+    kind: int,
+    count: string,
+    sub: string,
+    has-tags: bool,
+    cards: [DCard],
+}
+
+export struct DRecent {
+    id: string,
+    title: string,
+    meta: string,
+    art: image,
+    has-art: bool,
+    playing: bool,
+}
+
+export struct DTag {
+    name: string,
+    count: string,
+}
+
+export struct DStat {
+    label: string,
+    value: string,
+    sub: string,
+    // 7 / 30: plăcuța schimbă intervalul graficului; 0: doar informație
+    range: int,
+}
+
+export struct DBar {
+    label: string,
+    frac: float,
+}
+
+export struct DFact {
+    k: string,
+    v: string,
+}
+
+export struct DSysRow {
+    label: string,
+    value: string,
+    sub: string,
+}
+
+export struct DDisk {
+    mount: string,
+    meta: string,
+    free: string,
+    frac: float,
+}
+
+export struct DBackup {
+    id: string,
+    label: string,
+    meta: string,
+}
+
+export struct DChip {
+    text: string,
+    // 0 simplu, 1 sursa (badge), 2 ProtonDB, 3 runner (cu iconiță)
+    kind: int,
+    fg: color,
+    bg: color,
+    border: color,
+}
+
+export global Desk {
+    in-out property <bool> active: true;
+    pure callback t(string) -> string;
+
+    // Bara de sus
+    in property <string> version: "v1.7.3";
+    in property <string> cpu: "--%";
+    in property <string> ram: "-- / --GB";
+    in-out property <string> query;
+
+    // Bara laterală: "installed" / "favorites" / "hidden" / "steam" / ... / "tag:<nume>"
+    in property <string> nav: "installed";
+    in property <int> count-installed;
+    in property <int> count-favorites;
+    in property <int> count-hidden;
+    // „10 games” pentru Steam, Epic, GOG, Lutris, Emulare; gol: butonul de conectare / scanare
+    in property <[string]> src-counts: ["", "", "", "", ""];
+    in property <[DTag]> tags;
+    in property <string> dl-title;
+    in property <float> dl-progress: -1;
+
+    // Biblioteca
+    in property <string> lib-title;
+    in property <string> lib-count;
+    in property <int> sort;
+    in property <bool> grid: true;
+    in property <[DRecent]> recent;
+    in property <[DSection]> sections;
+    in property <string> empty;
+
+    // Pagina jocului
+    in property <bool> page-open;
+    in property <string> p-id;
+    in property <string> p-title;
+    in property <image> p-art;
+    in property <bool> p-has-art;
+    // "play" / "stop" / "install" / "installing"
+    in property <string> p-action;
+    in property <string> p-action-label;
+    in property <bool> p-installed;
+    in property <[DChip]> p-chips;
+    in property <[DStat]> p-stats;
+    in property <int> p-range: 7;
+    in property <string> p-chart-title;
+    in property <string> p-days-played;
+    in property <[DBar]> p-bars;
+    in property <string> p-no-sessions;
+    // 0 ascuns, 1 se încarcă, 2 afișat
+    in property <int> about-state;
+    in property <string> about-text;
+    in property <string> about-link;
+    in property <[DFact]> about-facts;
+    in property <bool> backups-loading: true;
+    in property <[DBackup]> backups;
+    in property <string> backups-more;
+    in property <bool> can-backup;
+
+    callback nav-to(string);
+    callback source-action(string);
+    callback manage(string);
+    callback set-sort(int);
+    callback set-grid(bool);
+    callback query-edited(string);
+    callback open-game(string);
+    callback play(string);
+    callback stop(string);
+    callback install(string);
+    callback toggle-fav(string);
+    callback game-settings(string);
+    callback remove(string);
+    callback need-cover(string);
+    callback page-back();
+    callback page-range(int);
+    callback page-folder();
+    callback page-more();
+    callback about-open();
+    callback backup-create();
+    callback backup-restore(string);
+    callback big-picture();
+    callback add-game(bool);
+    callback theme-centre();
+    callback about-app();
+
+    // Meniul contextual al jocului (#custom-context-menu)
+    in-out property <bool> ctx-open;
+    in property <length> ctx-x;
+    in property <length> ctx-y;
+    in property <bool> ctx-hidden;
+    in property <bool> ctx-epic-update;
+    in property <bool> ctx-shortcut;
+    in property <bool> ctx-steam;
+    in property <bool> ctx-wine;
+    callback context-menu(string, length, length);
+    callback ctx-action(string);
+
+    // Meniul „Add Game” (#add-game-dropdown-menu)
+    in-out property <bool> add-menu;
+
+    // Ferestrele: "" / "remove" / "log" / "prefix"
+    in-out property <string> modal;
+    in property <string> m-title;
+    in-out property <bool> m-uninstall;
+    in property <string> log-text;
+    in property <string> log-meta;
+    in property <bool> log-has-file;
+    in-out property <string> prefix-path;
+    callback modal-action(string);
+
+    // Fereastra „Despre” (modal == "about"): rândurile despre sistem
+    in property <bool> sys-loading: true;
+    in property <string> sys-error;
+    in property <[DSysRow]> sys-rows;
+    in property <[DDisk]> sys-disks;
+
+    // Notificările (showToast): 0 info, 1 succes, 2 eroare, 3 avertisment
+    in property <string> toast;
+    in property <int> toast-kind;
+}
+
+// Lățimea grilei după lățimea ferestrei: grid-cols-2 sm:3 md:4 lg:5 xl:6
+component DButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    in property <color> fg: Theme.text;
+    in property <color> icon-tint: fg;
+    in property <brush> fill: Theme.bg2;
+    in property <brush> fill-hover: Theme.border;
+    in property <color> stroke: Theme.border;
+    in property <length> pad-x: 12px;
+    in property <length> h: 34px;
+    in property <length> icon-size: 16px;
+    in property <length> font-size: 12px;
+    in property <int> weight: 600;
+    in property <length> radius: 12px;
+    in property <bool> mono: false;
+    callback clicked();
+    callback right-click(length, length);
+    height: h;
+    width: lay.preferred-width;
+    border-radius: radius;
+    background: ta.has-hover ? fill-hover : fill;
+    border-width: stroke == transparent ? 0px : 1px;
+    border-color: stroke;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                root.right-click(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    lay := HorizontalLayout {
+        padding-left: pad-x;
+        padding-right: pad-x;
+        spacing: 8px;
+        alignment: center;
+        if has-icon: VerticalLayout {
+            alignment: center;
+            Icon { source: icon; tint: icon-tint; size: icon-size; }
+        }
+        if text != "": Text {
+            text: root.text;
+            color: fg;
+            font-family: mono ? Theme.mono-font : "";
+            font-size: root.font-size;
+            font-weight: weight;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// .nd-art-btn: buton peste artwork (fundalul temei, 82%)
+component ArtButton inherits DButton {
+    fill: Theme.bg.with-alpha(0.82);
+    fill-hover: Theme.bg2;
+    stroke: Theme.border;
+}
+
+// aside .nav-tab (stilul uniformizat din index.html)
+component SideItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> icon-tint;
+    in property <string> count;
+    in property <bool> active;
+    in property <bool> pill-count: false;
+    callback clicked();
+    height: 45px;
+    border-radius: 12px;
+    background: active ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.accent.with-alpha(0.12) : Theme.bg.with-alpha(0.55);
+    border-width: 1px;
+    border-color: active ? Theme.accent.with-alpha(0.5) : ta.has-hover ? Theme.accent.with-alpha(0.35) : Theme.border;
+    animate background, border-color { duration: 150ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { source: icon; tint: icon-tint; size: 16px; } }
+        Text {
+            text: root.text;
+            color: active ? Theme.accent : ta.has-hover ? Theme.text : Theme.text2;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if count != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 23px;
+                width: max(26px, ct.preferred-width + 14px);
+                border-radius: 7px;
+                background: active ? Theme.accent.with-alpha(0.22) : Theme.bg2.with-alpha(0.9);
+                border-width: 1px;
+                border-color: active ? Theme.accent.with-alpha(0.35) : Theme.border;
+                ct := Text {
+                    text: root.count;
+                    color: active ? Theme.accent : Theme.text2;
+                    font-family: Theme.mono-font;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// .sidebar-source-item
+component SourceItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint;
+    // culoarea butonului de acțiune (Steam rămâne albastru, Emulare portocaliu, restul textul temei)
+    in property <color> action-fg: Theme.text;
+    in property <color> action-hover: Theme.accent.with-alpha(0.25);
+    in property <string> count;
+    in property <string> action;
+    in property <image> action-icon;
+    in property <bool> active;
+    callback clicked();
+    callback action-clicked();
+    height: count != "" ? 38px : 42px;
+    border-radius: 12px;
+    background: active ? Theme.accent.with-alpha(0.14) : Theme.bg2.with-alpha(0.92);
+    border-width: 1px;
+    border-color: active ? Theme.accent.with-alpha(0.5) : Theme.border;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { source: icon; tint: tint; size: 16px; } }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            if count != "": Rectangle {
+                height: 20px;
+                width: cnt.preferred-width + 16px;
+                border-radius: 4px;
+                background: Theme.bg2.with-alpha(0.92);
+                cnt := Text {
+                    text: root.count;
+                    color: Theme.text;
+                    font-family: Theme.mono-font;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if count == "": Rectangle {
+                height: 24px;
+                width: al.preferred-width;
+                border-radius: 6px;
+                background: ata.has-hover ? action-hover : Theme.bg2.with-alpha(0.92);
+                ata := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.action-clicked(); }
+                }
+                al := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 4px;
+                    VerticalLayout { alignment: center; Icon { source: action-icon; tint: ata.has-hover ? #ffffff : action-fg; size: 10px; } }
+                    Text { text: root.action; color: ata.has-hover ? #ffffff : action-fg; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}
+
+component ManageItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+    height: 32px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.accent.with-alpha(0.14) : Theme.bg2.with-alpha(0.92);
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { source: icon; tint: #94a3b8; size: 16px; } }
+        Text { text: root.text; color: Theme.text; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+    }
+}
+
+component GroupLabel inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    Text {
+        x: 12px;
+        y: 0;
+        text: root.text;
+        color: Theme.text2;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+    }
+}
+
+// Eticheta mică de pe copertă (sursa, ProtonDB)
+component TinyBadge inherits Rectangle {
+    in property <string> text;
+    in property <color> fg;
+    in property <color> bg: Theme.bg.with-alpha(0.85);
+    in property <color> stroke: fg.with-alpha(0.4);
+    height: 17px;
+    width: tb.preferred-width + 12px;
+    border-radius: 6px;
+    background: bg;
+    border-width: 1px;
+    border-color: stroke;
+    tb := Text {
+        text: root.text;
+        color: fg;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Imaginea decupată ca object-cover, cu poziția verticală dată (object-position: center 30%)
+component CoverImage inherits Rectangle {
+    in property <image> source;
+    in property <float> focus-y: 0.5;
+    in property <float> zoom: 1;
+    clip: true;
+    property <float> src-ratio: source.width > 0 ? source.height / source.width : 1;
+    property <length> fit-w: max(root.width, root.height / src-ratio) * zoom;
+    property <length> fit-h: fit-w * src-ratio;
+    Image {
+        source: root.source;
+        width: fit-w;
+        height: fit-h;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) * focus-y;
+        image-fit: fill;
+    }
+}
+
+component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint;
+    width: size;
+    height: size;
+    Icon {
+        source: @image-url("icons/loader-2.svg");
+        tint: root.tint;
+        size: root.size;
+        transform-rotation: mod(animation-tick() / 1ms, 900) / 900 * 360deg;
+    }
+}
+
+component GridCard inherits Rectangle {
+    in property <DCard> card;
+    in property <length> cover-h;
+    border-radius: 16px;
+    background: Theme.bg2.with-alpha(0.9);
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.accent.with-alpha(0.55) : Theme.border;
+    drop-shadow-blur: ta.has-hover ? 22px : 0px;
+    drop-shadow-color: Theme.glow.with-alpha(0.25);
+    clip: true;
+    property <bool> dim: !card.installed && card.status != "installing";
+    property <bool> hover: ta.has-hover;
+    opacity: dim && !hover ? 0.6 : 1;
+    animate opacity { duration: 300ms; }
+
+    ta := TouchArea {
+    mouse-cursor: pointer;
+    clicked => { Desk.open-game(card.id); }
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+            Desk.context-menu(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+
+    // Coperta
+    Rectangle {
+        y: 0;
+        height: cover-h;
+        clip: true;
+        background: Theme.bg2;
+        if card.has-cover: CoverImage {
+            source: dim && hover ? card.cover-hover : card.cover;
+            zoom: hover ? 1.05 : 1;
+            animate zoom { duration: 300ms; easing: ease-out; }
+        }
+        if !card.has-cover: VerticalLayout {
+            alignment: center;
+            padding: 16px;
+            spacing: 8px;
+            HorizontalLayout { alignment: center; Icon { source: @image-url("icons/gamepad-2.svg"); tint: Theme.border; size: 40px; } }
+            Text { text: card.title; color: Theme.text2; font-size: 12px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        // .nd-cover-fade
+        Rectangle {
+            y: parent.height * 2 / 3;
+            height: parent.height / 3;
+            background: @linear-gradient(0deg, Theme.bg.with-alpha(0.85) 0%, Theme.bg.with-alpha(0) 100%);
+        }
+        if card.status != "installing": HorizontalLayout {
+            x: 10px;
+            y: parent.height - 10px - 17px;
+            width: parent.width - 20px;
+            height: 17px;
+            spacing: 6px;
+            alignment: start;
+            opacity: hover ? 0 : 1;
+            animate opacity { duration: 150ms; }
+            TinyBadge { text: card.badge; fg: card.badge-fg; }
+            if card.tier != "": TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; }
+        }
+        // Starea neobișnuită, sus-stânga (pornește / rulează / neinstalat / update)
+        if card.status != "" && card.status != "installing": Rectangle {
+            x: 10px;
+            y: 10px;
+            height: 24px;
+            width: sl.preferred-width;
+            border-radius: 8px;
+            background: Theme.bg.with-alpha(0.85);
+            border-width: 1px;
+            border-color: #ffffff1a;
+            opacity: hover ? 0 : 1;
+            property <color> c: card.status == "playing" ? #34d399 : card.status == "starting" || card.status == "update" ? #fbbf24 : #94a3b8;
+            sl := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        size: 14px;
+                        tint: c;
+                        source: card.status == "playing" ? @image-url("icons/play.svg") : card.status == "update" ? @image-url("icons/arrow-up-circle.svg") : card.status == "starting" ? @image-url("icons/loader.svg") : @image-url("icons/download-cloud.svg");
+                    }
+                }
+                Text { text: card.status-label; color: c; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+            }
+        }
+        // Instalarea în curs
+        if card.status == "installing": Rectangle {
+            x: 12px;
+            y: parent.height - 12px - self.height;
+            width: parent.width - 24px;
+            height: 30px;
+            border-radius: 12px;
+            background: Theme.bg.with-alpha(0.85);
+            border-width: 1px;
+            border-color: #06b6d466;
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * max(0, min(1, card.progress));
+                background: #06b6d42e;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                VerticalLayout { alignment: center; Spinner { size: 14px; tint: #22d3ee; } }
+                Text { text: Desk.t("game.status.installing"); color: #22d3ee; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: card.progress > 0 ? round(card.progress * 100) + "%" : "..."; color: #22d3ee; font-family: Theme.mono-font; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+            }
+        }
+        // Steaua (favorit)
+        Rectangle {
+            x: parent.width - 10px - self.width;
+            y: 10px;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.bg.with-alpha(0.85);
+            opacity: card.fav || hover ? 1 : 0;
+            Icon {
+                source: card.fav ? @image-url("icons/star-fill.svg") : @image-url("icons/star-line.svg");
+                tint: #fbbf24;
+                size: 16px;
+            }
+            TouchArea {
+                enabled: card.fav || hover;
+                mouse-cursor: pointer;
+                clicked => { Desk.toggle-fav(card.id); }
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                        Desk.context-menu(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+        // Voalul de la hover, cu Play și butoanele mici
+        if hover: Rectangle {
+            background: Theme.bg.with-alpha(0.7);
+            VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                HorizontalLayout {
+                    alignment: center;
+                    if card.status == "installing": Rectangle {
+                        height: 36px;
+                        width: il.preferred-width;
+                        border-radius: 18px;
+                        background: #06b6d433;
+                        border-width: 1px;
+                        border-color: #22d3ee99;
+                        il := HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Spinner { size: 16px; tint: #22d3ee; } }
+                            Text { text: card.status-label; color: #67e8f9; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        }
+                    }
+                    if card.status != "installing": Rectangle {
+                        width: 64px;
+                        height: 64px;
+                        border-radius: 32px;
+                        property <color> base: card.status == "playing" ? #dc2626 : !card.installed ? #06b6d4 : #10b981;
+                        background: pa.has-hover ? base.brighter(0.15) : base;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: base.with-alpha(0.4);
+                        Icon {
+                            size: card.status == "playing" ? 24px : 28px;
+                            tint: card.status == "playing" ? #ffffff : #020617;
+                            source: card.status == "playing" ? @image-url("icons/square-fill.svg") : !card.installed ? @image-url("icons/download.svg") : @image-url("icons/play-fill.svg");
+                        }
+                        pa := TouchArea {
+                            mouse-cursor: pointer;
+                            pointer-event(e) => {
+                                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                                    Desk.context-menu(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                            clicked => {
+                                if (card.status == "playing") { Desk.stop(card.id); }
+                                else if (!card.installed) { Desk.install(card.id); }
+                                else { Desk.play(card.id); }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    ArtButton {
+                        text: Desk.t("game.btn.details");
+                        has-icon: false;
+                        h: 28px;
+                        radius: 8px;
+                        font-size: 11px;
+                        weight: 700;
+                        clicked => { Desk.open-game(card.id); }
+                        right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                    }
+                    if card.installed: ArtButton {
+                        icon: @image-url("icons/settings.svg");
+                        icon-tint: Theme.accent;
+                        h: 28px;
+                        pad-x: 6px;
+                        radius: 8px;
+                        icon-size: 14px;
+                        clicked => { Desk.game-settings(card.id); }
+                        right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                    }
+                    if card.installed: ArtButton {
+                        icon: @image-url("icons/trash-2.svg");
+                        icon-tint: #f87171;
+                        h: 28px;
+                        pad-x: 6px;
+                        radius: 8px;
+                        icon-size: 14px;
+                        clicked => { Desk.remove(card.id); }
+                        right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Titlul și când ai jucat
+    VerticalLayout {
+        y: cover-h;
+        height: root.height - cover-h;
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 4px;
+        alignment: start;
+        Text {
+            text: card.title;
+            color: hover ? Theme.accent : Theme.text;
+            font-size: 14px;
+            font-weight: 800;
+            wrap: word-wrap;
+            overflow: elide;
+            height: 38px;
+            vertical-alignment: top;
+        }
+        Text { text: card.meta; color: Theme.text2; font-size: 11px; overflow: elide; }
+        if card.tags.length > 0: HorizontalLayout {
+            padding-top: 4px;
+            spacing: 4px;
+            alignment: start;
+            for tag in card.tags: Rectangle {
+                height: 18px;
+                width: min(tt.preferred-width + 12px, 120px);
+                border-radius: 4px;
+                background: #500724cc;
+                border-width: 1px;
+                border-color: #be185d80;
+                tt := Text { text: tag; color: #f9a8d4; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            }
+        }
+    }
+    }
+}
+
+component ListRow inherits Rectangle {
+    in property <DCard> card;
+    height: 88px;
+    border-radius: 12px;
+    background: Theme.bg2.with-alpha(0.78);
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.border;
+    property <bool> dim: !card.installed && card.status != "installing";
+    opacity: dim && !ta.has-hover ? 0.6 : 1;
+    animate opacity { duration: 300ms; }
+    ta := TouchArea {
+    mouse-cursor: pointer;
+    clicked => { Desk.open-game(card.id); }
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+            Desk.context-menu(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 16px;
+        Rectangle {
+            width: 48px;
+            height: 64px;
+            border-radius: 8px;
+            clip: true;
+            background: Theme.bg2;
+            if card.has-cover: CoverImage { source: dim && ta.has-hover ? card.cover-hover : card.cover; }
+            if !card.has-cover: Icon { source: @image-url("icons/gamepad-2.svg"); tint: Theme.border; size: 24px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: card.title; color: Theme.text; font-size: 16px; font-weight: 800; overflow: elide; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text { text: card.runner; color: Theme.accent2; font-family: Theme.mono-font; font-size: 12px; vertical-alignment: center; }
+                Text { text: card.played; color: Theme.text2; font-size: 11px; vertical-alignment: center; }
+                if card.tier != "": VerticalLayout { alignment: center; TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: end;
+            VerticalLayout {
+                alignment: center;
+                if card.status == "installing": Rectangle {
+                    height: 32px;
+                    width: li.preferred-width;
+                    border-radius: 8px;
+                    background: #06b6d426;
+                    border-width: 1px;
+                    border-color: #06b6d466;
+                    li := HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 6px;
+                        VerticalLayout { alignment: center; Spinner { size: 16px; tint: #22d3ee; } }
+                        Text { text: card.status-label; color: #22d3ee; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                    }
+                }
+                if card.status != "installing": DButton {
+                    property <color> base: card.status == "playing" ? #dc2626 : !card.installed ? #06b6d4 : #10b981;
+                    h: 32px;
+                    radius: 8px;
+                    pad-x: 16px;
+                    weight: 700;
+                    fill: base;
+                    fill-hover: base.brighter(0.15);
+                    stroke: transparent;
+                    fg: card.status == "playing" ? #ffffff : #020617;
+                    icon: card.status == "playing" ? @image-url("icons/square-fill.svg") : !card.installed ? @image-url("icons/download.svg") : @image-url("icons/play-fill.svg");
+                    text: card.status == "playing" ? Desk.t("game.btn.stop") : !card.installed ? Desk.t("game.btn.install") : Desk.t("game.btn.launch");
+                    right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                    clicked => {
+                        if (card.status == "playing") { Desk.stop(card.id); }
+                        else if (!card.installed) { Desk.install(card.id); }
+                        else { Desk.play(card.id); }
+                    }
+                }
+            }
+            if card.installed: VerticalLayout {
+                alignment: center;
+                DButton {
+                    icon: @image-url("icons/settings.svg");
+                    pad-x: 8px;
+                    h: 32px;
+                    radius: 8px;
+                    fill: Theme.border.with-alpha(0.5);
+                    stroke: transparent;
+                    icon-tint: Theme.text2;
+                    clicked => { Desk.game-settings(card.id); }
+                    right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                }
+            }
+            if card.installed: VerticalLayout {
+                alignment: center;
+                DButton {
+                    icon: @image-url("icons/trash-2.svg");
+                    pad-x: 8px;
+                    h: 32px;
+                    radius: 8px;
+                    fill: #450a0a66;
+                    fill-hover: #7f1d1d99;
+                    stroke: transparent;
+                    icon-tint: #f87171;
+                    clicked => { Desk.remove(card.id); }
+                    right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                }
+            }
+        }
+    }
+    }
+}
+
+component SectionHeader inherits Rectangle {
+    in property <DSection> sec;
+    height: 50px;
+    HorizontalLayout {
+        y: 16px;
+        height: 26px;
+        spacing: 12px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                size: 20px;
+                source: sec.kind == 1 ? @image-url("icons/download-cloud.svg") : sec.kind == 2 ? @image-url("icons/cloud.svg") : @image-url("icons/joystick.svg");
+                tint: sec.kind == 1 ? #34d399 : sec.kind == 2 ? Theme.text2 : Theme.accent;
+            }
+        }
+        Text { text: sec.label; color: Theme.text; font-size: 12px; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: sc.preferred-width + 16px;
+                border-radius: 9px;
+                background: Theme.bg2;
+                border-width: 1px;
+                border-color: Theme.border;
+                sc := Text { text: sec.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        if sec.sub != "": Text { text: sec.sub; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+component StatTile inherits Rectangle {
+    in property <DStat> stat;
+    in property <bool> active;
+    height: 74px;
+    border-radius: 12px;
+    background: active ? Theme.accent.with-alpha(0.14) : Theme.bg2.with-alpha(0.6);
+    border-width: 1px;
+    border-color: active ? Theme.accent : ta.has-hover && stat.range > 0 ? Theme.accent.with-alpha(0.5) : Theme.border;
+    ta := TouchArea {
+        enabled: stat.range > 0;
+        mouse-cursor: stat.range > 0 ? pointer : default;
+        clicked => { Desk.page-range(stat.range); }
+    }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 2px;
+        alignment: start;
+        Text { text: stat.label; color: Theme.text2; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; overflow: elide; }
+        Text { text: stat.value; color: Theme.text; font-family: Theme.display-font; font-size: 18px; font-weight: 700; overflow: elide; }
+        if stat.sub != "": Text { text: stat.sub; color: Theme.text2; font-size: 10px; overflow: elide; }
+    }
+}
+
+component Panel inherits Rectangle {
+    border-radius: 16px;
+    background: Theme.bg2.with-alpha(0.78);
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+component LinkText inherits Text {
+    callback clicked();
+    color: Theme.accent;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-alignment: center;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+// Un rând din meniurile contextuale / dropdown (hover: fundalul accentului, text alb)
+component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> icon-tint: Theme.text2;
+    in property <bool> has-icon: true;
+    in property <bool> danger: false;
+    in property <bool> submenu: false;
+    in property <string> trailing;
+    in property <bool> open: false;
+    // textul trece pe al doilea rând dacă nu încape (meniul Add Game)
+    in property <bool> wrap: false;
+    in property <int> weight: 500;
+    callback clicked();
+    callback hovered();
+    height: max(32px, ml.preferred-height);
+    border-radius: 8px;
+    background: ta.has-hover || open ? (danger ? #dc2626 : Theme.accent) : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => { if (self.has-hover) { root.hovered(); } }
+    }
+    ml := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        if has-icon: VerticalLayout {
+            alignment: center;
+            Icon { source: icon; tint: danger && ta.has-hover ? #ffffff : icon-tint; size: 16px; }
+        }
+        Text {
+            text: root.text;
+            color: ta.has-hover || open ? #ffffff : danger ? #f87171 : Theme.text;
+            font-size: 12px;
+            font-weight: root.weight;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: root.wrap ? word-wrap : no-wrap;
+            overflow: root.wrap ? clip : elide;
+        }
+        if trailing != "": Text { text: trailing; color: ta.has-hover ? #ffffff : Theme.text2; font-family: Theme.mono-font; font-size: 10px; vertical-alignment: center; }
+        if submenu: VerticalLayout { alignment: center; Icon { source: @image-url("icons/chevron-right.svg"); tint: ta.has-hover || open ? #ffffff : Theme.text2; size: 14px; } }
+    }
+}
+
+component MenuSep inherits Rectangle {
+    height: 9px;
+    Rectangle { y: 4px; height: 1px; background: Theme.border; }
+}
+
+// glass-panel rounded-xl border p-1.5 shadow-2xl
+component MenuPanel inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.bg2.with-alpha(0.97);
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-offset-y: 25px;
+    drop-shadow-blur: 50px;
+    drop-shadow-color: #00000059;
+    TouchArea { }
+}
+
+// Butoanele din ferestre: secundar (bg-slate-800), principal (accent), roșu, verde
+component ModalButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    // 0 secundar, 1 accent, 2 roșu, 3 verde
+    in property <int> kind: 0;
+    in property <length> pad-x: 16px;
+    in property <length> radius: 12px;
+    callback clicked();
+    property <color> base: kind == 1 ? Theme.accent : kind == 2 ? #dc2626 : kind == 3 ? #059669 : Theme.accent.with-alpha(0.14);
+    height: 32px;
+    width: bl.preferred-width;
+    border-radius: radius;
+    background: !ta.has-hover ? base : kind == 0 ? Theme.accent.with-alpha(0.25) : kind == 2 ? #ef4444 : kind == 3 ? #10b981 : Theme.accent.brighter(0.12);
+    drop-shadow-offset-y: kind == 0 ? 0px : 4px;
+    drop-shadow-blur: kind == 0 ? 0px : 16px;
+    drop-shadow-color: kind == 1 ? Theme.accent.with-alpha(0.32) : #0000004d;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    bl := HorizontalLayout {
+        padding-left: pad-x;
+        padding-right: pad-x;
+        spacing: 6px;
+        if has-icon: VerticalLayout { alignment: center; Icon { source: icon; tint: kind == 0 ? Theme.text : #ffffff; size: 16px; } }
+        Text { text: root.text; color: kind == 0 ? Theme.text : #ffffff; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+    }
+}
+
+// .modal-overlay + .modal-box.glass-panel: fundalul întunecat și caseta centrată
+component ModalShell inherits Rectangle {
+    in property <length> box-w: 448px;
+    in property <length> box-h;
+    callback close();
+    // fără blur în Slint: fundalul e mai opac decât în aplicație (55% + blur 16px)
+    background: Theme.bg.with-alpha(0.9);
+    TouchArea {
+        clicked => { root.close(); }
+        scroll-event(e) => { accept }
+    }
+    box := Rectangle {
+        width: min(root.box-w, root.width - 32px);
+        height: min(root.box-h, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 16px;
+        background: Theme.bg2.with-alpha(0.97);
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-offset-y: 25px;
+        drop-shadow-blur: 50px;
+        drop-shadow-color: #00000059;
+        clip: true;
+        TouchArea { scroll-event(e) => { accept } }
+        @children
+    }
+}
+
+// Antetul unei ferestre: iconiță + titlu, X, linia de dedesubt (border-b pb-3)
+component ModalHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    in property <image> icon;
+    in property <color> icon-tint: Theme.accent;
+    in property <length> title-size: 16px;
+    in property <bool> line: true;
+    callback close();
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout { alignment: center; Icon { source: icon; tint: icon-tint; size: 20px; } }
+        Text { text: title; color: Theme.text; font-size: title-size; font-weight: 800; vertical-alignment: center; }
+        if sub != "": Text { text: sub; color: Theme.text2; font-size: title-size; font-weight: 500; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if sub == "": Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 8px;
+                background: xa.has-hover ? Theme.accent.with-alpha(0.14) : transparent;
+                Icon { source: @image-url("icons/x.svg"); tint: xa.has-hover ? Theme.text : Theme.text2; size: 20px; }
+                xa := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+            }
+        }
+    }
+    if line: Rectangle { height: 1px; background: Theme.border; }
+}
+
+component CheckBox inherits Rectangle {
+    in-out property <bool> checked;
+    in property <color> on-color: #dc2626;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: checked ? on-color : #ffffff;
+    border-width: 1px;
+    border-color: checked ? on-color : #767676;
+    if checked: Icon { source: @image-url("icons/check.svg"); tint: #ffffff; size: 12px; }
+}
+
+export component DesktopView inherits Rectangle {
+    background: Theme.bg;
+    forward-focus: dfs;
+
+    property <length> header-h: 64px;
+    property <length> side-w: 256px;
+    property <int> cols: root.width < 640px ? 2 : root.width < 768px ? 3 : root.width < 1024px ? 4 : root.width < 1280px ? 5 : 6;
+    property <int> recent-cols: root.width < 1280px ? 2 : 4;
+
+    dfs := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape && Desk.page-open) { Desk.page-back(); return accept; }
+            if (event.modifiers.control && (event.text == "f" || event.text == "F")) { search-input.focus(); return accept; }
+            reject
+        }
+    }
+
+    // ------------------------------------------------------------------ bara de sus
+    Rectangle {
+        y: 0;
+        height: header-h;
+        background: Theme.bg2.with-alpha(0.78);
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border.with-alpha(0.6); }
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 16px;
+            Rectangle {
+                horizontal-stretch: 0;
+                width: logo-lay.preferred-width;
+                TouchArea { mouse-cursor: pointer; clicked => { Desk.about-app(); } }
+                logo-lay := HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Logo { width: 36px; height: 36px; border-radius: 12px; } }
+                    HorizontalLayout {
+                        spacing: 0px;
+                        Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 20px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
+                        Text { text: "DECK"; color: Theme.accent2; font-family: Theme.display-font; font-size: 20px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                DButton {
+                    h: 34px;
+                    radius: 8px;
+                    pad-x: 10px;
+                    icon-size: 14px;
+                    icon: @image-url("icons/info.svg");
+                    icon-tint: Theme.accent;
+                    text: Desk.version;
+                    fg: Theme.accent;
+                    fill: Theme.accent.with-alpha(0.15);
+                    fill-hover: Theme.accent.with-alpha(0.25);
+                    stroke: Theme.accent.with-alpha(0.35);
+                    weight: 400;
+                    font-size: 11px;
+                    mono: true;
+                    clicked => { Desk.about-app(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                // grupul Add Game, cu umbra accentului (#top-bar [class*="shadow-indigo"])
+                add-anchor := Rectangle {
+                width: ag.preferred-width;
+                height: 32px;
+                border-radius: 12px;
+                background: Theme.accent;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: Theme.accent.with-alpha(0.35);
+                ag := HorizontalLayout {
+                    spacing: 0px;
+                    DButton {
+                        h: 32px;
+                        radius: 0px;
+                        icon: @image-url("icons/plus.svg");
+                        text: Desk.t("top.add_game");
+                        fg: #ffffff;
+                        fill: Theme.accent;
+                        fill-hover: Theme.accent.brighter(0.12);
+                        stroke: transparent;
+                        weight: 700;
+                        pad-x: 14px;
+                        border-top-left-radius: 12px;
+                        border-bottom-left-radius: 12px;
+                        clicked => { Desk.add-game(false); }
+                    }
+                    Rectangle { width: 1px; background: Theme.accent.darker(0.2); }
+                    DButton {
+                        h: 32px;
+                        radius: 0px;
+                        icon: @image-url("icons/chevron-down.svg");
+                        icon-size: 14px;
+                        fg: #ffffff;
+                        fill: Theme.accent;
+                        fill-hover: Theme.accent.brighter(0.15);
+                        stroke: transparent;
+                        pad-x: 10px;
+                        border-top-right-radius: 12px;
+                        border-bottom-right-radius: 12px;
+                        clicked => { Desk.add-menu = !Desk.add-menu; }
+                    }
+                }
+                }
+            }
+
+            // Căutarea
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                padding-left: 8px;
+                padding-right: 8px;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    // flex-1 max-w-md
+                    preferred-width: 448px;
+                    min-width: 160px;
+                    Rectangle {
+                        height: 34px;
+                        border-radius: 17px;
+                        background: Theme.bg2.with-alpha(0.9);
+                        border-width: 1px;
+                        border-color: search-input.has-focus ? Theme.accent : Theme.border;
+                        Icon { x: 14px; source: @image-url("icons/search.svg"); tint: Theme.text2; size: 16px; }
+                        TouchArea { mouse-cursor: text; clicked => { search-input.focus(); } }
+                        search-input := TextInput {
+                            x: 40px;
+                            width: parent.width - 40px - 32px;
+                            height: parent.height;
+                            text <=> Desk.query;
+                            color: Theme.text;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            selection-background-color: Theme.accent.with-alpha(0.4);
+                            edited => { Desk.query-edited(self.text); }
+                            key-pressed(event) => {
+                                if (event.text == Key.Escape) {
+                                    Desk.query = "";
+                                    Desk.query-edited("");
+                                    dfs.focus();
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                        if Desk.query == "": Text {
+                            x: 40px;
+                            text: Desk.t("top.search_placeholder");
+                            color: Theme.text2;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        if Desk.query != "": Rectangle {
+                            x: parent.width - 30px;
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: xa.has-hover ? Theme.border : transparent;
+                            Icon { source: @image-url("icons/x.svg"); tint: Theme.text2; size: 14px; }
+                            xa := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Desk.query = ""; Desk.query-edited(""); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                horizontal-stretch: 0;
+                VerticalLayout {
+                    alignment: center;
+                    DButton {
+                        h: 34px;
+                        icon: @image-url("icons/palette.svg");
+                        icon-tint: Theme.accent;
+                        text: Desk.t("top.theme_centre");
+                        fill: Theme.bg2.with-alpha(0.92);
+                        fill-hover: Theme.accent.with-alpha(0.25);
+                        clicked => { Desk.theme-centre(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 30px;
+                        width: rm.preferred-width;
+                        border-radius: 12px;
+                        background: Theme.bg2.with-alpha(0.92);
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        rm := HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout { alignment: center; Icon { source: @image-url("icons/cpu.svg"); tint: Theme.accent; size: 16px; } }
+                                Text { text: Desk.cpu; color: Theme.text; font-family: Theme.mono-font; font-size: 12px; vertical-alignment: center; }
+                            }
+                            Text { text: "|"; color: Theme.border; font-size: 12px; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout { alignment: center; Icon { source: @image-url("icons/hard-drive.svg"); tint: Theme.accent; size: 16px; } }
+                                Text { text: Desk.ram; color: Theme.text; font-family: Theme.mono-font; font-size: 12px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    DButton {
+                        h: 34px;
+                        pad-x: 16px;
+                        icon: @image-url("icons/tv.svg");
+                        text: Desk.t("top.big_picture");
+                        fg: #ffffff;
+                        weight: 700;
+                        // #btn-toggle-mode: gradient glow → accent, cu umbra glow-ului
+                        fill: @linear-gradient(135deg, Theme.glow 0%, Theme.accent 100%);
+                        fill-hover: @linear-gradient(135deg, Theme.glow.brighter(0.12) 0%, Theme.accent.brighter(0.12) 100%);
+                        stroke: Theme.glow.with-alpha(0.4);
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-blur: 16px;
+                        drop-shadow-color: Theme.glow.with-alpha(0.35);
+                        clicked => { Desk.big-picture(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ bara laterală
+    Rectangle {
+        x: 0;
+        y: header-h;
+        width: side-w;
+        height: root.height - header-h;
+        background: Theme.bg2.with-alpha(0.78);
+        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+
+        side-flick := Flickable {
+            y: 0;
+            width: parent.width - 1px;
+            height: parent.height - dl-box.height - 32px;
+            content-height: side-lay.preferred-height;
+            side-lay := VerticalLayout {
+                padding: 16px;
+                padding-bottom: 8px;
+                spacing: 24px;
+                alignment: start;
+                VerticalLayout {
+                    spacing: 4px;
+                    GroupLabel { text: Desk.t("sidebar.library"); }
+                    SideItem {
+                        text: Desk.t("sidebar.installed");
+                        icon: @image-url("icons/download-cloud.svg");
+                        icon-tint: #34d399;
+                        count: Desk.count-installed;
+                        active: Desk.nav == "installed";
+                        clicked => { Desk.nav-to("installed"); }
+                    }
+                    SideItem {
+                        text: Desk.t("sidebar.favorites");
+                        icon: @image-url("icons/star-line.svg");
+                        icon-tint: #fbbf24;
+                        count: Desk.count-favorites;
+                        active: Desk.nav == "favorites";
+                        clicked => { Desk.nav-to("favorites"); }
+                    }
+                    SideItem {
+                        text: Desk.t("sidebar.hidden");
+                        icon: @image-url("icons/eye-off.svg");
+                        icon-tint: Theme.text2;
+                        count: Desk.count-hidden;
+                        pill-count: true;
+                        active: Desk.nav == "hidden";
+                        clicked => { Desk.nav-to("hidden"); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    SourceItem {
+                        text: "Steam";
+                        icon: @image-url("icons/disc.svg");
+                        tint: #38bdf8;
+                        action-fg: #38bdf8;
+                        action-hover: #0284c7;
+                        count: Desk.src-counts[0];
+                        action: Desk.t("sidebar.connect");
+                        action-icon: @image-url("icons/key.svg");
+                        active: Desk.nav == "steam";
+                        clicked => { Desk.nav-to("steam"); }
+                        action-clicked => { Desk.source-action("steam"); }
+                    }
+                    SourceItem {
+                        text: "Epic Games";
+                        icon: @image-url("icons/shield.svg");
+                        tint: #c084fc;
+                        count: Desk.src-counts[1];
+                        action: Desk.t("sidebar.login");
+                        action-icon: @image-url("icons/key.svg");
+                        active: Desk.nav == "epic";
+                        clicked => { Desk.nav-to("epic"); }
+                        action-clicked => { Desk.source-action("epic"); }
+                    }
+                    SourceItem {
+                        text: "GOG Galaxy";
+                        icon: @image-url("icons/box.svg");
+                        tint: #f472b6;
+                        count: Desk.src-counts[2];
+                        action: Desk.t("sidebar.login");
+                        action-icon: @image-url("icons/key.svg");
+                        active: Desk.nav == "gog";
+                        clicked => { Desk.nav-to("gog"); }
+                        action-clicked => { Desk.source-action("gog"); }
+                    }
+                    SourceItem {
+                        text: "Lutris / Wine";
+                        icon: @image-url("icons/wine.svg");
+                        tint: #fbbf24;
+                        count: Desk.src-counts[3];
+                        action: Desk.t("sidebar.scan");
+                        action-icon: @image-url("icons/folder-search.svg");
+                        active: Desk.nav == "lutris";
+                        clicked => { Desk.nav-to("lutris"); }
+                        action-clicked => { Desk.source-action("lutris"); }
+                    }
+                    SourceItem {
+                        text: Desk.t("sidebar.emulation");
+                        icon: @image-url("icons/joystick.svg");
+                        tint: #fb923c;
+                        action-fg: #fb923c;
+                        count: Desk.src-counts[4];
+                        action: Desk.t("sidebar.emu_setup");
+                        action-icon: @image-url("icons/settings-2.svg");
+                        active: Desk.nav == "emulator";
+                        clicked => { Desk.nav-to("emulator"); }
+                        action-clicked => { Desk.source-action("emulator"); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    GroupLabel { text: Desk.t("sidebar.collections"); }
+                    if Desk.tags.length == 0: HorizontalLayout {
+                        padding-left: 12px;
+                        Text {
+                            text: Desk.t("sidebar.no_collections");
+                            color: Theme.text2.with-alpha(0.7);
+                            font-size: 11px;
+                            font-italic: true;
+                        }
+                    }
+                    for tag in Desk.tags: Rectangle {
+                        property <bool> on: Desk.nav == "tag:" + tag.name;
+                        height: 28px;
+                        border-radius: 8px;
+                        background: on ? Theme.accent.with-alpha(0.18) : tta.has-hover ? Theme.border.with-alpha(0.4) : transparent;
+                        tta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Desk.nav-to(on ? "installed" : "tag:" + tag.name); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/tag.svg"); tint: #f472b6; size: 14px; } }
+                            Text { text: tag.name; color: on ? Theme.accent : Theme.text; font-size: 12px; font-weight: on ? 700 : 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: tag.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10px; vertical-alignment: center; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    GroupLabel { text: Desk.t("sidebar.management"); }
+                    ManageItem { text: Desk.t("sidebar.dashboard"); icon: @image-url("icons/bar-chart-3.svg"); clicked => { Desk.manage("dashboard"); } }
+                    ManageItem { text: Desk.t("sidebar.runner_manager"); icon: @image-url("icons/cpu.svg"); clicked => { Desk.manage("runners"); } }
+                    ManageItem { text: Desk.t("sidebar.emulator_manager"); icon: @image-url("icons/joystick.svg"); clicked => { Desk.manage("emulators"); } }
+                    ManageItem { text: Desk.t("sidebar.launcher_config"); icon: @image-url("icons/sliders.svg"); clicked => { Desk.manage("config"); } }
+                }
+            }
+        }
+
+        // Descărcările
+        dl-box := Rectangle {
+            x: 16px;
+            y: parent.height - 16px - self.height;
+            width: parent.width - 32px;
+            height: Desk.dl-progress >= 0 ? 84px : 48px;
+            border-radius: 12px;
+            background: Theme.bg2.with-alpha(0.92);
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout { alignment: center; Icon { source: @image-url("icons/download.svg"); tint: Theme.accent; size: 14px; } }
+                    Text { text: Desk.t("sidebar.downloads"); color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text {
+                        text: Desk.dl-progress >= 0 ? round(Desk.dl-progress * 100) + "%" : Desk.t("sidebar.idle");
+                        color: Desk.dl-progress >= 0 ? Theme.accent2 : Theme.text2;
+                        font-size: 12px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                }
+                if Desk.dl-progress >= 0: Text { text: Desk.dl-title; color: Theme.text; font-size: 12px; font-weight: 500; overflow: elide; }
+                if Desk.dl-progress >= 0: Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.border;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * max(0, min(1, Desk.dl-progress));
+                        border-radius: 3px;
+                        background: @linear-gradient(90deg, Theme.accent2 0%, Theme.glow 100%);
+                        animate width { duration: 300ms; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ zona principală
+    main := Rectangle {
+        x: side-w;
+        y: header-h;
+        width: root.width - side-w;
+        height: root.height - header-h;
+        background: Theme.bg;
+
+        property <length> content-w: self.width - 48px;
+        property <length> gap: 24px;
+        property <length> card-w: (content-w - gap * (cols - 1)) / cols;
+        property <length> cover-h: card-w * 4 / 3;
+        property <length> vh: Desk.page-open ? page-flick.content-height : lib-flick.content-height;
+        property <length> vy: Desk.page-open ? page-flick.content-y : lib-flick.content-y;
+
+        // Pattern-ul temei (#desktop-mode-view main: background-image), fix față de derulare
+        if Theme.has-pattern: Image {
+            width: parent.width;
+            height: parent.height;
+            source: Theme.pattern;
+            horizontal-tiling: repeat;
+            vertical-tiling: repeat;
+        }
+
+        lib-flick := Flickable {
+            visible: !Desk.page-open;
+            content-height: lib-lay.preferred-height;
+            lib-lay := VerticalLayout {
+                alignment: start;
+                // Antetul bibliotecii
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 24px;
+                    padding-bottom: 12px;
+                    spacing: 12px;
+                    Text { text: Desk.lib-title; color: Theme.text; font-size: 24px; font-weight: 900; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            alignment: start;
+                            Rectangle {
+                                height: 22px;
+                                width: lc.preferred-width + 20px;
+                                border-radius: 11px;
+                                background: Theme.bg2;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                lc := Text { text: Desk.lib-count; color: Theme.text2; font-family: Theme.mono-font; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                    // Sortarea
+                    VerticalLayout {
+                        alignment: center;
+                        sort-btn := DButton {
+                            property <[string]> labels: [
+                                Desk.t("lib.sort.name_asc"),
+                                Desk.t("lib.sort.name_desc"),
+                                Desk.t("lib.sort.source_asc"),
+                                Desk.t("lib.sort.source_desc"),
+                                Desk.t("lib.sort.last_played"),
+                                Desk.t("lib.sort.playtime"),
+                            ];
+                            h: 36px;
+                            has-icon: false;
+                            text: labels[Desk.sort] + "   ⌄";
+                            weight: 500;
+                            pad-x: 14px;
+                            fill: Theme.bg2;
+                            clicked => { sort-popup.show(); }
+                            sort-popup := PopupWindow {
+                                x: 0;
+                                y: parent.height + 6px;
+                                width: 220px;
+                                height: 6 * 32px + 10px;
+                                Rectangle {
+                                    border-radius: 12px;
+                                    background: Theme.bg2;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                }
+                                VerticalLayout {
+                                    padding: 6px;
+                                    spacing: 2px;
+                                    for label[i] in sort-btn.labels: Rectangle {
+                                        height: 30px;
+                                        border-radius: 8px;
+                                        background: Desk.sort == i ? Theme.accent : sa.has-hover ? Theme.border : transparent;
+                                        sa := TouchArea { clicked => { Desk.set-sort(i); } }
+                                        Text { x: 12px; text: label; color: Desk.sort == i ? #ffffff : Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 42px;
+                            width: 82px;
+                            border-radius: 12px;
+                            background: Theme.bg2;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding: 4px;
+                                spacing: 2px;
+                                for v[i] in [true, false]: Rectangle {
+                                    border-radius: 8px;
+                                    background: Desk.grid == v ? Theme.accent.with-alpha(0.2) : transparent;
+                                    Icon {
+                                        source: v ? @image-url("icons/layout-grid.svg") : @image-url("icons/list.svg");
+                                        tint: Desk.grid == v ? Theme.accent : vt.has-hover ? Theme.text : Theme.text2;
+                                        size: 16px;
+                                    }
+                                    vt := TouchArea { mouse-cursor: pointer; clicked => { Desk.set-grid(v); } }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 8px;
+                    padding-bottom: 24px;
+                    spacing: 0px;
+
+                    // „Continue playing”
+                    if Desk.recent.length > 0: VerticalLayout {
+                        padding-bottom: 32px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/history.svg"); tint: Theme.accent2; size: 20px; } }
+                            Text { text: Desk.t("lib.continue_playing").to-uppercase(); color: Theme.text2; font-size: 12px; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
+                        }
+                        Rectangle {
+                            property <length> rw: (main.content-w - 16px * (recent-cols - 1)) / recent-cols;
+                            height: ceil(Desk.recent.length / recent-cols) * (144px + 16px) - 16px;
+                            for r[i] in Desk.recent: Rectangle {
+                                x: mod(i, recent-cols) * (parent.rw + 16px);
+                                y: floor(i / recent-cols) * (144px + 16px);
+                                width: parent.rw;
+                                height: 144px;
+                                border-radius: 16px;
+                                border-width: 1px;
+                                border-color: ra.has-hover ? Theme.accent.with-alpha(0.55) : Theme.border;
+                                clip: true;
+                                background: Theme.bg2;
+                                ra := TouchArea { mouse-cursor: pointer; clicked => { Desk.open-game(r.id); }
+                                pointer-event(e) => {
+                                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                                        Desk.context-menu(r.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                    }
+                                }
+                                if r.has-art: CoverImage {
+                                    source: r.art;
+                                    focus-y: 0.35;
+                                    zoom: ra.has-hover ? 1.05 : 1;
+                                    animate zoom { duration: 300ms; easing: ease-out; }
+                                }
+                                // .continue-shade
+                                Rectangle { background: @linear-gradient(90deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0.5) 55%, Theme.bg.with-alpha(0.05) 100%); }
+                                VerticalLayout {
+                                    x: 16px;
+                                    y: parent.height - 12px - self.height;
+                                    width: parent.width - 16px - 64px;
+                                    height: self.preferred-height;
+                                    spacing: 4px;
+                                    Text { text: r.title; color: Theme.text; font-family: Theme.display-font; font-size: 16px; font-weight: 700; wrap: word-wrap; overflow: elide; max-height: 42px; }
+                                    Text { text: r.meta; color: Theme.text2; font-size: 11px; overflow: elide; }
+                                }
+                                Rectangle {
+                                    x: parent.width - 12px - 44px;
+                                    y: parent.height - 12px - 44px;
+                                    width: 44px;
+                                    height: 44px;
+                                    border-radius: 22px;
+                                    property <color> base: r.playing ? #dc2626 : #10b981;
+                                    background: rpa.has-hover ? base.brighter(0.15) : base;
+                                    drop-shadow-blur: 18px;
+                                    drop-shadow-color: base.with-alpha(0.35);
+                                    Icon {
+                                        source: r.playing ? @image-url("icons/square-fill.svg") : @image-url("icons/play-fill.svg");
+                                        tint: r.playing ? #ffffff : #020617;
+                                        size: r.playing ? 16px : 20px;
+                                    }
+                                    rpa := TouchArea {
+                                        mouse-cursor: pointer;
+                                        pointer-event(e) => {
+                                            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                                                Desk.context-menu(r.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                            }
+                                        }
+                                        clicked => {
+                                            if (r.playing) { Desk.stop(r.id); } else { Desk.play(r.id); }
+                                        }
+                                    }
+                                }
+                                }
+                            }
+                        }
+                    }
+
+                    if Desk.sections.length == 0: VerticalLayout {
+                        padding-top: 80px;
+                        padding-bottom: 80px;
+                        spacing: 8px;
+                        alignment: center;
+                        HorizontalLayout { alignment: center; Icon { source: @image-url("icons/folder-open.svg"); tint: Theme.text2.with-alpha(0.5); size: 40px; } }
+                        Text { text: Desk.empty; color: Theme.text2; font-size: 14px; font-weight: 500; horizontal-alignment: center; }
+                    }
+
+                    secs := VerticalLayout {
+                        spacing: 4px;
+                        for sec in Desk.sections: s := VerticalLayout {
+                            spacing: 4px;
+                            if sec.kind != 0: SectionHeader { sec: sec; }
+                            g := Rectangle {
+                                property <length> item-h: Desk.grid ? main.cover-h + 84px + (sec.has-tags ? 26px : 0px) : 88px;
+                                property <length> row-gap: Desk.grid ? main.gap : 10px;
+                                property <int> per-row: Desk.grid ? cols : 1;
+                                height: sec.cards.length == 0 ? 0px : ceil(sec.cards.length / per-row) * (item-h + row-gap) - row-gap + (sec.kind != 0 ? 8px : 0px);
+                                for c[i] in sec.cards: Rectangle {
+                                    x: Desk.grid ? mod(i, cols) * (main.card-w + main.gap) : 0px;
+                                    y: (sec.kind != 0 ? 8px : 0px) + floor(i / g.per-row) * (g.item-h + g.row-gap);
+                                    width: Desk.grid ? main.card-w : g.width;
+                                    height: g.item-h;
+                                    // Coperta se cere doar când cardul ajunge pe ecran
+                                    property <length> top: lib-lay.y + secs.y + s.y + g.y + self.y + lib-flick.content-y + 32px;
+                                    property <bool> in-view: top < lib-flick.height + 600px && top + self.height > -600px;
+                                    init => {
+                                        if (self.in-view && !c.has-cover) { Desk.need-cover(c.id); }
+                                    }
+                                    changed in-view => {
+                                        if (self.in-view && !c.has-cover) { Desk.need-cover(c.id); }
+                                    }
+                                    if Desk.grid: GridCard { card: c; cover-h: main.cover-h; height: g.item-h - (sec.has-tags && c.tags.length == 0 ? 26px : 0px); y: 0; }
+                                    if !Desk.grid: ListRow { card: c; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ pagina jocului
+        page-flick := Flickable {
+            visible: Desk.page-open;
+            content-height: page-lay.preferred-height;
+            page-lay := VerticalLayout {
+                padding: 24px;
+                spacing: 24px;
+                alignment: start;
+
+                // Eroul
+                Rectangle {
+                    height: 288px;
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+                    background: Theme.bg2;
+                    if Desk.p-has-art: CoverImage { source: Desk.p-art; focus-y: 0.3; }
+                    // .gp-hero-shade
+                    Rectangle { background: @linear-gradient(0deg, Theme.bg.with-alpha(0.95) 0%, Theme.bg.with-alpha(0.55) 50%, Theme.bg.with-alpha(0.15) 100%); }
+                    Rectangle { background: @linear-gradient(90deg, Theme.bg.with-alpha(0.8) 0%, Theme.bg.with-alpha(0) 65%); }
+                    VerticalLayout {
+                        x: 24px;
+                        y: parent.height - 20px - self.height;
+                        width: parent.width - 48px;
+                        height: self.preferred-height;
+                        spacing: 0px;
+                        HorizontalLayout {
+                            alignment: start;
+                            padding-bottom: 12px;
+                            ArtButton {
+                                h: 30px;
+                                radius: 8px;
+                                icon: @image-url("icons/arrow-left.svg");
+                                icon-size: 14px;
+                                text: Desk.t("gp.back");
+                                weight: 700;
+                                clicked => { Desk.page-back(); }
+                            }
+                        }
+                        Text {
+                            text: Desk.p-title;
+                            color: Theme.text;
+                            font-family: Theme.display-font;
+                            font-size: 48px;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-height: 110px;
+                        }
+                        HorizontalLayout {
+                            padding-top: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            if Desk.p-action == "installing": Rectangle {
+                                height: 46px;
+                                width: pil.preferred-width;
+                                border-radius: 12px;
+                                background: #06b6d426;
+                                border-width: 1px;
+                                border-color: #06b6d466;
+                                pil := HorizontalLayout {
+                                    padding-left: 28px;
+                                    padding-right: 28px;
+                                    spacing: 10px;
+                                    VerticalLayout { alignment: center; Spinner { size: 16px; tint: #67e8f9; } }
+                                    Text { text: Desk.p-action-label; color: #67e8f9; font-size: 14px; font-weight: 900; vertical-alignment: center; }
+                                }
+                            }
+                            if Desk.p-action != "installing": DButton {
+                                property <color> base: Desk.p-action == "stop" ? #dc2626 : Desk.p-action == "install" ? #06b6d4 : #10b981;
+                                h: 46px;
+                                pad-x: Desk.p-action == "play" ? 32px : 28px;
+                                fill: base;
+                                fill-hover: base.brighter(0.15);
+                                stroke: transparent;
+                                fg: Desk.p-action == "stop" ? #ffffff : #020617;
+                                font-size: 14px;
+                                weight: 900;
+                                drop-shadow-blur: 22px;
+                                drop-shadow-color: base.with-alpha(0.3);
+                                icon: Desk.p-action == "stop" ? @image-url("icons/square-fill.svg") : Desk.p-action == "install" ? @image-url("icons/download.svg") : @image-url("icons/play-fill.svg");
+                                text: Desk.p-action-label;
+                                clicked => {
+                                    if (Desk.p-action == "stop") { Desk.stop(Desk.p-id); }
+                                    else if (Desk.p-action == "install") { Desk.install(Desk.p-id); }
+                                    else { Desk.play(Desk.p-id); }
+                                }
+                            }
+                            ArtButton {
+                                h: 46px;
+                                pad-x: 14px;
+                                font-size: 14px;
+                                weight: 700;
+                                icon: @image-url("icons/settings.svg");
+                                text: Desk.t("gp.settings");
+                                clicked => { Desk.game-settings(Desk.p-id); }
+                            }
+                            if Desk.p-installed: ArtButton {
+                                h: 46px;
+                                pad-x: 14px;
+                                icon: @image-url("icons/folder-open.svg");
+                                clicked => { Desk.page-folder(); }
+                            }
+                            more-btn := ArtButton {
+                                h: 46px;
+                                pad-x: 14px;
+                                icon: @image-url("icons/more-horizontal.svg");
+                                clicked => { Desk.context-menu(Desk.p-id, more-btn.absolute-position.x, more-btn.absolute-position.y + more-btn.height + 6px); }
+                            }
+                            for chip in Desk.p-chips: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: chip.kind == 1 ? 28px : 26px;
+                                    width: chl.preferred-width;
+                                    border-radius: 8px;
+                                    background: chip.kind == 0 || chip.kind == 3 ? Theme.bg.with-alpha(0.82) : chip.bg;
+                                    border-width: 1px;
+                                    border-color: chip.kind == 0 || chip.kind == 3 ? Theme.border : chip.border;
+                                    chl := HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 4px;
+                                        if chip.kind == 3: VerticalLayout { alignment: center; Icon { source: @image-url("icons/cpu.svg"); tint: Theme.accent2; size: 12px; } }
+                                        Text {
+                                            text: chip.text;
+                                            color: chip.kind == 0 || chip.kind == 3 ? Theme.text : chip.fg;
+                                            font-size: chip.kind == 1 ? 12px : chip.kind == 2 ? 10px : 11px;
+                                            font-weight: chip.kind == 1 || chip.kind == 2 ? 900 : 600;
+                                            letter-spacing: chip.kind == 1 || chip.kind == 2 ? 0.6px : 0px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Statisticile + Despre + Backup-uri
+                cols-lay := HorizontalLayout {
+                    // grid-cols-[1.6fr_1fr]
+                    property <length> w1: (main.width - 48px - 20px) * 1.6 / 2.6;
+                    spacing: 20px;
+                    alignment: start;
+                    Panel {
+                        width: cols-lay.w1;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 0px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                for st in Desk.p-stats: StatTile { stat: st; active: st.range > 0 && st.range == Desk.p-range; }
+                            }
+                            HorizontalLayout {
+                                padding-top: 20px;
+                                padding-bottom: 8px;
+                                Text { text: Desk.p-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+                                Text { text: Desk.p-days-played; color: Theme.text2; font-size: 11px; vertical-alignment: center; }
+                            }
+                            // Graficul (playChartHtml)
+                            chart := Rectangle {
+                                height: 112px;
+                                property <int> n: Desk.p-bars.length;
+                                property <length> bgap: n > 10 ? 3px : 8px;
+                                property <length> slot: (self.width - bgap * (n - 1)) / max(1, n);
+                                for b[i] in Desk.p-bars: Rectangle {
+                                    property <length> bw: n > 10 ? chart.slot : min(chart.slot, 48px);
+                                    x: i * (chart.slot + chart.bgap) + (chart.slot - self.bw) / 2;
+                                    width: bw;
+                                    property <length> bh: b.frac > 0 ? max(0.05, b.frac) * chart.height : 2px;
+                                    y: chart.height - bh;
+                                    height: bh;
+                                    border-top-left-radius: n > 10 ? 3px : 4px;
+                                    border-top-right-radius: n > 10 ? 3px : 4px;
+                                    background: b.frac > 0 ? @linear-gradient(0deg, Theme.accent 0%, Theme.glow 100%) : Theme.accent.with-alpha(0.15);
+                                }
+                            }
+                            Rectangle {
+                                height: 20px;
+                                for b[i] in Desk.p-bars: Text {
+                                    x: i * (chart.slot + chart.bgap) + chart.slot / 2 - 40px;
+                                    y: 6px;
+                                    width: 80px;
+                                    text: b.label;
+                                    color: Theme.text2;
+                                    font-family: Theme.mono-font;
+                                    font-size: 10px;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                            if Desk.p-no-sessions != "": Text {
+                                text: Desk.p-no-sessions;
+                                color: Theme.text2;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        width: main.width - 48px - 20px - cols-lay.w1;
+                        spacing: 20px;
+                        alignment: start;
+                        if Desk.about-state > 0: Panel {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Text { text: Desk.t("gp.about"); color: Theme.text; font-family: Theme.display-font; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+                                    if Desk.about-link != "": HorizontalLayout {
+                                        spacing: 4px;
+                                        LinkText { text: Desk.about-link; clicked => { Desk.about-open(); } }
+                                        VerticalLayout { alignment: center; Icon { source: @image-url("icons/external-link.svg"); tint: Theme.accent; size: 12px; } }
+                                    }
+                                }
+                                if Desk.about-state == 1: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12px; }
+                                if Desk.about-state == 2: Text { text: Desk.about-text; color: Theme.text; font-size: 14px; wrap: word-wrap; }
+                                if Desk.about-state == 2 && Desk.about-facts.length > 0: Rectangle { height: 1px; background: Theme.border; }
+                                if Desk.about-state == 2: VerticalLayout {
+                                    spacing: 6px;
+                                    for f in Desk.about-facts: HorizontalLayout {
+                                        spacing: 16px;
+                                        Text { text: f.k; color: Theme.text2; font-size: 12px; width: 110px; }
+                                        Text { text: f.v; color: Theme.text; font-size: 12px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+                                    }
+                                }
+                            }
+                        }
+                        Panel {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 0px;
+                                HorizontalLayout {
+                                    padding-bottom: 8px;
+                                    Text { text: Desk.t("gp.backups"); color: Theme.text; font-family: Theme.display-font; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+                                    LinkText { text: Desk.t("gp.manage"); clicked => { Desk.game-settings(Desk.p-id); } }
+                                }
+                                if Desk.backups-loading: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12px; }
+                                if !Desk.backups-loading && Desk.backups.length == 0: Text { text: Desk.t("backup_empty_list"); color: Theme.text2; font-size: 11px; }
+                                for b[i] in Desk.backups: VerticalLayout {
+                                    HorizontalLayout {
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: b.label; color: Theme.text; font-size: 12px; font-weight: 700; overflow: elide; }
+                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+                                        }
+                                        if Desk.can-backup: VerticalLayout {
+                                            alignment: center;
+                                            DButton {
+                                                h: 24px;
+                                                radius: 6px;
+                                                pad-x: 10px;
+                                                has-icon: false;
+                                                text: Desk.t("backup_restore_btn");
+                                                font-size: 11px;
+                                                weight: 700;
+                                                fg: #6ee7b7;
+                                                fill: #10b98126;
+                                                fill-hover: #10b9814d;
+                                                stroke: #10b98166;
+                                                clicked => { Desk.backup-restore(b.id); }
+                                            }
+                                        }
+                                    }
+                                    if i < Desk.backups.length - 1: Rectangle { height: 1px; background: Theme.border; }
+                                }
+                                if Desk.backups-more != "": Text { text: Desk.backups-more; color: Theme.text2; font-size: 11px; }
+                                if !Desk.backups-loading && Desk.can-backup: HorizontalLayout {
+                                    padding-top: 12px;
+                                    alignment: start;
+                                    DButton {
+                                        h: 32px;
+                                        radius: 8px;
+                                        pad-x: 14px;
+                                        icon: @image-url("icons/archive.svg");
+                                        icon-size: 14px;
+                                        text: Desk.t("gp.create_backup");
+                                        fg: #ffffff;
+                                        weight: 700;
+                                        fill: Theme.accent;
+                                        fill-hover: Theme.accent.brighter(0.15);
+                                        stroke: transparent;
+                                        clicked => { Desk.backup-create(); }
+                                    }
+                                }
+                                if !Desk.backups-loading && !Desk.can-backup: Text {
+                                    text: Desk.t("gp.no_save_path");
+                                    color: Theme.text2;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bara de derulare (subțire, ca în WebKitGTK)
+        if vh > self.height: Rectangle {
+            x: parent.width - 8px;
+            width: 6px;
+            height: max(40px, parent.height * parent.height / vh);
+            y: (parent.height - self.height) * (-vy / (vh - parent.height));
+            border-radius: 3px;
+            background: Theme.text2.with-alpha(thumb.has-hover || thumb.pressed ? 0.6 : 0.3);
+            thumb := TouchArea {
+                moved => {
+                    if (self.pressed) {
+                        if (Desk.page-open) {
+                            page-flick.content-y = max(page-flick.height - page-flick.content-height, min(0px, page-flick.content-y - (self.mouse-y - self.pressed-y) * vh / main.height));
+                        } else {
+                            lib-flick.content-y = max(lib-flick.height - lib-flick.content-height, min(0px, lib-flick.content-y - (self.mouse-y - self.pressed-y) * vh / main.height));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+
+    // ------------------------------------------------------------------ meniul „Add Game”
+    if Desk.add-menu: Rectangle {
+        TouchArea { clicked => { Desk.add-menu = false; } }
+        MenuPanel {
+            // right-0 sub grupul de butoane (w-52)
+            x: add-anchor.absolute-position.x + add-anchor.width - self.width - root.absolute-position.x;
+            y: header-h - 8px;
+            width: 208px;
+            height: am.preferred-height;
+            am := VerticalLayout {
+                padding: 6px;
+                MenuItem {
+                    text: Desk.t("top.install_exe");
+                    wrap: true;
+                    weight: 600;
+                    icon: @image-url("icons/download.svg");
+                    icon-tint: #34d399;
+                    clicked => { Desk.add-menu = false; Desk.add-game(true); }
+                }
+                MenuItem {
+                    text: Desk.t("top.scan_roms");
+                    wrap: true;
+                    weight: 600;
+                    icon: @image-url("icons/joystick.svg");
+                    icon-tint: #fb923c;
+                    clicked => { Desk.add-menu = false; Desk.source-action("emulator"); }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ meniul contextual al jocului
+    if Desk.ctx-open: Rectangle {
+        property <bool> wine-open: false;
+        TouchArea {
+            clicked => { Desk.ctx-open = false; }
+            scroll-event(e) => { accept }
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Desk.ctx-open = false; }
+            }
+        }
+        ctxm := MenuPanel {
+            width: 256px;
+            height: cl.preferred-height;
+            x: max(10px, Desk.ctx-x + self.width > root.width - 12px ? Desk.ctx-x - self.width : Desk.ctx-x);
+            y: max(10px, Desk.ctx-y + self.height > root.height - 12px ? Desk.ctx-y - self.height : Desk.ctx-y);
+            cl := VerticalLayout {
+                padding: 6px;
+                MenuItem { text: Desk.t("ctx.launch"); icon: @image-url("icons/play-line.svg"); icon-tint: #34d399; hovered => { wine-open = false; } clicked => { Desk.ctx-action("play"); } }
+                MenuItem { text: Desk.t("ctx.browse"); icon: @image-url("icons/folder-open.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; } clicked => { Desk.ctx-action("browse"); } }
+                if Desk.ctx-epic-update: MenuItem { text: Desk.t("epic.update_action"); icon: @image-url("icons/arrow-up-circle.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; } clicked => { Desk.ctx-action("epic-update"); } }
+                MenuItem { text: Desk.t("ctx.launch_log"); icon: @image-url("icons/scroll-text.svg"); icon-tint: #94a3b8; hovered => { wine-open = false; } clicked => { Desk.ctx-action("log"); } }
+                MenuItem { text: Desk.t("ctx.run_prefix"); icon: @image-url("icons/terminal.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("prefix"); } }
+                if Desk.ctx-wine: MenuItem {
+                    text: Desk.t("ctx.wine_tools");
+                    icon: @image-url("icons/wine.svg");
+                    icon-tint: #fbbf24;
+                    submenu: true;
+                    open: wine-open;
+                    hovered => { wine-open = true; }
+                    clicked => { wine-open = !wine-open; }
+                }
+                if Desk.ctx-shortcut: MenuItem { text: Desk.t("ctx.desktop_shortcut"); icon: @image-url("icons/monitor-up.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("shortcut"); } }
+                if Desk.ctx-steam: MenuItem { text: Desk.t("ctx.add_steam"); icon: @image-url("icons/disc.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("steam"); } }
+                MenuSep { }
+                MenuItem { text: Desk.t("ctx.favorite"); icon: @image-url("icons/star-line.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; } clicked => { Desk.ctx-action("favorite"); } }
+                MenuItem { text: Desk.t("ctx.fetch_art"); icon: @image-url("icons/image.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("art"); } }
+                MenuItem { text: Desk.t("ctx.manage_tags"); icon: @image-url("icons/tag.svg"); icon-tint: #f472b6; hovered => { wine-open = false; } clicked => { Desk.ctx-action("tags"); } }
+                MenuItem { text: Desk.ctx-hidden ? Desk.t("ctx.unhide") : Desk.t("ctx.hide"); icon: @image-url("icons/eye-off.svg"); icon-tint: #94a3b8; hovered => { wine-open = false; } clicked => { Desk.ctx-action("hide"); } }
+                MenuItem { text: Desk.t("ctx.configure"); icon: @image-url("icons/settings.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("configure"); } }
+                MenuSep { }
+                MenuItem { text: Desk.t("ctx.remove"); icon: @image-url("icons/trash-2.svg"); icon-tint: #f87171; danger: true; hovered => { wine-open = false; } clicked => { Desk.ctx-action("remove"); } }
+            }
+        }
+        // Submeniul Wine Tools, lângă rândul lui (în stânga, dacă nu încape în dreapta)
+        if wine-open: MenuPanel {
+            property <length> wine-y: ctxm.y + 6px + 32px * (Desk.ctx-epic-update ? 5 : 4);
+            width: 208px;
+            height: wl.preferred-height;
+            x: ctxm.x + ctxm.width + 6px + self.width > root.width - 12px ? max(10px, ctxm.x - self.width - 6px) : ctxm.x + ctxm.width + 6px;
+            y: wine-y + self.height > root.height - 12px ? max(10px, root.height - self.height - 12px) : wine-y;
+            wl := VerticalLayout {
+                padding: 6px;
+                MenuItem { has-icon: false; text: "Winetricks"; trailing: "GUI"; clicked => { Desk.ctx-action("wine:winetricks"); } }
+                MenuSep { }
+                MenuItem { has-icon: false; text: Desk.t("ctx.wine_taskmgr"); clicked => { Desk.ctx-action("wine:taskmgr"); } }
+                MenuItem { has-icon: false; text: Desk.t("ctx.wine_control"); clicked => { Desk.ctx-action("wine:control"); } }
+                MenuItem { has-icon: false; text: Desk.t("ctx.wine_regedit"); clicked => { Desk.ctx-action("wine:regedit"); } }
+                MenuItem { has-icon: false; text: Desk.t("ctx.wine_cfg"); clicked => { Desk.ctx-action("wine:winecfg"); } }
+                MenuSep { }
+                MenuItem { has-icon: false; text: Desk.t("ctx.wine_console"); clicked => { Desk.ctx-action("wine:wineconsole"); } }
+                MenuItem { has-icon: false; text: Desk.t("ctx.wine_bash"); clicked => { Desk.ctx-action("wine:bash"); } }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ fereastra de ștergere
+    if Desk.modal == "remove": ModalShell {
+        box-w: 448px;
+        box-h: rl.preferred-height;
+        close => { Desk.modal = ""; }
+        rl := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            ModalHeader {
+                title: Desk.t("modal.remove.title");
+                icon: @image-url("icons/alert-triangle.svg");
+                icon-tint: #f87171;
+                close => { Desk.modal = ""; }
+            }
+            Text { text: Desk.m-title; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+            Rectangle {
+                height: ul.preferred-height;
+                border-radius: 12px;
+                background: Theme.bg.with-alpha(0.72);
+                border-width: 1px;
+                border-color: Theme.border;
+                TouchArea { mouse-cursor: pointer; clicked => { Desk.m-uninstall = !Desk.m-uninstall; } }
+                ul := HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: start; padding-top: 2px; CheckBox { checked: Desk.m-uninstall; } }
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: Desk.t("modal.remove.uninstall_title"); color: Theme.text; font-size: 12px; font-weight: 700; }
+                        Text { text: Desk.t("modal.remove.uninstall_desc"); color: Theme.text2; font-size: 11px; wrap: word-wrap; }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ModalButton { text: Desk.t("modal.remove.cancel"); clicked => { Desk.modal = ""; } }
+                ModalButton {
+                    kind: 2;
+                    pad-x: 20px;
+                    has-icon: true;
+                    icon: @image-url("icons/trash-2.svg");
+                    text: Desk.t("modal.remove.confirm_btn");
+                    clicked => { Desk.modal-action("remove-confirm"); }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ jurnalul ultimei lansări
+    if Desk.modal == "log": ModalShell {
+        box-w: 1024px;
+        box-h: min(root.height * 0.88, lg.preferred-height);
+        close => { Desk.modal = ""; }
+        lg := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            ModalHeader {
+                title: Desk.t("log.title");
+                sub: Desk.m-title;
+                title-size: 18px;
+                line: false;
+                icon: @image-url("icons/scroll-text.svg");
+                close => { Desk.modal = ""; }
+            }
+            if Desk.log-meta != "": Text { text: Desk.log-meta; color: #64748b; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+            Rectangle {
+                // max-height: 60vh, apoi derulare
+                height: min(root.height * 0.6, lt.preferred-height + 32px);
+                border-radius: 12px;
+                background: Theme.bg.with-alpha(0.8);
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+                lf := Flickable {
+                    x: 16px;
+                    y: 16px;
+                    width: parent.width - 32px;
+                    height: parent.height - 32px;
+                    content-height: lt.preferred-height;
+                    lt := Text {
+                        width: lf.width;
+                        height: self.preferred-height;
+                        text: Desk.log-text;
+                        color: #cbd5e1;
+                        font-family: Theme.mono-font;
+                        font-size: 11px;
+                        wrap: char-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: Desk.t("log.redacted_note"); color: #64748b; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if Desk.log-has-file: ModalButton {
+                    radius: 8px;
+                    pad-x: 12px;
+                    has-icon: true;
+                    icon: @image-url("icons/file-text.svg");
+                    text: Desk.t("log.open_file");
+                    clicked => { Desk.modal-action("log-open"); }
+                }
+                if Desk.log-has-file: ModalButton {
+                    kind: 1;
+                    radius: 8px;
+                    has-icon: true;
+                    icon: @image-url("icons/copy.svg");
+                    text: Desk.t("log.copy");
+                    clicked => { Desk.modal-action("log-copy"); }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ rulează un .exe în prefix
+    if Desk.modal == "prefix": ModalShell {
+        box-w: 448px;
+        box-h: pl.preferred-height;
+        close => { Desk.modal = ""; }
+        pl := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            ModalHeader {
+                title: Desk.t("modal.prefix.title");
+                icon: @image-url("icons/terminal.svg");
+                close => { Desk.modal = ""; }
+            }
+            Text { text: Desk.t("modal.prefix.desc"); color: Theme.text2; font-size: 12px; wrap: word-wrap; }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: Desk.t("modal.prefix.target"); color: Theme.text; font-size: 12px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        height: 34px;
+                        horizontal-stretch: 1;
+                        border-radius: 12px;
+                        background: Theme.bg.with-alpha(0.85);
+                        border-width: 1px;
+                        border-color: pin.has-focus ? Theme.accent : Theme.border;
+                        TouchArea { mouse-cursor: text; clicked => { pin.focus(); } }
+                        pin := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            text <=> Desk.prefix-path;
+                            color: Theme.text;
+                            font-family: Theme.mono-font;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            single-line: true;
+                        }
+                        if Desk.prefix-path == "": Text {
+                            x: 12px;
+                            text: Desk.t("modal.game.mod_placeholder");
+                            color: Theme.text2.with-alpha(0.6);
+                            font-family: Theme.mono-font;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    ModalButton { kind: 1; pad-x: 12px; text: Desk.t("modal.game.browse"); clicked => { Desk.modal-action("prefix-browse"); } }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ModalButton { text: Desk.t("modal.prefix.cancel"); clicked => { Desk.modal = ""; } }
+                ModalButton { kind: 3; pad-x: 20px; text: Desk.t("modal.prefix.run"); clicked => { Desk.modal-action("prefix-run"); } }
+            }
+        }
+    }
+
+
+    // ------------------------------------------------------------------ Despre NexusDeck
+    if Desk.modal == "about": ModalShell {
+        box-w: 512px;
+        box-h: min(root.height * 0.88, ah.preferred-height + ab.preferred-height + af.preferred-height + 48px + 40px);
+        close => { Desk.modal = ""; }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 20px;
+            ah := VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Logo { width: 32px; height: 32px; border-radius: 10px; } }
+                    Text { text: Desk.t("modal.about.title"); color: Theme.text; font-size: 16px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            Icon { source: @image-url("icons/x.svg"); tint: axa.has-hover ? Theme.text : Theme.text2; size: 20px; }
+                            axa := TouchArea { mouse-cursor: pointer; clicked => { Desk.modal = ""; } }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: ab.preferred-height;
+                ab := VerticalLayout {
+                    spacing: 16px;
+                    alignment: start;
+                    // Numele, sloganul și versiunea
+                    VerticalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 20px; font-weight: 900; letter-spacing: 1px; }
+                            Text { text: "DECK"; color: Theme.accent; font-family: Theme.display-font; font-size: 20px; font-weight: 900; letter-spacing: 1px; }
+                        }
+                        Text { text: Desk.t("modal.about.tagline"); color: Theme.text2; font-size: 11px; horizontal-alignment: center; }
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 8px;
+                            Rectangle {
+                                height: 22px;
+                                width: avt.preferred-width + 24px;
+                                border-radius: 11px;
+                                background: Theme.accent.with-alpha(0.16);
+                                border-width: 1px;
+                                border-color: Theme.accent.with-alpha(0.4);
+                                avt := Text { text: Desk.version; color: Theme.accent; font-family: Theme.mono-font; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                    // Motorul (în prototip: Slint în loc de Tauri + WebKit)
+                    Rectangle {
+                        height: el.preferred-height;
+                        border-radius: 12px;
+                        background: Theme.bg2.with-alpha(0.6);
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        el := VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            for row in [
+                                { k: Desk.t("modal.about.engine"), v: "Slint + Rust" },
+                                { k: Desk.t("modal.about.ui"), v: "Slint · FemtoVG" },
+                                { k: Desk.t("modal.about.runner"), v: "Wine / Proton" },
+                            ]: HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: row.k; color: Theme.text2; font-size: 12px; horizontal-stretch: 1; }
+                                Text { text: row.v; color: Theme.accent; font-family: Theme.mono-font; font-size: 12px; font-weight: 700; horizontal-alignment: right; }
+                            }
+                        }
+                    }
+                    // Despre sistemul tău
+                    VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/monitor.svg"); tint: Theme.accent; size: 14px; } }
+                            Text { text: Desk.t("modal.about.system").to-uppercase(); color: Theme.text2; font-family: Theme.display-font; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
+                        }
+                        Rectangle {
+                            height: sl.preferred-height;
+                            border-radius: 12px;
+                            background: Theme.bg2.with-alpha(0.6);
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            sl := VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                if Desk.sys-loading: Text { text: Desk.sys-error != "" ? Desk.sys-error : Desk.t("modal.about.system_loading"); color: #64748b; font-size: 11px; }
+                                for row in Desk.sys-rows: HorizontalLayout {
+                                    spacing: 12px;
+                                    Text { text: row.label; color: Theme.text2; font-size: 12px; vertical-alignment: top; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: row.value; color: Theme.text; font-size: 12px; font-weight: 500; horizontal-alignment: right; wrap: word-wrap; }
+                                        if row.sub != "": Text { text: row.sub; color: #64748b; font-size: 10px; horizontal-alignment: right; wrap: word-wrap; }
+                                    }
+                                }
+                                if Desk.sys-disks.length > 0: VerticalLayout {
+                                    padding-top: 4px;
+                                    spacing: 8px;
+                                    Text { text: Desk.t("about.storage"); color: Theme.text2; font-size: 12px; }
+                                    for d in Desk.sys-disks: VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            HorizontalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 4px;
+                                                Text { text: d.mount; color: Theme.text; font-size: 11px; font-weight: 500; overflow: elide; }
+                                                if d.meta != "": Text { text: d.meta; color: #64748b; font-size: 11px; overflow: elide; horizontal-stretch: 1; }
+                                            }
+                                            Text { text: d.free; color: Theme.text2; font-size: 11px; }
+                                        }
+                                        Rectangle {
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: Theme.accent.with-alpha(0.15);
+                                            Rectangle { x: 0; width: parent.width * d.frac; border-radius: 3px; background: Theme.accent; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text { text: Desk.t("modal.about.desc"); color: Theme.text2; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+                }
+            }
+            af := VerticalLayout {
+                spacing: 12px;
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    alignment: end;
+                    ModalButton { kind: 1; pad-x: 20px; text: Desk.t("modal.about.close"); clicked => { Desk.modal = ""; } }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ notificările (dreapta-jos)
+    if Desk.toast != "": Rectangle {
+        property <color> c: Desk.toast-kind == 1 ? #10b981 : Desk.toast-kind == 2 ? #ef4444 : Desk.toast-kind == 3 ? #f59e0b : #6366f1;
+        width: min(448px, root.width - 40px, tl.preferred-width);
+        height: tl.preferred-height;
+        x: root.width - 20px - self.width;
+        y: root.height - 20px - self.height;
+        border-radius: 12px;
+        background: Theme.bg2.with-alpha(0.97);
+        border-width: 1px;
+        border-color: c.with-alpha(Desk.toast-kind == 3 ? 0.4 : 0.5);
+        drop-shadow-offset-y: 25px;
+        drop-shadow-blur: 50px;
+        drop-shadow-color: #00000059;
+        tl := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    size: 16px;
+                    tint: Desk.toast-kind == 1 ? #34d399 : Desk.toast-kind == 2 ? #f87171 : Desk.toast-kind == 3 ? #fbbf24 : #818cf8;
+                    source: Desk.toast-kind == 1 ? @image-url("icons/check-circle.svg") : Desk.toast-kind == 2 ? @image-url("icons/alert-circle.svg") : Desk.toast-kind == 3 ? @image-url("icons/alert-triangle.svg") : @image-url("icons/info.svg");
+                }
+            }
+            Text { text: Desk.toast; color: #f1f5f9; font-size: 12px; font-weight: 600; wrap: word-wrap; vertical-alignment: center; max-width: 380px; }
+        }
+    }
+
+    public function reset-scroll() {
+        lib-flick.content-y = 0;
+    }
+    public function reset-page-scroll() {
+        page-flick.content-y = 0;
+    }
+}

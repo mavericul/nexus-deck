@@ -9,7 +9,9 @@
 //          cargo run --release -- --theme cyber-crimson --lang ro
 slint::include_modules!();
 
+mod desktop;
 mod installs;
+mod pattern;
 mod quick;
 mod search;
 mod ui_settings;
@@ -264,6 +266,8 @@ fn relative_time(ms: u64, lang: &str, tr: &I18n) -> String {
 enum Kind {
     Cover,
     Hero,
+    /// Bannerul clar din vederea desktop („Continue playing”, pagina jocului)
+    Banner,
 }
 
 struct Job {
@@ -370,6 +374,7 @@ fn decode(bytes: &[u8], kind: Kind) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         Kind::Cover => img.thumbnail(420, 630),
         // Fundal: mic și estompat (blur(24px) din CSS), întins pe tot ecranul
         Kind::Hero => image::DynamicImage::ImageRgba8(image::imageops::fast_blur(&img.thumbnail(640, 640).to_rgba8(), 6.0)),
+        Kind::Banner => img.thumbnail(1600, 900),
     };
     let rgba = img.to_rgba8();
     Some(SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
@@ -517,6 +522,8 @@ struct State {
     /// Folderul jocurilor și cel al prefixelor din setările aplicației
     games_dir: Option<String>,
     prefix_dir: Option<String>,
+    /// Vederea desktop
+    desk: desktop::DeskState,
 }
 
 thread_local! {
@@ -1010,7 +1017,9 @@ fn image_arrived(ui: &slint::Weak<AppWindow>, key: String, kind: Kind, pixels: O
                     }
                 }
             }
+            desktop::cover_arrived(&ui, state, &key);
         }
+        Kind::Banner => desktop::banner_arrived(&ui, state, &key, pixels.map(Image::from_rgba8)),
         Kind::Hero => {
             let img = pixels.map(Image::from_rgba8);
             if img.is_none() {
@@ -1080,6 +1089,7 @@ fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Op
 
 fn rebuild_rows(ui: &AppWindow) {
     with_state(|state| rebuild_rows_in(ui, state, false, None));
+    desktop::refresh(ui);
 }
 
 fn navigate(ui: &AppWindow, dx: i32, dy: i32) {
@@ -1121,6 +1131,11 @@ fn navigate(ui: &AppWindow, dx: i32, dy: i32) {
 }
 
 fn toast(ui: &AppWindow, text: &str) {
+    // În vederea desktop, notificarea are stilul din aplicație (dreapta-jos)
+    if desktop::is_active() {
+        desktop::dtoast(ui, text, 0);
+        return;
+    }
     ui.set_toast(text.into());
     let weak = ui.as_weak();
     let text = text.to_string();
@@ -1324,6 +1339,7 @@ fn refresh_game(ui: &AppWindow, id: &str) {
             state.hero_for = hero;
         }
     });
+    desktop::refresh(ui);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2086,8 +2102,7 @@ fn on_back(ui: &AppWindow) {
             if with_state(|s| search::active(s)).unwrap_or(false) {
                 search::set_query(ui, String::new());
             } else if !level_back(ui) {
-                let _ = ui.hide();
-                let _ = slint::quit_event_loop();
+                desktop::exit_big_picture(ui);
             }
         }
     }
@@ -2211,6 +2226,10 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             let pad = gilrs.gamepad(ev.id);
             rep.layout = apply_pad_layout(ui, pad.name(), pad.vendor_id());
         }
+        // În vederea desktop controller-ul nu navighează (ca în aplicație)
+        if desktop::is_active() {
+            continue;
+        }
         match ev.event {
             EventType::ButtonPressed(Button::South, _) => on_accept(ui),
             EventType::ButtonPressed(Button::West, _) => on_options(ui),
@@ -2220,10 +2239,7 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             EventType::ButtonPressed(Button::Start, _) => match layer() {
                 Layer::Osk => search::close(ui),
                 Layer::Settings => quick::close(ui),
-                _ => {
-                    let _ = ui.hide();
-                    let _ = slint::quit_event_loop();
-                }
+                _ => desktop::exit_big_picture(ui),
             },
             EventType::ButtonPressed(Button::LeftTrigger, _) => on_tab(ui, -1),
             EventType::ButtonPressed(Button::RightTrigger, _) => on_tab(ui, 1),
@@ -2297,6 +2313,13 @@ fn apply_theme(ui: &AppWindow, c: &ui_settings::ThemeColors) {
     th.set_logo1(parse_color(&c.logo[0]));
     th.set_logo2(parse_color(&c.logo[1]));
     th.set_logo3(parse_color(&c.logo[2]));
+    match pattern::image(&c.pattern, &c.accent2, &c.glow, &c.pattern_icons) {
+        Some(img) => {
+            th.set_pattern(img);
+            th.set_has_pattern(true);
+        }
+        None => th.set_has_pattern(false),
+    }
 }
 
 fn update_device_status(weak: slint::Weak<AppWindow>) {
@@ -2315,6 +2338,8 @@ fn update_device_status(weak: slint::Weak<AppWindow>) {
 
 fn main() -> Result<(), slint::PlatformError> {
     let windowed = std::env::args().any(|a| a == "--windowed");
+    // Pornește în vederea desktop, ca aplicația; --bp deschide direct Big Picture
+    let start_bp = std::env::args().any(|a| a == "--bp");
     let settings = ui_settings::load();
     match &settings.source {
         Some(p) => eprintln!("[bp-slint] setările aplicației: {}", p.display()),
@@ -2336,8 +2361,11 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let saved_theme = (!ui_settings::PRESETS.iter().any(|(id, _)| *id == theme_id)).then(|| (theme_id.clone(), theme_name.clone(), colors.clone()));
 
+    desktop::set_translations(&lang);
     let ui = AppWindow::new()?;
-    ui.set_fullscreen_mode(!windowed);
+    ui.set_fullscreen_mode(start_bp && !windowed);
+    ui.global::<Desk>().set_active(!start_bp);
+    desktop::wire(&ui);
     apply_theme(&ui, &colors);
     if let Some(mono) = system_mono_font() {
         ui.global::<Theme>().set_mono_font(mono.into());
@@ -2423,12 +2451,19 @@ fn main() -> Result<(), slint::PlatformError> {
         epic_dl: Arc::new(Default::default()),
         games_dir: dir_pref("gamesDir"),
         prefix_dir: dir_pref("prefixDir"),
+        desk: desktop::DeskState::new(!start_bp, windowed),
     };
     ui.set_night_light(state.quick.night_light);
     ui.set_fps_overlay(state.quick.fps_overlay);
     ui.set_rows(ModelRc::from(rows_model));
     rebuild_rows_in(&ui, &mut state, true, None);
     STATE.with(|s| *s.borrow_mut() = Some(state));
+    if start_bp {
+        ui.invoke_focus_bp();
+    } else {
+        desktop::refresh(&ui);
+        ui.invoke_focus_desktop();
+    }
     if demo {
         toast(&ui, "No NexusDeck library found: showing demo games");
     }
@@ -2610,6 +2645,22 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     update_device_status(ui.as_weak());
+    // CPU / RAM în bara de sus a vederii desktop, la 2 secunde
+    let stats_timer = Timer::default();
+    {
+        let w = ui.as_weak();
+        let mut prev = desktop::CpuSample::default();
+        if let Some(ui) = w.upgrade() {
+            desktop::update_stats(&ui, &mut prev);
+        }
+        stats_timer.start(TimerMode::Repeated, Duration::from_secs(2), move || {
+            if let Some(ui) = w.upgrade() {
+                if desktop::is_active() {
+                    desktop::update_stats(&ui, &mut prev);
+                }
+            }
+        });
+    }
     let status_timer = Timer::default();
     {
         let w = ui.as_weak();

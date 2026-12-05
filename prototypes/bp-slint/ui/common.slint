@@ -1,0 +1,122 @@
+// Tema și piesele comune pentru Big Picture și vederea desktop
+
+export global Theme {
+    in-out property <bool> light: false;
+    in-out property <color> bg: #020617;
+    in-out property <color> bg2: #0f172a;
+    in-out property <color> card: #0f172a;
+    in-out property <color> text: #f8fafc;
+    in-out property <color> text2: #94a3b8;
+    in-out property <color> border: #1e293b;
+    in-out property <color> accent: #6366f1;
+    in-out property <color> accent2: #06b6d4;
+    in-out property <color> glow: #a855f7;
+    in-out property <color> logo1: #a855f7;
+    in-out property <color> logo2: #4f46e5;
+    in-out property <color> logo3: #06b6d4;
+    // Pattern-ul de fundal al temei (o dală repetată), setat din Rust
+    in-out property <image> pattern;
+    in-out property <bool> has-pattern: false;
+
+    // Glifele controller-ului (Xbox / PlayStation / Nintendo), ca în aplicație
+    in-out property <string> pad-a: "A";
+    in-out property <string> pad-b: "B";
+    in-out property <string> pad-x: "X";
+    in-out property <string> pad-y: "Y";
+    in-out property <color> pad-a-color: #10b981;
+    in-out property <color> pad-b-color: #ef4444;
+    in-out property <color> pad-x-color: #3b82f6;
+    in-out property <color> pad-y-color: #fbbf24;
+    in-out property <string> pad-select: "VIEW";
+
+    out property <string> display-font: "Chakra Petch";
+    // Fontul monospațiat al sistemului (fc-match monospace), setat din Rust
+    in-out property <string> mono-font: "monospace";
+
+    // Culoarea etichetei sursei (getSourceBadgeClass din aplicație)
+    public pure function source-color(tag: string) -> color {
+        if (tag == "STEAM") { return #38bdf8; }
+        if (tag == "EMULATOR") { return #fb923c; }
+        if (tag == "LUTRIS") { return #fbbf24; }
+        if (tag == "EPIC" || tag == "HEROIC" || tag == "") { return accent; }
+        return #34d399;
+    }
+}
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.text;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    colorize: tint;
+    image-fit: contain;
+}
+
+// Pastilă cu text (și opțional o iconiță), ca .bp-hero-chip
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <color> icon-tint: Theme.accent;
+    in property <color> fg: Theme.text;
+    in property <color> fill: Theme.bg2.with-alpha(0.78);
+    in property <color> stroke: Theme.border;
+    in property <length> h: 30px;
+    in property <length> font-size: 13px;
+    in property <int> weight: 600;
+    in property <length> letter-spacing: 0px;
+    in property <string> family: "Manrope";
+    height: h;
+    width: lay.preferred-width;
+    border-radius: 9px;
+    background: fill;
+    border-width: 1px;
+    border-color: stroke;
+    lay := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+        if has-icon: VerticalLayout {
+            alignment: center;
+            Icon { source: icon; tint: icon-tint; size: 15px; }
+        }
+        Text {
+            text: root.text;
+            color: fg;
+            font-size: root.font-size;
+            font-weight: weight;
+            font-family: family;
+            letter-spacing: root.letter-spacing;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component Logo inherits Rectangle {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: @linear-gradient(135deg, Theme.logo1 0%, Theme.logo2 50%, Theme.logo3 100%);
+    // Același desen ca logo-ul din aplicație (viewBox 100×100)
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: #ffffff;
+        stroke-width: 2.2px;
+        fill: transparent;
+        commands: "M26 38 C26 32.4 31 28 37 28 L63 28 C69 28 74 32.4 74 38 L74 54 C74 59.6 71.5 68 64 68 C59 68 56.5 60 50 60 C43.5 60 41 68 36 68 C28.5 68 26 59.6 26 54 Z M37 45 L45 45 M41 41 L41 49";
+    }
+    for p in [{x: 59, y: 41, r: 3}, {x: 65, y: 47, r: 3}, {x: 59, y: 47, r: 2.2}, {x: 65, y: 41, r: 2.2}]: Rectangle {
+        x: parent.width * (p.x - p.r) / 100;
+        y: parent.height * (p.y - p.r) / 100;
+        width: parent.width * p.r * 2 / 100;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #ffffff;
+    }
+}
+

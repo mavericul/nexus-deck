@@ -134,6 +134,19 @@ pub struct ThemeColors {
     pub accent2: String,
     pub glow: String,
     pub logo: [String; 3],
+    /// Pattern-ul de fundal (cheile din BACKGROUND_PATTERNS / iconițe) și iconițele lucide alese
+    pub pattern: String,
+    pub pattern_icons: Vec<String>,
+}
+
+/// Pattern-ul implicit al fiecărui preset (câmpul `pattern` din THEME_PRESETS)
+fn preset_pattern(id: &str) -> &'static str {
+    match id {
+        "cyber-crimson" => "grid",
+        "emerald-matrix" | "sakura-blossom" => "dots",
+        "mint-breeze" => "diagonal",
+        _ => "none",
+    }
 }
 
 fn preset(id: &str) -> Option<[&'static str; 13]> {
@@ -202,6 +215,13 @@ pub fn theme(settings: &UiSettings, override_id: Option<&str>) -> (String, Theme
             pick("logoEnd", 12),
         ],
         glow,
+        pattern: if use_saved { saved.get("pattern").and_then(|v| v.as_str()).map(str::to_string) } else { None }
+            .unwrap_or_else(|| preset_pattern(&id).to_string()),
+        pattern_icons: if use_saved {
+            saved.get("patternIcons").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+        } else {
+            Vec::new()
+        },
     };
     let name = if use_saved { saved.get("name").and_then(|v| v.as_str()).unwrap_or(&id).to_string() } else { id.clone() };
     (name, colors)
