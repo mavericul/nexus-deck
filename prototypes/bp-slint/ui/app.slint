@@ -1,0 +1,395 @@
+// Prototip Big Picture: aceeași structură ca în aplicație (fundal cu artwork-ul jocului,
+// titlu mare, rânduri Continue / Favorites / All games), desenată nativ, fără WebView.
+
+export struct Card {
+    id: string,
+    title: string,
+    source: string,
+    cover: image,
+    has-cover: bool,
+    // "" / "starting" / "playing"
+    status: string,
+}
+
+export struct Row {
+    label: string,
+    cards: [Card],
+    col: int,
+}
+
+export global Theme {
+    out property <color> bg: #070a14;
+    out property <color> panel: #0f1424;
+    out property <color> line: #ffffff1a;
+    out property <color> text: #f1f5f9;
+    out property <color> muted: #94a3b8;
+    out property <color> accent: #6366f1;
+    out property <color> accent2: #22d3ee;
+    out property <color> play: #10b981;
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> fg: Theme.text;
+    height: 30px;
+    width: label.preferred-width + 24px;
+    border-radius: 8px;
+    background: #0b1020c0;
+    border-width: 1px;
+    border-color: Theme.line;
+    label := Text {
+        text: root.text;
+        color: root.fg;
+        font-size: 13px;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+component Glyph inherits Rectangle {
+    in property <string> letter;
+    in property <color> tint;
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: tint;
+    Text {
+        text: root.letter;
+        color: white;
+        font-size: 13px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Hint inherits HorizontalLayout {
+    in property <string> letter;
+    in property <color> tint;
+    in property <string> label;
+    spacing: 10px;
+    alignment: start;
+    VerticalLayout { alignment: center; Glyph { letter: root.letter; tint: root.tint; } }
+    Text { text: root.label; color: Theme.muted; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+}
+
+component GameCard inherits Rectangle {
+    in property <Card> card;
+    in property <bool> selected;
+    in property <length> w;
+
+    width: w;
+    height: w * 1.5 + 64px;
+
+    // Lift și strălucire pe cardul selectat
+    property <float> lift: selected ? 1.0 : 0.0;
+    animate lift { duration: 180ms; easing: ease-out; }
+
+    frame := Rectangle {
+        x: -root.w * 0.04 * lift;
+        y: -root.height * 0.04 * lift;
+        width: root.width * (1 + 0.08 * lift);
+        height: root.height * (1 + 0.08 * lift);
+        border-radius: 16px;
+        background: Theme.panel;
+        border-width: 2px;
+        border-color: selected ? Theme.accent : Theme.line;
+        drop-shadow-blur: 34px * lift;
+        drop-shadow-color: Theme.accent.with-alpha(0.55 * lift);
+        opacity: 0.72 + 0.28 * lift;
+
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: (parent.height - 4px) - 60px * (1 + 0.08 * lift);
+            border-top-left-radius: 14px;
+            border-top-right-radius: 14px;
+            clip: true;
+            background: #121a30;
+            if card.has-cover: Image {
+                width: parent.width;
+                height: parent.height;
+                source: card.cover;
+                image-fit: cover;
+            }
+            if !card.has-cover: Text {
+                text: card.title;
+                color: Theme.muted;
+                font-size: 16px;
+                font-weight: 700;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width - 24px;
+                x: 12px;
+            }
+        }
+        if card.status != "": Rectangle {
+            x: 12px;
+            y: 12px;
+            width: badge-text.preferred-width + 20px;
+            height: 26px;
+            border-radius: 8px;
+            background: #04060ee0;
+            border-width: 1px;
+            border-color: card.status == "playing" ? Theme.play : #f59e0b;
+            badge-text := Text {
+                text: card.status == "playing" ? "▶ PLAYING" : "STARTING…";
+                color: card.status == "playing" ? Theme.play : #f59e0b;
+                font-size: 12px;
+                font-weight: 800;
+                letter-spacing: 1px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 16px;
+            y: parent.height - 56px;
+            width: parent.width - 32px;
+            text: card.title;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            x: 16px;
+            y: parent.height - 30px;
+            text: card.source;
+            color: Theme.muted;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "NexusDeck · Big Picture (Slint prototype)";
+    background: Theme.bg;
+    preferred-width: 1600px;
+    preferred-height: 900px;
+    in property <bool> fullscreen-mode: false;
+    full-screen: fullscreen-mode;
+    forward-focus: keys;
+
+    in property <[Row]> rows;
+    in property <int> sel-row;
+    in property <int> sel-col;
+
+    // Două straturi pentru fundal: cel nou apare, cel vechi dispare în același timp
+    in property <image> bg-a;
+    in property <image> bg-b;
+    in property <bool> show-b;
+
+    in property <string> hero-title;
+    in property <string> hero-source;
+    in property <string> hero-playtime;
+    in property <string> hero-last;
+    in property <string> hero-protondb;
+    // "" / "STARTING…" / "PLAYING"
+    in property <string> hero-status;
+    in property <string> clock;
+    in property <string> fps;
+    in property <string> toast;
+
+    callback nav(int, int);
+    callback activate();
+    callback stop();
+    callback quit();
+
+    // Lățimea cardurilor după înălțimea ferestrei, ca în varianta web
+    property <length> card-w: min(290px, max(150px, (root.height * 0.42 - 70px) / 1.5));
+    property <length> gap: 28px;
+    property <length> row-h: card-w * 1.5 + 64px + 64px;
+    property <length> side: 64px;
+
+    // Fundal
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: bg-a;
+        image-fit: cover;
+        opacity: show-b ? 0 : 0.85;
+        animate opacity { duration: 280ms; easing: ease-out; }
+    }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: bg-b;
+        image-fit: cover;
+        opacity: show-b ? 0.85 : 0;
+        animate opacity { duration: 280ms; easing: ease-out; }
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0.55) 45%, Theme.bg.with-alpha(0.1) 100%);
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0) 35%, Theme.bg.with-alpha(0.95) 100%);
+    }
+
+    // Bara de sus
+    HorizontalLayout {
+        x: side;
+        y: 28px;
+        width: root.width - side * 2;
+        height: 44px;
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 0;
+            Text { text: "NEXUS"; color: Theme.text; font-size: 26px; font-weight: 800; vertical-alignment: center; }
+            Text { text: "TV"; color: Theme.accent2; font-size: 26px; font-weight: 800; vertical-alignment: center; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Chip { text: fps; fg: Theme.accent2; }
+        Chip { text: clock; }
+    }
+
+    // Jocul selectat
+    VerticalLayout {
+        x: side;
+        y: 104px;
+        width: root.width * 0.7;
+        spacing: 14px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Chip { text: hero-source; fg: Theme.accent2; }
+            if hero-playtime != "": Chip { text: hero-playtime; }
+        }
+        Text {
+            text: hero-title;
+            color: white;
+            font-size: min(76px, root.height * 0.07);
+            font-weight: 800;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            if hero-last != "": Chip { text: hero-last; }
+            if hero-protondb != "": Chip { text: hero-protondb; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            padding-top: 6px;
+            Rectangle {
+                width: 230px;
+                height: 58px;
+                border-radius: 12px;
+                background: hero-status == "" ? Theme.play : #0b1020d0;
+                border-width: hero-status == "" ? 0 : 2px;
+                border-color: hero-status == "PLAYING" ? Theme.play : #f59e0b;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: Theme.play.with-alpha(hero-status == "" ? 0.45 : 0.15);
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    Text { text: hero-status == "" ? "▶" : "●"; color: hero-status == "" ? #04130d : (hero-status == "PLAYING" ? Theme.play : #f59e0b); font-size: 20px; vertical-alignment: center; }
+                    Text { text: hero-status == "" ? "PLAY GAME" : hero-status; color: hero-status == "" ? #04130d : Theme.text; font-size: 18px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+
+    // Rândurile
+    Rectangle {
+        x: 0;
+        y: root.height * 0.43;
+        width: root.width;
+        height: root.height * 0.57 - 76px;
+        clip: true;
+
+        Rectangle {
+            y: -sel-row * row-h;
+            animate y { duration: 300ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            width: parent.width;
+            height: rows.length * row-h;
+
+            for row[ri] in rows: Rectangle {
+                y: ri * row-h;
+                width: parent.width;
+                height: row-h;
+                opacity: ri == sel-row ? 1 : 0.55;
+                animate opacity { duration: 220ms; }
+
+                Text {
+                    x: side + 4px;
+                    y: 6px;
+                    text: row.label;
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 800;
+                    letter-spacing: 2px;
+                }
+                Rectangle {
+                    x: side - row.col * (card-w + gap);
+                    animate x { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                    y: 44px;
+                    for card[ci] in row.cards: GameCard {
+                        x: ci * (card-w + gap);
+                        y: 0;
+                        w: card-w;
+                        card: card;
+                        selected: ri == sel-row && ci == row.col;
+                    }
+                }
+            }
+        }
+    }
+
+    // Bara de jos
+    Rectangle {
+        y: root.height - 76px;
+        height: 76px;
+        background: #04060ee6;
+        border-width: 0;
+        Rectangle { y: 0; height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            x: side;
+            width: root.width - side * 2;
+            spacing: 34px;
+            alignment: start;
+            Hint { letter: "A"; tint: #16a34a; label: "LAUNCH"; }
+            if hero-status != "": Hint { letter: "X"; tint: #2563eb; label: "STOP GAME"; }
+            Hint { letter: "B"; tint: #dc2626; label: "EXIT"; }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: "Keyboard: arrows / WASD, Enter, X (stop), Esc";
+                color: Theme.muted;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Mesaj scurt
+    if toast != "": Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - 150px;
+        width: toast-text.preferred-width + 40px;
+        height: 46px;
+        border-radius: 12px;
+        background: #111827f0;
+        border-width: 1px;
+        border-color: Theme.line;
+        toast-text := Text { text: toast; color: Theme.text; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == "a" || event.text == "A") { root.nav(-1, 0); return accept; }
+            if (event.text == Key.RightArrow || event.text == "d" || event.text == "D") { root.nav(1, 0); return accept; }
+            if (event.text == Key.UpArrow || event.text == "w" || event.text == "W") { root.nav(0, -1); return accept; }
+            if (event.text == Key.DownArrow || event.text == "s" || event.text == "S") { root.nav(0, 1); return accept; }
+            if (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
+            if (event.text == "x" || event.text == "X") { root.stop(); return accept; }
+            if (event.text == Key.Escape) { root.quit(); return accept; }
+            reject
+        }
+    }
+}

@@ -1,0 +1,28 @@
+[package]
+name = "nexusdeck-bp-slint"
+version = "0.1.0"
+edition = "2021"
+description = "Prototip: Big Picture din NexusDeck cu interfață nativă (Slint), fără WebView, peste nexusdeck-core"
+publish = false
+
+# Proiect separat de aplicație (nu face parte din build-ul Tauri)
+[workspace]
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+gilrs = "0.11"
+ureq = "3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde_json = "1"
+dirs = "5"
+nexusdeck-core = { path = "../../crates/nexusdeck-core" }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

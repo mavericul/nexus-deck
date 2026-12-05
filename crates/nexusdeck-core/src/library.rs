@@ -109,6 +109,86 @@ pub fn load_games() -> Result<Vec<Game>, String> {
     Ok(games)
 }
 
+/// Câte sesiuni de joc păstrăm per joc (la fel ca interfața web)
+pub const MAX_SESSIONS_PER_GAME: usize = 500;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+impl Game {
+    /// Instalat, după aceleași reguli ca interfața: `is_installed` / `installed` dacă există,
+    /// altfel un exe_path care nu e un link de instalare Steam
+    pub fn is_installed(&self) -> bool {
+        for key in ["is_installed", "installed"] {
+            if let Some(v) = self.extra.get(key).and_then(|v| v.as_bool()) {
+                return v;
+            }
+        }
+        !self.exe_path.trim().is_empty() && !self.exe_path.contains("steam://install/")
+    }
+
+    /// Ultima rulare în ms: `last_played` sau sfârșitul ultimei sesiuni înregistrate
+    pub fn last_played_ms(&self) -> u64 {
+        let mut ms = self.extra.get("last_played").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0) as u64;
+        if let Some(last) = self.extra.get("play_sessions").and_then(|v| v.as_array()).and_then(|a| a.last()) {
+            let start = last.get(0).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let dur = last.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            ms = ms.max(((start + dur) * 1000.0) as u64);
+        }
+        ms
+    }
+
+    /// Jocul tocmai a pornit: îl mută primul în „Continue”
+    pub fn mark_played_now(&mut self) {
+        self.extra.insert("last_played".into(), serde_json::json!(now_ms()));
+    }
+
+    /// O sesiune încheiată: adaugă timpul de joc (minim un minut) și sesiunea pentru statistici.
+    /// Sesiunile sub 3 secunde (lansare eșuată, instalare Steam) nu contează.
+    pub fn record_session(&mut self, seconds: u64) {
+        if seconds <= 2 {
+            return;
+        }
+        let added = ((seconds as f64) / 60.0).round().max(1.0) as u64;
+        self.playtime_minutes = Some(self.playtime_minutes.unwrap_or(0) + added);
+        let end = now_ms() / 1000;
+        let mut list = self.extra.get("play_sessions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        list.push(serde_json::json!([end.saturating_sub(seconds), seconds]));
+        if list.len() > MAX_SESSIONS_PER_GAME {
+            let extra = list.len() - MAX_SESSIONS_PER_GAME;
+            list.drain(0..extra);
+        }
+        self.extra.insert("play_sessions".into(), serde_json::Value::Array(list));
+    }
+
+    /// Istoricul din Steam (ultima rulare în ms, minute jucate): păstrează valorile mai mari
+    pub fn merge_steam_history(&mut self, last_played_ms: u64, playtime_minutes: u64) -> bool {
+        let mut changed = false;
+        if playtime_minutes > self.playtime_minutes.unwrap_or(0) {
+            self.playtime_minutes = Some(playtime_minutes);
+            changed = true;
+        }
+        let current = self.extra.get("last_played").and_then(|v| v.as_f64()).unwrap_or(0.0) as u64;
+        if last_played_ms > current {
+            self.extra.insert("last_played".into(), serde_json::json!(last_played_ms));
+            changed = true;
+        }
+        changed
+    }
+
+    /// Steam App ID: câmpul salvat sau ID-ul unui joc `steam_<id>`
+    pub fn steam_id(&self) -> Option<String> {
+        self.steam_app_id
+            .clone()
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.id.strip_prefix("steam_").map(String::from))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +206,29 @@ mod tests {
         assert_eq!(back["is_installed"], true);
         assert_eq!(back["last_played"], 1733300000000u64);
         assert_eq!(back["play_sessions"][0][1], 3600);
+    }
+
+    #[test]
+    fn sessions_and_history_bookkeeping() {
+        let mut g: Game = serde_json::from_str(r#"{"id":"steam_620","title":"Portal 2","exe_path":"steam://rungameid/620","playtime_minutes":10}"#).unwrap();
+        assert!(g.is_installed());
+        assert_eq!(g.steam_id().as_deref(), Some("620"));
+        assert_eq!(g.last_played_ms(), 0);
+        g.record_session(1);
+        assert_eq!(g.playtime_minutes, Some(10));
+        g.record_session(20);
+        assert_eq!(g.playtime_minutes, Some(11)); // minim un minut
+        g.record_session(3600);
+        assert_eq!(g.playtime_minutes, Some(71));
+        assert_eq!(g.extra["play_sessions"].as_array().unwrap().len(), 2);
+        assert!(g.last_played_ms() > 0);
+        g.mark_played_now();
+        assert!(!g.merge_steam_history(1, 5));
+        assert!(g.merge_steam_history(u64::MAX / 4, 500));
+        assert_eq!(g.playtime_minutes, Some(500));
+        let mut ni: Game = serde_json::from_str(r#"{"id":"x","title":"T","exe_path":"/g/x.exe","is_installed":false}"#).unwrap();
+        assert!(!ni.is_installed());
+        ni.mark_played_now();
+        assert!(ni.last_played_ms() > 0);
     }
 }
