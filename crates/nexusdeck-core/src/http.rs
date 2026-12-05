@@ -16,3 +16,26 @@ pub fn client() -> reqwest::Client {
         })
         .clone()
 }
+
+static APP_VERSION: OnceLock<String> = OnceLock::new();
+
+/// Versiunea aplicației, pentru User-Agent (o setează aplicația la pornire)
+pub fn set_app_version(version: &str) {
+    let _ = APP_VERSION.set(version.to_string());
+}
+
+/// Clientul pentru cereri scurte către API-uri (Steam, ProtonDB, PCGamingWiki, GOG, coperți):
+/// timeout de 10 s, User-Agent cu versiunea aplicației
+pub fn api_client() -> reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            let version = APP_VERSION.get().map(String::as_str).unwrap_or(env!("CARGO_PKG_VERSION"));
+            reqwest::Client::builder()
+                .user_agent(format!("NexusDeck/{} (Linux Game Launcher)", version))
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap_or_default()
+        })
+        .clone()
+}

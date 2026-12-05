@@ -1,0 +1,418 @@
+//! Unelte Wine/Proton: instalatoare, .exe în prefix, winecfg/winetricks, folderul jocului.
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::launch::{command_exists, resolve_tilde};
+use crate::fsutil::prefix_base_dir;
+
+#[derive(Serialize)]
+pub struct InstallResult {
+    pub success: bool,
+    pub detected_exe: Option<String>,
+    pub wine_prefix: String,
+    pub message: String,
+}
+
+/// Pornește un proces pe care nu-l mai urmărim și îl „culege" (wait) pe un thread separat.
+/// Un `Child` abandonat fără wait() rămâne proces zombie după ce se închide, până la ieșirea din aplicație.
+pub fn spawn_and_reap(cmd: &mut Command) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+pub async fn run_game_installer(
+    installer_path: String,
+    game_title: String,
+    runner_path: String,
+    prefix_base: Option<String>,
+) -> Result<InstallResult, String> {
+    tokio::task::spawn_blocking(move || {
+        // Doar caractere sigure: un titlu ca ".." sau gol dădea ~/Games sau ~/Games/Prefixes
+        // (folderul comun al TUTUROR prefixelor) ca prefix al jocului.
+        let mut sanitized_title: String = game_title
+            .trim()
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+            .collect();
+        sanitized_title = sanitized_title.trim_start_matches('.').to_string();
+        if sanitized_title.trim_matches('_').is_empty() {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            sanitized_title = format!("game_{}", ts);
+        }
+        let prefix_dir = prefix_base_dir(prefix_base.as_deref()).join(&sanitized_title);
+
+        if let Err(e) = fs::create_dir_all(&prefix_dir) {
+            return Err(format!("Eroare la crearea directorului prefix: {}", e));
+        }
+
+        let prefix_str = prefix_dir.to_string_lossy().to_string();
+
+        let runner = if runner_path.is_empty() || runner_path.contains("Proton") || runner_path.contains("compatibilitytools") {
+            "/usr/bin/wine".to_string()
+        } else {
+            runner_path
+        };
+
+        let installer_file = PathBuf::from(&installer_path);
+        let mut cmd = Command::new(&runner);
+        cmd.env("WINEPREFIX", &prefix_str);
+
+        if let Some(parent) = installer_file.parent() {
+            cmd.current_dir(parent);
+        }
+
+        cmd.arg(&installer_path);
+
+        let _ = cmd.status().map_err(|e| format!("Eroare la rularea installer-ului: {}", e))?;
+
+        let runner_path_buf = PathBuf::from(&runner);
+        let wineserver_bin = if let Some(parent) = runner_path_buf.parent() {
+            let candidate = parent.join("wineserver");
+            if candidate.exists() { candidate } else { PathBuf::from("wineserver") }
+        } else {
+            PathBuf::from("wineserver")
+        };
+
+        let _ = Command::new(wineserver_bin)
+        .arg("-w")
+        .env("WINEPREFIX", &prefix_str)
+        .status();
+
+        let drive_c = prefix_dir.join("drive_c");
+        let detected = scan_for_game_exe(&drive_c);
+
+        match detected {
+            Some(exe_path) => Ok(InstallResult {
+                success: true,
+                detected_exe: Some(exe_path.to_string_lossy().to_string()),
+                                 wine_prefix: prefix_str,
+                                 message: "Instalare finalizată cu succes!".into(),
+            }),
+            None => Ok(InstallResult {
+                success: false,
+                detected_exe: None,
+                wine_prefix: prefix_str,
+                message: "Instalarea a fost anulată sau nu s-a găsit niciun executabil nou.".into(),
+            }),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub fn scan_for_game_exe(drive_c: &Path) -> Option<PathBuf> {
+    let program_files = vec![
+        drive_c.join("Program Files"),
+        drive_c.join("Program Files (x86)"),
+        drive_c.join("GOG Games"),
+        drive_c.join("Games"),
+    ];
+
+    let mut candidates = Vec::new();
+
+    for pf in program_files {
+        if pf.exists() {
+            walk_find_exes(&pf, &mut candidates);
+        }
+    }
+
+    candidates.retain(|path| {
+        let path_str = path.to_string_lossy().to_lowercase();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+
+        !path_str.contains("windows nt")
+        && !path_str.contains("common files")
+        && !path_str.contains("internet explorer")
+        && !path_str.contains("windows media player")
+        && !path_str.contains("system32")
+        && !path_str.contains("syswow64")
+        && !name.contains("unins")
+        && !name.contains("setup")
+        && !name.contains("dxsetup")
+        && !name.contains("vc_redist")
+        && !name.contains("crash")
+        && !name.contains("iexplore")
+        && !name.contains("wordpad")
+        && !name.contains("notepad")
+        && !name.contains("wmplayer")
+        && !name.contains("winebrowser")
+        && !name.contains("rundll32")
+    });
+
+    candidates.sort_by(|a, b| {
+        let meta_a = fs::metadata(a).and_then(|m| m.modified()).ok();
+        let meta_b = fs::metadata(b).and_then(|m| m.modified()).ok();
+        meta_b.cmp(&meta_a)
+    });
+
+    candidates.into_iter().next()
+}
+
+pub fn walk_find_exes(dir: &Path, candidates: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // file_type() nu urmează symlink-urile: o buclă de linkuri nu mai poate bloca scanarea
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                walk_find_exes(&path, candidates);
+            } else if ft.is_file()
+                && path
+                    .extension()
+                    .map_or(false, |ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+            {
+                // `GAME.EXE` (frecvent la jocurile vechi) era ignorat
+                candidates.push(path);
+            }
+        }
+    }
+}
+
+pub fn open_game_folder(exe_path: String, wine_prefix: Option<String>, title: Option<String>) -> Result<(), String> {
+    let home_dir = std::env::var("HOME").unwrap_or_default();
+    let mut path_to_open: Option<PathBuf> = None;
+
+    if let Some(ref prefix) = wine_prefix {
+        if !prefix.is_empty() {
+            let resolved = if prefix.starts_with("~") {
+                prefix.replacen("~", &home_dir, 1)
+            } else {
+                prefix.clone()
+            };
+            let p = PathBuf::from(&resolved);
+            if p.exists() {
+                path_to_open = Some(p);
+            }
+        }
+    }
+
+    if path_to_open.is_none() && !exe_path.starts_with("steam://") && !exe_path.starts_with("lutris:") {
+        let resolved = if exe_path.starts_with("~") {
+            exe_path.replacen("~", &home_dir, 1)
+        } else {
+            exe_path.clone()
+        };
+        let p = PathBuf::from(&resolved);
+        if p.exists() {
+            path_to_open = Some(if p.is_file() {
+                p.parent().unwrap_or(&p).to_path_buf()
+            } else {
+                p
+            });
+        }
+    }
+
+    if path_to_open.is_none() {
+        if let Some(ref game_title) = title {
+            let clean_title = game_title.trim().to_lowercase();
+
+            let common_dirs = vec![
+                PathBuf::from(format!("{}/.local/share/Steam/steamapps/common", home_dir)),
+                PathBuf::from(format!("{}/.steam/steam/steamapps/common", home_dir)),
+                PathBuf::from(format!("{}/.steam/root/steam/steamapps/common", home_dir)),
+                PathBuf::from(format!("{}/.local/share/lutris/games", home_dir)),
+                PathBuf::from(format!("{}/Games", home_dir)),
+            ];
+
+            'outer: for common_dir in common_dirs {
+                // Titlu gol: `contains("")` e mereu adevărat și se deschidea primul folder găsit
+                if clean_title.is_empty() {
+                    break;
+                }
+                if common_dir.exists() {
+                    if let Ok(entries) = fs::read_dir(&common_dir) {
+                        for entry in entries.flatten() {
+                            let folder_name = entry.file_name().to_string_lossy().to_lowercase();
+                            // Foldere cu nume foarte scurte ("x", "ai") se potriveau cu aproape orice titlu
+                            if folder_name == clean_title
+                                || (clean_title.len() >= 3 && folder_name.contains(&clean_title))
+                                || (folder_name.len() >= 4 && clean_title.contains(&folder_name))
+                            {
+                                path_to_open = Some(entry.path());
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let target = path_to_open.ok_or_else(|| "Directorul jocului nu a putut fi găsit pe disc.".to_string())?;
+
+    if cfg!(target_os = "windows") {
+        spawn_and_reap(Command::new("explorer").arg(&target))
+        .map_err(|e| format!("Nu s-a putut deschide folderul pe Windows: {}", e))?;
+    } else {
+        spawn_and_reap(Command::new("xdg-open").arg(&target))
+        .map_err(|e| format!("Nu s-a putut deschide folderul pe Linux: {}", e))?;
+    }
+
+    Ok(())
+}
+
+pub fn run_exe_in_prefix(exe_path: String, wine_prefix: Option<String>, runner_path: Option<String>) -> Result<(), String> {
+    let runner = resolve_tilde(runner_path.unwrap_or_default().trim());
+    let runner = if runner.is_empty() || runner == "native" || runner.starts_with("lutris_") || !command_exists(&runner) {
+        "/usr/bin/wine".to_string()
+    } else {
+        runner
+    };
+    let mut cmd = Command::new(&runner);
+
+    if let Some(prefix) = wine_prefix {
+        let prefix = resolve_tilde(prefix.trim());
+        if !prefix.is_empty() {
+            // Prefixele Proton țin Wine-ul efectiv în <prefix>/pfx (ca la run_wine_tool);
+            // altfel `~` neexpandat sau folderul greșit creau un prefix nou, gol
+            let pfx_sub = Path::new(&prefix).join("pfx");
+            let effective = if pfx_sub.join("drive_c").exists() {
+                pfx_sub.to_string_lossy().to_string()
+            } else {
+                prefix
+            };
+            cmd.env("WINEPREFIX", effective);
+        }
+    }
+
+    cmd.arg(resolve_tilde(exe_path.trim()));
+    spawn_and_reap(&mut cmd).map_err(|e| format!("Eroare la rularea executabilului în prefix: {}", e))?;
+
+    Ok(())
+}
+
+pub fn run_wine_tool(
+    tool: String,
+    wine_prefix: Option<String>,
+    runner_path: Option<String>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (tool, wine_prefix, runner_path);
+        return Err("Wine Tools sunt disponibile doar pe Linux.".to_string());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let raw_prefix = wine_prefix.unwrap_or_default();
+        let resolved_prefix = resolve_tilde(raw_prefix.trim());
+
+        if resolved_prefix.is_empty() {
+            return Err("Jocul nu are un Wine/Proton Prefix configurat.".to_string());
+        }
+
+        // Proton ține prefixul efectiv în <prefix>/pfx, iar Wine clasic direct în <prefix>
+        let pfx_sub = Path::new(&resolved_prefix).join("pfx");
+        let effective_wineprefix = if pfx_sub.exists() {
+            pfx_sub.to_string_lossy().to_string()
+        } else {
+            resolved_prefix.clone()
+        };
+        let _ = fs::create_dir_all(&effective_wineprefix);
+
+        let raw_runner = runner_path.unwrap_or_default();
+        let resolved_runner = resolve_tilde(raw_runner.trim());
+        let is_proton = resolved_runner.contains("compatibilitytools.d")
+        || resolved_runner.contains("steamapps/common/Proton")
+        || resolved_runner.contains(".nexusdeck/runners");
+
+        let proton_script = if is_proton {
+            Path::new(&resolved_runner)
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .map(|root| root.join("proton"))
+            .filter(|p| p.exists())
+        } else {
+            None
+        };
+
+        let wine_bin = if !resolved_runner.is_empty()
+        && resolved_runner != "native"
+        && !resolved_runner.starts_with("lutris_")
+        && command_exists(&resolved_runner)
+        {
+            resolved_runner.clone()
+        } else if command_exists("wine") {
+            "wine".to_string()
+        } else {
+            "/usr/bin/wine".to_string()
+        };
+
+        let steam_root = format!("{}/.local/share/Steam", home);
+
+        match tool.as_str() {
+            "winetricks" => {
+                if !command_exists("winetricks") {
+                    return Err("Utilitarul 'winetricks' nu este instalat pe sistem.".to_string());
+                }
+                let mut cmd = Command::new("winetricks");
+                cmd.env("WINEPREFIX", &effective_wineprefix)
+                .env("WINE", &wine_bin)
+                .arg("--gui");
+                if is_proton {
+                    cmd.env("STEAM_COMPAT_DATA_PATH", &resolved_prefix)
+                    .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steam_root);
+                }
+                spawn_and_reap(&mut cmd)
+                .map_err(|e| format!("Nu s-a putut porni Winetricks: {}", e))?;
+            }
+            "bash" => {
+                let terminals = [
+                    ("konsole", vec!["--workdir", &effective_wineprefix]),
+                    ("gnome-terminal", vec!["--working-directory", &effective_wineprefix]),
+                    ("xfce4-terminal", vec!["--working-directory", &effective_wineprefix]),
+                    ("kitty", vec!["--directory", &effective_wineprefix]),
+                    ("alacritty", vec!["--working-directory", &effective_wineprefix]),
+                    ("xterm", vec![]),
+                ];
+
+                let found = terminals
+                .iter()
+                .find(|(bin, _)| command_exists(bin))
+                .ok_or_else(|| "Nu s-a găsit niciun emulator de terminal (konsole, gnome-terminal, kitty, alacritty, xterm).".to_string())?;
+
+                let mut cmd = Command::new(found.0);
+                cmd.args(&found.1)
+                .current_dir(&effective_wineprefix)
+                .env("WINEPREFIX", &effective_wineprefix)
+                .env("WINE", &wine_bin);
+                if is_proton {
+                    cmd.env("STEAM_COMPAT_DATA_PATH", &resolved_prefix)
+                    .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steam_root);
+                }
+                spawn_and_reap(&mut cmd)
+                .map_err(|e| format!("Nu s-a putut deschide terminalul: {}", e))?;
+            }
+            "taskmgr" | "control" | "regedit" | "winecfg" | "wineconsole" => {
+                let mut cmd = if let Some(ref p_script) = proton_script {
+                    let mut c = Command::new(p_script);
+                    c.args(["run", tool.as_str()])
+                    .env("STEAM_COMPAT_DATA_PATH", &resolved_prefix)
+                    .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steam_root);
+                    c
+                } else {
+                    let mut c = Command::new(&wine_bin);
+                    c.arg(tool.as_str())
+                    .env("WINEPREFIX", &effective_wineprefix);
+                    c
+                };
+                spawn_and_reap(&mut cmd)
+                .map_err(|e| format!("Eroare la lansarea {}: {}", tool, e))?;
+            }
+            _ => return Err(format!("Tool necunoscut: {}", tool)),
+        }
+
+        Ok(())
+    }
+}

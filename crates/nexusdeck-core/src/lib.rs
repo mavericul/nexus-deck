@@ -2,7 +2,11 @@
 //! scurtături, info despre jocuri, sunete. Folosită de aplicația Tauri (1.x) și, mai târziu,
 //! de interfața nativă (2.0). Nimic de aici nu depinde de Tauri sau de WebView.
 
+pub mod appdata;
+pub mod backup;
+pub mod covers;
 pub mod dashboard;
+pub mod device;
 pub mod emulation;
 pub mod epic;
 pub mod epic_cloud;
@@ -17,14 +21,18 @@ pub mod http;
 pub mod launch;
 pub mod launch_log;
 pub mod library;
+pub mod metadata;
 pub mod profile;
+pub mod quick_settings;
 pub mod runner_install;
 pub mod runners;
 pub mod shortcuts;
 pub mod steam;
 pub mod steam_history;
+pub mod sysdeps;
 pub mod throttle;
 pub mod uisound;
+pub mod wine_tools;
 
 #[cfg(target_os = "linux")]
 pub mod exit_combo;
