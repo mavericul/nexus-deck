@@ -82,8 +82,9 @@ cargo tauri build
 ---
 
 ### 🗺️ Coming Next
+* **NexusDeck 2.0: a native UI.** The interface is being rebuilt in Rust with [Slint](https://slint.dev), with no WebView, on top of the same core (`crates/nexusdeck-core`). Expect a faster start, smooth animations at your monitor's refresh rate, lower memory use and a much smaller download than today's AppImage with WebKitGTK. Big Picture comes first: a working prototype already lives in `prototypes/bp-slint`, with the same themes, fonts, languages and features as the current one. The desktop view follows. Until 2.0, the current app stays and keeps getting updates.
 * Additional store integrations and community refinements
-* more QOL improvements in the UI
+* More QOL improvements in the UI
 
 ---
 

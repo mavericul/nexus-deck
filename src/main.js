@@ -2183,7 +2183,9 @@ const BP_LINUX_ONLY_ITEMS = new Set([
 ]);
 
 function getBpSettingsItemsForTab(tab) {
-  const items = buildBpSettingsItemsForTab(tab);
+  let items = buildBpSettingsItemsForTab(tab);
+  // Fără control al luminozității (monitor extern, fără Plasma / GNOME / backlight): fără slider
+  if (bpSettingsState.sysInfo?.hasBrightness === false) items = items.filter((item) => item.id !== "brightness");
   return isWindows ? items.filter((item) => !BP_LINUX_ONLY_ITEMS.has(item.id)) : items;
 }
 
