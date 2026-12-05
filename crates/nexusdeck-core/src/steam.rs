@@ -789,3 +789,94 @@ pub fn scan_launchers() -> Vec<Game> {
 
     games
 }
+
+#[derive(serde::Serialize)]
+pub struct SteamInstallStatus {
+    pub state: String, // "installed" | "downloading" | "not_found"
+    pub percent: f32,
+}
+
+/// Starea unei instalări pornite în Steam (appmanifest_<id>.acf): instalat / în descărcare / negăsit
+pub fn install_status(app_id: String) -> SteamInstallStatus {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let base_roots = [
+        PathBuf::from(format!("{}/.local/share/Steam", home)),
+        PathBuf::from(format!("{}/.steam/root", home)),
+        PathBuf::from(format!("{}/.steam/steam", home)),
+        PathBuf::from(format!(
+            "{}/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+            home
+        )),
+    ];
+
+    let mut steamapps_dirs: Vec<PathBuf> = Vec::new();
+    for root in &base_roots {
+        let main_sa = root.join("steamapps");
+        if main_sa.exists() {
+            steamapps_dirs.push(main_sa.clone());
+            if let Ok(content) = fs::read_to_string(main_sa.join("libraryfolders.vdf")) {
+                for line in content.lines() {
+                    if line.contains("\"path\"") {
+                        let parts: Vec<&str> = line.split('"').collect();
+                        if parts.len() >= 4 {
+                            let lib_sa = PathBuf::from(parts[3]).join("steamapps");
+                            if lib_sa.exists() {
+                                steamapps_dirs.push(lib_sa);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let manifest_name = format!("appmanifest_{}.acf", app_id);
+    for sa_dir in steamapps_dirs {
+        let acf_path = sa_dir.join(&manifest_name);
+        if let Ok(content) = fs::read_to_string(&acf_path) {
+            let mut state_flags = String::new();
+            let mut bytes_downloaded: u64 = 0;
+            let mut bytes_to_download: u64 = 0;
+
+            for line in content.lines() {
+                let parts: Vec<&str> = line.split('"').collect();
+                if parts.len() >= 4 {
+                    match parts[1] {
+                        "StateFlags" => state_flags = parts[3].to_string(),
+                        "BytesDownloaded" => bytes_downloaded = parts[3].parse().unwrap_or(0),
+                        "BytesToDownload" => bytes_to_download = parts[3].parse().unwrap_or(0),
+                        _ => {}
+                    }
+                }
+            }
+
+            // StateFlags e un câmp de biți: 4 = complet instalat; 2/256/512/1024 = update necesar
+            // / în curs / pe pauză / pornit. Un joc instalat și pornit imediat are 4|64 = "68",
+            // iar comparația exactă cu "4" îl raporta „în descărcare” la nesfârșit.
+            let flags: u32 = state_flags.trim().parse().unwrap_or(0);
+            let fully_installed = flags & 4 != 0 && flags & (2 | 256 | 512 | 1024) == 0;
+            if fully_installed {
+                return SteamInstallStatus {
+                    state: "installed".into(),
+                    percent: 100.0,
+                };
+            }
+
+            let percent = if bytes_to_download > 0 {
+                (bytes_downloaded as f32 / bytes_to_download as f32) * 100.0
+            } else {
+                0.0
+            };
+
+            return SteamInstallStatus {
+                state: "downloading".into(),
+                percent,
+            };
+        }
+    }
+
+    SteamInstallStatus {
+        state: "not_found".into(),
+        percent: 0.0,
+    }
+}

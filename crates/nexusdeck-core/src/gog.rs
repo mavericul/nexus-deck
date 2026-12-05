@@ -775,6 +775,116 @@ fn elevated_installer(setup: &Path, dest: &Path) -> std::process::Command {
     cmd
 }
 
+/// Ce cere interfața pentru o instalare (sau actualizare) GOG
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct InstallParams {
+    pub product_id: String,
+    pub game_title: String,
+    pub install_dir: Option<String>,
+    pub prefix_base: Option<String>,
+    /// Actualizare: folderul jocului instalat și prefixul / runner-ul lui
+    pub update_path: Option<String>,
+    pub wine_prefix: Option<String>,
+    pub runner_path: Option<String>,
+}
+
+/// Instalarea completă: alege folderul, prefixul și runner-ul, descarcă și rulează instalatorul,
+/// apoi trimite starea finală (completed / cancelled / error) pe `gog-install-progress`.
+pub async fn install_game(events: &crate::events::Events, params: InstallParams) -> Result<GogGame, String> {
+    use crate::launch::resolve_tilde;
+
+    let InstallParams { product_id, game_title, install_dir, prefix_base, update_path, wine_prefix, runner_path } = params;
+    if product_id.is_empty() || !product_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("ID GOG invalid.".into());
+    }
+    let base_dir = match install_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(resolve_tilde(d)),
+        None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Games").join("GOG"),
+    };
+    #[cfg(target_os = "windows")]
+    let (wine_prefix, wine_bin): (Option<PathBuf>, Option<String>) = {
+        let _ = (&prefix_base, &wine_prefix, &runner_path);
+        (None, None)
+    };
+    #[cfg(not(target_os = "windows"))]
+    let (wine_prefix, wine_bin) = {
+        let runners = crate::runners::collect_available_runners();
+        let best = runners
+            .iter()
+            .find(|r| r.name.starts_with("Proton GE"))
+            .or_else(|| runners.iter().find(|r| r.name.starts_with("NexusDeck GE")))
+            .or_else(|| runners.iter().find(|r| r.name.starts_with("Lutris")))
+            .or_else(|| runners.first())
+            .map(|r| r.path.clone());
+        let prefix = wine_prefix
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| PathBuf::from(resolve_tilde(p)))
+            .unwrap_or_else(|| crate::fsutil::prefix_base_dir(prefix_base.as_deref()).join("GOG").join(&product_id));
+        let runner = runner_path
+            .filter(|r| !r.is_empty() && r != "native" && r != "/usr/bin/wine" && Path::new(r).is_file())
+            .or(best);
+        (Some(prefix), runner)
+    };
+    let dest_override = update_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir());
+    let req = InstallRequest {
+        product_id: product_id.clone(),
+        title: game_title.clone(),
+        base_dir,
+        wine_prefix,
+        wine_bin,
+        dest_override,
+    };
+    let ev = events.clone();
+    let emit = move |p: GogInstallProgress| {
+        let _ = ev.emit("gog-install-progress", p);
+    };
+    let result = install(&crate::http::client(), req, emit.clone()).await;
+    let base = GogInstallProgress {
+        product_id,
+        title: game_title,
+        status: String::new(),
+        percent: 0.0,
+        message: String::new(),
+        game: None,
+    };
+    match &result {
+        Ok(game) => emit(GogInstallProgress { status: "completed".into(), percent: 100.0, game: Some(game.clone()), ..base }),
+        Err(e) if e == "cancelled" => emit(GogInstallProgress { status: "cancelled".into(), ..base }),
+        Err(e) => emit(GogInstallProgress { status: "error".into(), message: e.clone(), ..base }),
+    }
+    result
+}
+
+/// Șterge un joc GOG instalat prin NexusDeck (folderul jocului și prefixul lui).
+/// Refuză folderele care nu arată ca un joc GOG.
+pub fn uninstall_blocking(install_path: String, wine_prefix: Option<String>) -> Result<(), String> {
+    let dir = PathBuf::from(&install_path);
+    if !dir.is_dir() {
+        return Err("Folderul jocului nu există.".to_string());
+    }
+    let is_gog_dir = fs::read_dir(&dir)
+        .map(|rd| rd.flatten().any(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            (n.starts_with("goggame-") && n.ends_with(".info")) || n == "start.sh" || n == "gameinfo"
+        }))
+        .unwrap_or(false);
+    if !is_gog_dir {
+        return Err("Folderul nu pare a fi un joc GOG; nu a fost șters.".to_string());
+    }
+    crate::fsutil::remove_dir_if_safe(&dir);
+    if let Some(prefix) = wine_prefix.filter(|p| p.contains("/GOG/")) {
+        crate::fsutil::remove_dir_if_safe(Path::new(&prefix));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
