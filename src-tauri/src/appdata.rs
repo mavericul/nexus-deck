@@ -131,7 +131,7 @@ fn apply_export(dir: &Path, doc: &Value) -> Result<Value, String> {
             serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?
         };
         if *key == "games" {
-            let _guard = crate::GAMES_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _guard = nexusdeck_core::library::GAMES_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             write_atomic(&dir.join(file), &bytes)?;
         } else {
             write_atomic(&dir.join(file), &bytes)?;

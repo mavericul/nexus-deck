@@ -2533,6 +2533,7 @@ version = "1.7.1"
 dependencies = [
  "dirs 5.0.1",
  "flate2",
+ "nexusdeck-core",
  "reqwest 0.12.28",
  "rodio",
  "rusqlite",
@@ -2550,6 +2551,24 @@ dependencies = [
  "urlencoding",
  "walkdir",
  "webkit2gtk",
+ "zip 2.6.1",
+]
+
+[[package]]
+name = "nexusdeck-core"
+version = "0.1.0"
+dependencies = [
+ "dirs 5.0.1",
+ "flate2",
+ "reqwest 0.12.28",
+ "rodio",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tokio",
+ "urlencoding",
+ "walkdir",
  "zip 2.6.1",
 ]
 

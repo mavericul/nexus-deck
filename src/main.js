@@ -110,6 +110,9 @@ let availableRunners = [];
 let editingGameId = null;
 let isBigPicture = false;
 let bpIndex = 0;
+// Jocul pe care era focusul la ultima randare: dacă lista se reordonează (ex. un joc lansat
+// urcă primul în „Continue”), focusul îl urmează în loc să rămână pe aceeași poziție
+let bpLastFocus = null;
 // Câte jocuri din începutul caruselului (tabul Instalate) sunt din rândul „Continuă”
 const BP_RECENT_MAX = 5;
 let bpRecentCount = 0;
@@ -5199,8 +5202,9 @@ function renderGames() {
     }`;
     card.dataset.gameId = game.id;
 
-    // Pe card apare doar starea neobișnuită (pornește, rulează, se instalează, neinstalat, update):
-    // „Installed” e de la sine înțeles în bibliotecă
+    // Pe card apare doar starea neobișnuită (pornește, rulează, neinstalat, update), sus-stânga pe
+    // copertă, ca să nu schimbe înălțimea cardului. „Installed” e de la sine înțeles în bibliotecă;
+    // instalarea în curs are bara ei jos pe copertă.
     let statusBadge = "";
     if (gameStatus === "starting") {
       statusBadge = `<span class="text-amber-400 font-bold flex items-center gap-1 shrink-0 animate-pulse"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i> ${t("game.status.starting")}</span>`;
@@ -5278,6 +5282,8 @@ function renderGames() {
     ${fallbackPlaceholder}
     <div class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t nd-cover-fade pointer-events-none"></div>
     ${coverBadges}
+    ${statusBadge && !isInstalling ? `
+    <div class="absolute top-2.5 left-2.5 z-30 px-2 py-1 rounded-lg nd-badge-bg border border-white/10 text-[11px] backdrop-blur-md shadow-lg group-hover:opacity-0 transition-opacity">${statusBadge}</div>` : ""}
 
     <button class="btn-fav absolute top-2.5 right-2.5 z-30 p-1.5 rounded-full nd-badge-bg text-amber-400 transition ${game.favorite ? "" : "opacity-0 group-hover:opacity-100"}" data-id="${escapeHtml(game.id)}" title="${escapeHtml(t("ctx.favorite"))}">
     <i data-lucide="star" class="w-4 h-4 ${game.favorite ? "fill-current" : ""}"></i>
@@ -5309,10 +5315,7 @@ function renderGames() {
         <div class="px-3.5 pt-3 pb-3 bg-slate-900/90 flex-1 flex flex-col rounded-b-2xl">
         <h3 class="font-extrabold text-sm leading-snug text-slate-100 line-clamp-2 min-h-[2.5rem] nd-title-hover transition-colors" title="${escapeHtml(game.title)}">${escapeHtml(game.title)}</h3>
         <span class="text-[11px] text-slate-400 block mt-1 truncate" title="${escapeHtml(getGameRunnerLabel(game))}">${escapeHtml(metaText)}</span>
-        ${statusBadge || tagsHtml ? `<div class="mt-2 flex items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-1 flex-wrap min-w-0">${tagsHtml}</div>
-        ${statusBadge}
-        </div>` : ""}
+        ${tagsHtml ? `<div class="mt-2 flex items-center gap-1 flex-wrap min-w-0 text-xs">${tagsHtml}</div>` : ""}
         </div>
         `;
         return card;
@@ -6237,6 +6240,23 @@ function getBpGamesFiltered() {
   return clampBpIndex(bpGames);
 }
 
+// Aceeași filă, aceeași poziție, alt joc: lista s-a reordonat sub focus. Căutăm jocul
+// întâi în rândul curent, apoi oriunde.
+function followBpFocusedGame(list) {
+  const last = bpLastFocus;
+  if (!last || last.idx !== bpIndex || last.tab !== bpTab || last.q !== bpSearchQuery || last.sys !== bpEmuSystem) return;
+  if (list[bpIndex]?.id === last.id) return;
+  const row = last.row ? bpRows?.find((r) => r.key === last.row) : null;
+  let found = -1;
+  if (row) {
+    for (let i = row.start; i < row.start + row.count; i++) {
+      if (list[i]?.id === last.id) { found = i; break; }
+    }
+  }
+  if (found < 0) found = list.findIndex((g) => g.id === last.id);
+  if (found >= 0) bpIndex = found;
+}
+
 function clampBpIndex(list) {
   if (bpIndex >= list.length) bpIndex = 0;
   return list;
@@ -6310,6 +6330,7 @@ function updateBpHero() {
   if (!bpGames.length || bpIndex >= bpGames.length) return;
 
   const game = bpGames[bpIndex];
+  bpLastFocus = { id: game.id, idx: bpIndex, row: bpRowOf(bpIndex)?.key, tab: bpTab, q: bpSearchQuery, sys: bpEmuSystem };
   syncBpFocusToGame(game.id);
   if (isBpEmuSystemEntry(game)) {
     updateBpHeroForSystem(game);
@@ -6711,6 +6732,7 @@ function renderBigPicture() {
   if (heroStatus) heroStatus.classList.remove("hidden");
 
   if (bpIndex >= bpGames.length) bpIndex = 0;
+  followBpFocusedGame(bpGames);
 
   const fragment = document.createDocumentFragment();
 
