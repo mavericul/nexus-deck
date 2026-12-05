@@ -1,16 +1,26 @@
-// Prototip: Big Picture din NexusDeck cu interfață nativă Slint (fără WebView).
-// Citește biblioteca reală (~/.config/nexusdeck/games.json, doar citire), descarcă artwork-ul
-// în fundal (cache în ~/.cache/nexusdeck-bp-proto) și se navighează cu tastatura sau controller-ul.
-// Contorul din dreapta sus arată câte cadre pe secundă se desenează în timpul animațiilor.
+// Prototip: Big Picture din NexusDeck cu interfață nativă Slint (fără WebView), peste nexusdeck-core.
+// Folosește biblioteca reală (~/.config/nexusdeck/games.json), tema și limba alese în aplicație și
+// face aceleași lucruri ca Big Picture-ul din aplicație: file, nivelurile din Emulare și magazine,
+// opțiunile jocului (Manage, Properties), jurnalul ultimei lansări, pornirea și oprirea jocurilor,
+// căutarea cu tastatura virtuală, setările rapide și instalarea jocurilor Epic / GOG.
 //
-// Rulare:  cargo run --release            (ecran complet)
+// Rulare:  cargo run --release                     (ecran complet)
 //          cargo run --release -- --windowed
+//          cargo run --release -- --theme cyber-crimson --lang ro
 slint::include_modules!();
 
+mod installs;
+mod quick;
+mod search;
+mod ui_settings;
+
+use nexusdeck_core::emulation::{self, EmulationOverview};
 use nexusdeck_core::events::Events;
 use nexusdeck_core::library::{self, Game};
-use nexusdeck_core::{launch, steam, uisound};
-use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
+use nexusdeck_core::runners::{self, RunnerInfo};
+use nexusdeck_core::{device, launch, launch_log, steam, uisound};
+use serde_json::{json, Value};
+use slint::{Color, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -18,9 +28,19 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use ui_settings::{parse_color, I18n};
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+fn arg_value(name: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
 
 // ---------------------------------------------------------------------------------------------
-// Biblioteca: aceeași ca a aplicației (nexusdeck-core), plus istoricul din Steam
+// Biblioteca (aceleași reguli ca src/main.js)
 // ---------------------------------------------------------------------------------------------
 
 fn is_tool(g: &Game) -> bool {
@@ -28,27 +48,90 @@ fn is_tool(g: &Game) -> bool {
     ["proton", "steam linux runtime", "steamworks", "steamvr"].iter().any(|k| t.contains(k))
 }
 
-fn source_label(g: &Game) -> String {
-    let s = g.source.clone().unwrap_or_else(|| g.id.split('_').next().unwrap_or("").to_string());
-    match s.as_str() {
-        "steam" => "STEAM".into(),
-        "epic" => "EPIC".into(),
-        "gog" => "GOG".into(),
-        "lutris" => "LUTRIS".into(),
-        "emulator" | "emu" => "EMULATION".into(),
-        other => other.to_uppercase(),
+fn listed(g: &Game) -> bool {
+    g.hidden != Some(true) && !is_tool(g)
+}
+
+fn is_emulated(g: &Game) -> bool {
+    g.source.as_deref() == Some("emulator") || g.id.starts_with("emu_")
+}
+
+fn extra_str<'a>(g: &'a Game, key: &str) -> &'a str {
+    g.extra.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+fn system_of(g: &Game) -> String {
+    extra_str(g, "system").to_string()
+}
+
+/// getSourceTag
+fn source_tag(g: &Game) -> &'static str {
+    if is_emulated(g) {
+        return "EMULATOR";
     }
+    if let Some(src) = g.source.as_deref().map(str::to_lowercase) {
+        if src == "steam" || g.exe_path.starts_with("steam://") {
+            return "STEAM";
+        }
+        match src.as_str() {
+            "epic" => return "EPIC",
+            "gog" => return "GOG",
+            "heroic" => return "HEROIC",
+            "lutris" => return "LUTRIS",
+            "custom" => return "CUSTOM",
+            _ => {}
+        }
+        if g.exe_path.starts_with("heroic://") {
+            return "HEROIC";
+        }
+        if g.exe_path.starts_with("lutris:") {
+            return "LUTRIS";
+        }
+    }
+    if g.runner_path == "/usr/bin/wine" {
+        return "WINE";
+    }
+    if g.runner_path.contains("lutris") {
+        return "LUTRIS";
+    }
+    if g.runner_path.contains("Proton") {
+        return "PROTON";
+    }
+    "NATIVE"
+}
+
+fn is_gog(g: &Game) -> bool {
+    source_tag(g) == "GOG" || g.id.starts_with("gog_")
+}
+
+fn sys_short(id: &str) -> String {
+    emulation::system_def(id).map(|s| s.short.to_string()).unwrap_or_else(|| id.to_uppercase())
+}
+
+fn sys_name(id: &str) -> String {
+    emulation::system_def(id).map(|s| s.name.to_string()).unwrap_or_else(|| sys_short(id))
+}
+
+fn emulator_name(id: &str) -> String {
+    emulation::emulator_def(id).map(|e| e.name.to_string()).unwrap_or_else(|| id.to_string())
+}
+
+/// Adresele de artwork pe care le știm încărca: http(s), data:, fișiere locale (cale, file://,
+/// sau forma convertFileSrc a WebView-ului: asset://localhost/... / http://asset.localhost/...)
+fn usable_art(u: &str) -> bool {
+    let u = u.trim();
+    u.starts_with("http") || u.starts_with("data:image/") || u.starts_with("file://") || u.starts_with("asset://") || u.starts_with('/') || u.starts_with("~/")
 }
 
 fn cover_of(g: &Game) -> Option<String> {
-    g.cover_url.clone().filter(|u| u.starts_with("http"))
+    g.cover_url.clone().filter(|u| usable_art(u))
 }
 
 /// Artwork-ul mare pentru fundal: bannerul, apoi eroul Steam, apoi coperta
 fn hero_of(g: &Game) -> Option<String> {
     g.banner_url
         .clone()
-        .filter(|u| u.starts_with("http"))
+        .filter(|u| usable_art(u))
         .or_else(|| g.steam_id().map(|id| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_hero.jpg")))
         .or_else(|| cover_of(g))
 }
@@ -70,71 +153,107 @@ fn load_library() -> (Vec<Game>, bool) {
 
 /// Câteva jocuri Steam, ca prototipul să arate ceva și fără NexusDeck instalat
 fn demo_library() -> Vec<Game> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64;
-    let list: [(&str, u32, u64, f64, bool); 12] = [
-        ("ELDEN RING", 1245620, 8650, 1.0, true),
-        ("Baldur's Gate 3", 1086940, 6120, 24.0, true),
-        ("The Witcher 3: Wild Hunt", 292030, 4300, 50.0, false),
-        ("Hades", 1145360, 2240, 75.0, false),
-        ("Red Dead Redemption 2", 1174180, 3900, 0.0, false),
-        ("Cyberpunk 2077", 1091500, 2880, 0.0, false),
-        ("Hollow Knight", 367520, 1730, 0.0, false),
-        ("Stardew Valley", 413150, 2610, 0.0, true),
-        ("Sekiro: Shadows Die Twice", 814380, 1320, 0.0, false),
-        ("Celeste", 504230, 610, 0.0, false),
-        ("Hades II", 1145350, 920, 0.0, false),
-        ("Portal 2", 620, 760, 0.0, false),
+    let now = now_ms() as f64;
+    let list: [(&str, u32, u64, f64, bool, bool); 12] = [
+        ("ELDEN RING", 1245620, 8650, 1.0, true, true),
+        ("Baldur's Gate 3", 1086940, 6120, 24.0, true, true),
+        ("The Witcher 3: Wild Hunt", 292030, 4300, 50.0, false, true),
+        ("Hades", 1145360, 2240, 75.0, false, true),
+        ("Red Dead Redemption 2", 1174180, 3900, 0.0, false, true),
+        ("Cyberpunk 2077", 1091500, 2880, 0.0, false, true),
+        ("Hollow Knight", 367520, 1730, 0.0, false, true),
+        ("Stardew Valley", 413150, 2610, 0.0, true, true),
+        ("Sekiro: Shadows Die Twice", 814380, 1320, 0.0, false, false),
+        ("Celeste", 504230, 610, 0.0, false, false),
+        ("Hades II", 1145350, 920, 0.0, false, false),
+        ("Portal 2", 620, 760, 0.0, false, true),
     ];
     list.iter()
-        .filter_map(|(title, id, pt, hours_ago, fav)| {
-            let mut v = serde_json::json!({
+        .filter_map(|(title, id, pt, hours_ago, fav, inst)| {
+            let mut v = json!({
                 "id": format!("steam_{id}"),
                 "title": title,
                 "source": "steam",
-                "exe_path": format!("steam://rungameid/{id}"),
+                "exe_path": if *inst { format!("steam://rungameid/{id}") } else { format!("steam://install/{id}") },
                 "runner_path": "steam",
                 "cover_url": format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_600x900.jpg"),
                 "steam_app_id": id.to_string(),
                 "playtime_minutes": pt,
                 "favorite": fav,
-                "is_installed": true,
+                "is_installed": inst,
                 "protondb_tier": if *id == 1245620 { "gold" } else { "platinum" },
             });
             if *hours_ago > 0.0 {
-                v["last_played"] = serde_json::json!(now - hours_ago * 3600e3);
+                v["last_played"] = json!(now - hours_ago * 3600e3);
             }
             serde_json::from_value(v).ok()
         })
         .collect()
 }
 
+/// formatPlaytime: „144h 10m” / „25m”
 fn fmt_playtime(min: u64) -> String {
-    match (min / 60, min % 60) {
-        (0, 0) => String::new(),
-        (0, m) => format!("{m}m"),
-        (h, 0) => format!("{h}h"),
-        (h, m) => format!("{h}h {m}m"),
+    if min == 0 {
+        String::new()
+    } else if min >= 60 {
+        format!("{}h {}m", min / 60, min % 60)
+    } else {
+        format!("{min}m")
     }
 }
 
-fn fmt_ago(ms: u64) -> String {
-    if ms == 0 {
-        return String::new();
+/// relativeTime din gamepage.js (Intl.RelativeTimeFormat, numeric: "auto"), în engleză și română
+fn relative_time(ms: u64, lang: &str, tr: &I18n) -> String {
+    let diff = now_ms().saturating_sub(ms) / 1000;
+    if diff < 90 {
+        return tr.t("game.just_now");
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-    let s = now.saturating_sub(ms) / 1000;
-    let (n, unit) = match s {
-        0..=59 => return "Played just now".into(),
-        60..=3599 => (s / 60, "minute"),
-        3600..=86_399 => (s / 3600, "hour"),
-        86_400..=2_591_999 => (s / 86_400, "day"),
-        2_592_000..=31_535_999 => (s / 2_592_000, "month"),
-        _ => (s / 31_536_000, "year"),
-    };
-    if unit == "day" && n == 1 {
-        return "Played yesterday".into();
+    let steps: [(u64, u64, usize); 7] = [
+        (60, 1, 0),
+        (3600, 60, 1),
+        (86_400, 3600, 2),
+        (86_400 * 7, 86_400, 3),
+        (86_400 * 30, 86_400 * 7, 4),
+        (86_400 * 365, 86_400 * 30, 5),
+        (u64::MAX, 86_400 * 365, 6),
+    ];
+    let (_, unit, which) = steps.iter().copied().find(|(limit, _, _)| diff < *limit).unwrap();
+    let mut n = ((diff as f64) / unit as f64).round() as u64;
+    let mut which = which;
+    // „ieri”, nu „acum 14 ore”
+    if which == 2 && diff >= 3600 * 6 {
+        let today = chrono::Local::now().date_naive();
+        let day = chrono::DateTime::from_timestamp_millis(ms as i64).map(|d| d.with_timezone(&chrono::Local).date_naive());
+        if day.is_some_and(|d| d != today) {
+            which = 3;
+            n = 1;
+        }
     }
-    format!("Played {n} {unit}{} ago", if n == 1 { "" } else { "s" })
+    if lang == "ro" {
+        let names = [("secundă", "secunde"), ("minut", "minute"), ("oră", "ore"), ("zi", "zile"), ("săptămână", "săptămâni"), ("lună", "luni"), ("an", "ani")];
+        if n == 1 {
+            match which {
+                3 => return "ieri".into(),
+                4 => return "săptămâna trecută".into(),
+                5 => return "luna trecută".into(),
+                6 => return "anul trecut".into(),
+                _ => return format!("acum 1 {}", names[which].0),
+            }
+        }
+        let de = n % 100 == 0 || n % 100 >= 20;
+        return format!("acum {n} {}{}", if de { "de " } else { "" }, names[which].1);
+    }
+    let names = ["second", "minute", "hour", "day", "week", "month", "year"];
+    if n == 1 {
+        match which {
+            3 => return "yesterday".into(),
+            4 => return "last week".into(),
+            5 => return "last month".into(),
+            6 => return "last year".into(),
+            _ => return format!("1 {} ago", names[which]),
+        }
+    }
+    format!("{n} {}s ago", names[which])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -154,7 +273,6 @@ struct Job {
 }
 
 fn cache_path(url: &str) -> PathBuf {
-    // FNV-1a: nume de fișier stabil pentru un URL, fără altă dependență
     let mut h: u64 = 0xcbf29ce484222325;
     for b in url.bytes() {
         h ^= b as u64;
@@ -163,12 +281,84 @@ fn cache_path(url: &str) -> PathBuf {
     dirs::cache_dir().unwrap_or_else(|| PathBuf::from("/tmp")).join("nexusdeck-bp-proto").join(format!("{h:016x}"))
 }
 
+/// Calea locală din file://, asset://localhost/..., http://asset.localhost/... sau o cale simplă
+fn local_path(url: &str) -> Option<PathBuf> {
+    let url = url.trim();
+    let rest = url
+        .strip_prefix("file://")
+        .or_else(|| url.strip_prefix("asset://localhost"))
+        .or_else(|| url.strip_prefix("http://asset.localhost"))
+        .or_else(|| url.strip_prefix("https://asset.localhost"))
+        .or_else(|| url.starts_with('/').then_some(url))?;
+    Some(PathBuf::from(percent_decode(rest)))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        } as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
 fn fetch(url: &str) -> Option<Vec<u8>> {
+    if let Some(data) = url.strip_prefix("data:") {
+        let (_, payload) = data.split_once(";base64,")?;
+        return base64_decode(payload);
+    }
+    if let Some(rest) = url.strip_prefix("~/") {
+        return std::fs::read(dirs::home_dir()?.join(rest)).ok();
+    }
+    if let Some(path) = local_path(url) {
+        return std::fs::read(path).ok();
+    }
     let path = cache_path(url);
     if let Ok(bytes) = std::fs::read(&path) {
         return (!bytes.is_empty()).then_some(bytes);
     }
-    let bytes = ureq::get(url).call().ok()?.body_mut().read_to_vec().ok()?;
+    // Unele CDN-uri (Epic, GOG) refuză clienții fără User-Agent de browser
+    let bytes = ureq::get(url)
+        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)")
+        .call()
+        .ok()?
+        .body_mut()
+        .with_config()
+        .limit(32 * 1024 * 1024)
+        .read_to_vec()
+        .ok()?;
     let _ = std::fs::create_dir_all(path.parent()?);
     let _ = std::fs::write(&path, &bytes);
     Some(bytes)
@@ -177,13 +367,24 @@ fn fetch(url: &str) -> Option<Vec<u8>> {
 fn decode(bytes: &[u8], kind: Kind) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = match kind {
-        // Coperți: cât trebuie pentru un card mărit, nu 600x900
         Kind::Cover => img.thumbnail(420, 630),
-        // Fundal: mic și estompat; întins pe tot ecranul arată la fel ca blur-ul din CSS
-        Kind::Hero => image::DynamicImage::ImageRgba8(image::imageops::fast_blur(&img.thumbnail(640, 640).to_rgba8(), 5.0)),
+        // Fundal: mic și estompat (blur(24px) din CSS), întins pe tot ecranul
+        Kind::Hero => image::DynamicImage::ImageRgba8(image::imageops::fast_blur(&img.thumbnail(640, 640).to_rgba8(), 6.0)),
     };
     let rgba = img.to_rgba8();
     Some(SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+}
+
+/// Coperțile jocurilor neinstalate apar în tonuri de gri (grayscale în aplicație)
+fn grayscale(px: &SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut out = px.clone();
+    for p in out.make_mut_slice() {
+        let l = (0.2126 * p.r as f32 + 0.7152 * p.g as f32 + 0.0722 * p.b as f32) as u8;
+        p.r = l;
+        p.g = l;
+        p.b = l;
+    }
+    out
 }
 
 fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWindow>) {
@@ -209,19 +410,82 @@ fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWin
 // Starea interfeței (doar pe firul UI)
 // ---------------------------------------------------------------------------------------------
 
+/// Filele de sus, în ordinea din aplicație (BP_LIBRARY_TABS)
+const TABS: [&str; 6] = ["installed", "favorites", "steam", "epic", "gog", "emulator"];
+const STORE_TABS: [&str; 3] = ["steam", "epic", "gog"];
+const RECENT_MAX: usize = 5;
+
+#[derive(Clone, PartialEq)]
+enum Entry {
+    Game(usize),
+    /// Un sistem din Emulare (nivelul 1)
+    System(String),
+    /// Cardul „Neinstalate” din Steam / Epic / GOG (nivelul 1)
+    Store,
+}
+
 struct RowData {
-    label: String,
-    games: Vec<usize>,
+    key: String,
+    entries: Vec<Entry>,
     cards: Rc<VecModel<Card>>,
     col: usize,
 }
 
+struct Menu {
+    game_id: String,
+    /// 0 lista principală, 1 submeniul Manage
+    col: usize,
+    main_sel: usize,
+    manage_sel: usize,
+    /// Acțiunea distructivă apăsată o dată (id, rândul), care cere a doua apăsare
+    armed: Option<(&'static str, usize)>,
+}
+
+#[derive(Clone, Default)]
+struct Draft {
+    runner_path: String,
+    use_gamemode: bool,
+    use_mangohud: bool,
+    dxvk: bool,
+    vkd3d: bool,
+    esync: bool,
+    fsync: bool,
+    fsr: bool,
+    battleye: bool,
+    eac: bool,
+    launch_args: String,
+    emulator: String,
+    core: String,
+}
+
+struct Props {
+    game_id: String,
+    sel: usize,
+    draft: Draft,
+}
+
 struct State {
     games: Vec<Game>,
+    tr: I18n,
+    lang: String,
+    /// Sunete la navigare (setarea navSounds din aplicație)
+    sounds: bool,
+    global_mangohud: bool,
+    global_gamemode: bool,
+    shader_async: bool,
+
+    tab: usize,
+    emu_system: Option<String>,
+    emu_return: usize,
+    store_level2: bool,
+    store_return: usize,
+
     rows: Vec<RowData>,
     rows_model: Rc<VecModel<Row>>,
     sel_row: usize,
-    covers: HashMap<String, Image>,
+
+    covers: HashMap<String, SharedPixelBuffer<Rgba8Pixel>>,
+    images: HashMap<(String, bool), Image>,
     heroes: HashMap<String, Option<Image>>,
     requested: HashSet<(String, Kind)>,
     cover_tx: Sender<Job>,
@@ -229,11 +493,30 @@ struct State {
     hero_for: String,
     show_b: bool,
     demo: bool,
+
     /// Jocurile pornite din prototip: "starting" / "playing"
     status: HashMap<String, String>,
-    /// PID-urile urmărite de nexusdeck-core (aceeași structură ca în aplicație)
     running: Arc<Mutex<HashMap<String, u32>>>,
     events: Events,
+
+    menu: Option<Menu>,
+    props: Option<Props>,
+    log_open: bool,
+    emu: Option<Rc<EmulationOverview>>,
+    runners: Vec<RunnerInfo>,
+
+    /// Căutarea (Y) și tasta selectată pe tastatura virtuală, când e deschisă
+    search: String,
+    osk: Option<(usize, usize)>,
+    /// Setările rapide (View / Select)
+    drawer: Option<quick::Drawer>,
+    quick: quick::QuickState,
+    /// Instalările Epic / GOG în curs: ID-ul jocului → procentul
+    installs: HashMap<String, f32>,
+    epic_dl: Arc<nexusdeck_core::epic_install::DownloadState>,
+    /// Folderul jocurilor și cel al prefixelor din setările aplicației
+    games_dir: Option<String>,
+    prefix_dir: Option<String>,
 }
 
 thread_local! {
@@ -244,58 +527,278 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with(|s| s.borrow_mut().as_mut().map(f))
 }
 
-fn card_for(state: &State, gi: usize) -> Card {
-    let g = &state.games[gi];
-    let cover = state.covers.get(&g.id).cloned();
-    Card {
-        id: g.id.clone().into(),
-        title: g.title.clone().into(),
-        source: source_label(g).into(),
-        status: state.status.get(&g.id).cloned().unwrap_or_default().into(),
-        has_cover: cover.is_some(),
-        cover: cover.unwrap_or_default(),
+fn sound(state: &State, kind: &str) {
+    if state.sounds {
+        uisound::play(kind);
     }
 }
 
-fn build_rows(games: &[Game]) -> Vec<(String, Vec<usize>)> {
-    let mut visible: Vec<usize> =
-        (0..games.len()).filter(|&i| games[i].is_installed() && games[i].hidden != Some(true) && !is_tool(&games[i])).collect();
-    visible.sort_by_key(|&i| games[i].title.to_lowercase());
-
-    let mut recent: Vec<usize> = visible.iter().copied().filter(|&i| games[i].last_played_ms() > 0).collect();
-    recent.sort_by_key(|&i| std::cmp::Reverse(games[i].last_played_ms()));
-    recent.truncate(10);
-    let favorites: Vec<usize> = visible.iter().copied().filter(|&i| games[i].favorite == Some(true)).collect();
-
-    let mut rows = Vec::new();
-    if !recent.is_empty() {
-        rows.push(("CONTINUE".to_string(), recent));
-    }
-    if !favorites.is_empty() {
-        rows.push(("FAVORITES".to_string(), favorites));
-    }
-    rows.push(("ALL GAMES".to_string(), visible));
-    rows
+fn play_sound(kind: &str) {
+    with_state(|s| sound(s, kind));
 }
 
-fn row_value(r: &RowData) -> Row {
-    Row { label: r.label.clone().into(), cards: ModelRc::from(r.cards.clone()), col: r.col as i32 }
+impl State {
+    fn tab_key(&self) -> &'static str {
+        TABS[self.tab]
+    }
+
+    fn game(&self, id: &str) -> Option<&Game> {
+        self.games.iter().find(|g| g.id == id)
+    }
+
+    /// Emulatorul folosit de un joc: cel ales pentru joc, altfel cel implicit al sistemului
+    fn emulator_of(&self, g: &Game) -> Option<String> {
+        let chosen = extra_str(g, "emulator");
+        if !chosen.is_empty() {
+            return Some(chosen.to_string());
+        }
+        let sys = system_of(g);
+        self.emu.as_ref()?.systems.iter().find(|s| s.id == sys)?.emulator.clone()
+    }
+
+    fn runner_label(&self, g: &Game) -> String {
+        if is_emulated(g) {
+            return self.emulator_of(g).map(|e| emulator_name(&e)).unwrap_or_else(|| self.tr.t("emu.no_emulator"));
+        }
+        let p = g.runner_path.as_str();
+        if p == "steam" {
+            self.tr.t("runner.steam")
+        } else if cfg!(windows) || p == "native" {
+            self.tr.t("runner.native")
+        } else if p.is_empty() || p == "/usr/bin/wine" {
+            "System Wine".into()
+        } else if p.contains("lutris") {
+            "Lutris Wine".into()
+        } else if p.contains("Proton") || p.contains("compatibilitytools") {
+            "Proton GE".into()
+        } else {
+            "Custom Runner".into()
+        }
+    }
+
+    fn badge_text(&self, g: &Game) -> String {
+        if is_emulated(g) {
+            sys_short(&system_of(g))
+        } else {
+            source_tag(g).to_string()
+        }
+    }
+
+    fn image(&mut self, id: &str, gray: bool) -> Option<Image> {
+        let key = (id.to_string(), gray);
+        if let Some(img) = self.images.get(&key) {
+            return Some(img.clone());
+        }
+        let px = self.covers.get(id)?;
+        let img = Image::from_rgba8(if gray { grayscale(px) } else { px.clone() });
+        self.images.insert(key, img.clone());
+        Some(img)
+    }
 }
 
-/// Cere coperțile din jurul poziției curente în fiecare rând (nu toată biblioteca odată)
+/// Rândurile filei curente: (cheie, etichetă, intrări) și dacă e o singură bandă fără etichete
+fn build_rows(state: &mut State) -> (Vec<(String, String, Vec<Entry>)>, bool) {
+    let games = &state.games;
+    let by_title = |mut v: Vec<usize>| {
+        v.sort_by_key(|&i| games[i].title.to_lowercase());
+        v
+    };
+    let all: Vec<usize> = by_title((0..games.len()).filter(|&i| listed(&games[i])).collect());
+    let to_entries = |v: Vec<usize>| v.into_iter().map(Entry::Game).collect::<Vec<_>>();
+    // Cu o căutare activă: o singură bandă cu rezultatele din fila curentă
+    let q = state.search.trim().to_lowercase();
+    if !q.is_empty() {
+        return (vec![("search".into(), String::new(), search::search_rows(state, &all, &q))], true);
+    }
+    let tr = &state.tr;
+    match TABS[state.tab] {
+        "installed" => {
+            let installed: Vec<usize> = all.iter().copied().filter(|&i| games[i].is_installed()).collect();
+            let mut recent: Vec<usize> = installed.iter().copied().filter(|&i| games[i].last_played_ms() > 0).collect();
+            recent.sort_by_key(|&i| std::cmp::Reverse(games[i].last_played_ms()));
+            recent.truncate(RECENT_MAX);
+            let favorites: Vec<usize> = installed.iter().copied().filter(|&i| games[i].favorite == Some(true)).collect();
+            let mut rows = vec![
+                ("continue".to_string(), tr.t("bp.continue").to_uppercase(), to_entries(recent)),
+                ("favorites".to_string(), tr.t("bp.row.favorites").to_uppercase(), to_entries(favorites)),
+                ("all".to_string(), tr.t("bp.all_games").to_uppercase(), to_entries(installed.clone())),
+            ];
+            rows.retain(|r| !r.2.is_empty());
+            if rows.len() > 1 {
+                return (rows, false);
+            }
+            (vec![("all".into(), String::new(), to_entries(installed))], true)
+        }
+        "favorites" => {
+            let fav = all.iter().copied().filter(|&i| games[i].favorite == Some(true)).collect();
+            (vec![("favorites".into(), String::new(), to_entries(fav))], true)
+        }
+        "emulator" => {
+            let emu: Vec<usize> = all.iter().copied().filter(|&i| is_emulated(&games[i]) && games[i].is_installed()).collect();
+            if let Some(sys) = state.emu_system.clone() {
+                let inside: Vec<usize> = emu.iter().copied().filter(|&i| system_of(&games[i]) == sys).collect();
+                if !inside.is_empty() {
+                    return (vec![(format!("sys:{sys}"), String::new(), to_entries(inside))], true);
+                }
+                // Sistemul nu mai are jocuri (ROM-uri șterse): înapoi la sisteme
+                state.emu_system = None;
+            }
+            let mut systems: Vec<String> = Vec::new();
+            for &i in &emu {
+                let s = system_of(&games[i]);
+                if !systems.contains(&s) {
+                    systems.push(s);
+                }
+            }
+            systems.sort_by_key(|s| sys_name(s).to_lowercase());
+            (vec![("systems".into(), String::new(), systems.into_iter().map(Entry::System).collect())], true)
+        }
+        src => {
+            let mine: Vec<usize> = all.iter().copied().filter(|&i| source_tag(&games[i]).eq_ignore_ascii_case(src)).collect();
+            let installed: Vec<usize> = mine.iter().copied().filter(|&i| games[i].is_installed()).collect();
+            let uninstalled: Vec<usize> = mine.iter().copied().filter(|&i| !games[i].is_installed()).collect();
+            if state.store_level2 {
+                if !uninstalled.is_empty() {
+                    return (vec![("store2".into(), String::new(), to_entries(uninstalled))], true);
+                }
+                // Totul s-a instalat: înapoi pe nivelul 1
+                state.store_level2 = false;
+            }
+            let mut entries = to_entries(installed);
+            if !uninstalled.is_empty() {
+                entries.push(Entry::Store);
+            }
+            (vec![("store1".into(), String::new(), entries)], true)
+        }
+    }
+}
+
+/// Jocurile din spatele unei intrări (pentru sisteme și „Neinstalate”)
+fn entry_games(state: &State, e: &Entry) -> Vec<usize> {
+    let tab = state.tab_key();
+    match e {
+        Entry::Game(i) => vec![*i],
+        Entry::System(sys) => (0..state.games.len())
+            .filter(|&i| {
+                let g = &state.games[i];
+                listed(g) && is_emulated(g) && g.is_installed() && &system_of(g) == sys
+            })
+            .collect(),
+        Entry::Store => {
+            let mut v: Vec<usize> = (0..state.games.len())
+                .filter(|&i| {
+                    let g = &state.games[i];
+                    listed(g) && !g.is_installed() && source_tag(g).eq_ignore_ascii_case(tab)
+                })
+                .collect();
+            v.sort_by_key(|&i| state.games[i].title.to_lowercase());
+            v
+        }
+    }
+}
+
+fn card_for(state: &mut State, e: &Entry) -> Card {
+    match e {
+        Entry::Game(gi) => {
+            let g = state.games[*gi].clone();
+            let installed = g.is_installed();
+            let cover = state.image(&g.id, !installed);
+            let progress = installs::installing(state, &g.id);
+            let status = if progress.is_some() { "installing".to_string() } else { state.status.get(&g.id).cloned().unwrap_or_default() };
+            let status_label = progress.map(|p| state.tr.tv("game.status.installing_pct", &[("pct", &format!("{p:.0}"))]).to_uppercase()).unwrap_or_default();
+            Card {
+                kind: 0,
+                id: g.id.clone().into(),
+                title: g.title.clone().into(),
+                badge: state.badge_text(&g).into(),
+                badge_tag: source_tag(&g).into(),
+                has_cover: cover.is_some(),
+                cover: cover.unwrap_or_default(),
+                status: status.into(),
+                status_label: status_label.into(),
+                progress: progress.map(|p| p / 100.0).unwrap_or(-1.0),
+                installed,
+                favorite: g.favorite == Some(true),
+                big: SharedString::new(),
+                tiles: ModelRc::default(),
+            }
+        }
+        Entry::System(sys) => {
+            let list = entry_games(state, e);
+            let sample = list.iter().map(|&i| state.games[i].id.clone()).find(|id| state.covers.contains_key(id));
+            let cover = sample.and_then(|id| state.image(&id, false));
+            Card {
+                kind: 1,
+                id: format!("__emusys_{sys}").into(),
+                title: sys_name(sys).into(),
+                badge: state.tr.tv("sidebar.games_count", &[("count", &list.len().to_string())]).into(),
+                badge_tag: SharedString::new(),
+                has_cover: cover.is_some(),
+                cover: cover.unwrap_or_default(),
+                status: SharedString::new(),
+                status_label: SharedString::new(),
+                progress: -1.0,
+                installed: true,
+                favorite: false,
+                big: sys_short(sys).into(),
+                tiles: ModelRc::default(),
+            }
+        }
+        Entry::Store => {
+            let list = entry_games(state, e);
+            let ids: Vec<String> = list.iter().map(|&i| state.games[i].id.clone()).filter(|id| state.covers.contains_key(id)).take(4).collect();
+            let tiles: Vec<Image> = ids.iter().filter_map(|id| state.image(id, true)).collect();
+            Card {
+                kind: 2,
+                id: format!("__store_{}", state.tab_key()).into(),
+                title: state.tr.t("bp.store.uninstalled").into(),
+                badge: state.tr.t("bp.store.library_card").into(),
+                badge_tag: SharedString::new(),
+                has_cover: false,
+                cover: Image::default(),
+                status: SharedString::new(),
+                status_label: SharedString::new(),
+                progress: -1.0,
+                installed: true,
+                favorite: false,
+                big: list.len().to_string().into(),
+                tiles: ModelRc::from(Rc::new(VecModel::from(tiles))),
+            }
+        }
+    }
+}
+
+fn row_value(r: &RowData, label: &str) -> Row {
+    Row { label: label.into(), cards: ModelRc::from(r.cards.clone()), col: r.col as i32 }
+}
+
+fn row_label(state: &State, ri: usize) -> String {
+    state.rows_model.row_data(ri).map(|r| r.label.to_string()).unwrap_or_default()
+}
+
+/// Cere coperțile din jurul poziției curente (nu toată biblioteca odată)
 fn request_visible(state: &mut State) {
     let mut jobs = Vec::new();
     for (ri, row) in state.rows.iter().enumerate() {
-        let near = ri.abs_diff(state.sel_row) <= 1;
-        let (from, to) = if near { (row.col.saturating_sub(3), row.col + 10) } else { (0, 0) };
-        for &gi in row.games.iter().skip(from).take(to - from) {
-            let g = &state.games[gi];
-            if state.covers.contains_key(&g.id) {
-                continue;
-            }
-            if let Some(url) = cover_of(g) {
-                if state.requested.insert((g.id.clone(), Kind::Cover)) {
-                    jobs.push(Job { key: g.id.clone(), url, kind: Kind::Cover });
+        if ri.abs_diff(state.sel_row) > 1 {
+            continue;
+        }
+        let from = row.col.saturating_sub(3);
+        for e in row.entries.iter().skip(from).take(13) {
+            let ids: Vec<usize> = match e {
+                Entry::Game(i) => vec![*i],
+                // Sistemele și „Neinstalate” au nevoie de câteva coperți
+                other => entry_games(state, other).into_iter().take(6).collect(),
+            };
+            for gi in ids {
+                let g = &state.games[gi];
+                if state.covers.contains_key(&g.id) {
+                    continue;
+                }
+                if let Some(url) = cover_of(g) {
+                    if state.requested.insert((g.id.clone(), Kind::Cover)) {
+                        jobs.push(Job { key: g.id.clone(), url, kind: Kind::Cover });
+                    }
                 }
             }
         }
@@ -305,42 +808,171 @@ fn request_visible(state: &mut State) {
     }
 }
 
-fn selected_game(state: &State) -> Option<usize> {
+fn selected_entry(state: &State) -> Option<Entry> {
     let row = state.rows.get(state.sel_row)?;
-    row.games.get(row.col).copied()
+    row.entries.get(row.col).cloned()
+}
+
+fn selected_game_id(state: &State) -> Option<String> {
+    match selected_entry(state)? {
+        Entry::Game(gi) => Some(state.games[gi].id.clone()),
+        _ => None,
+    }
+}
+
+fn strings(v: Vec<String>) -> ModelRc<SharedString> {
+    ModelRc::from(Rc::new(VecModel::from(v.into_iter().map(SharedString::from).collect::<Vec<_>>())))
+}
+
+fn update_breadcrumb(ui: &AppWindow, state: &State) {
+    let tab = state.tab_key();
+    let tr = &state.tr;
+    if search::active(state) {
+        ui.set_crumb_visible(false);
+    } else if tab == "emulator" {
+        ui.set_crumb_visible(true);
+        ui.set_crumb_a(tr.t("sidebar.emulation").to_uppercase().into());
+        match &state.emu_system {
+            Some(sys) => {
+                ui.set_crumb_first_accent(false);
+                ui.set_crumb_b(sys_name(sys).to_uppercase().into());
+                ui.set_crumb_back(format!("B · {}", tr.t("bp.emu.back_systems")).to_uppercase().into());
+            }
+            None => {
+                ui.set_crumb_first_accent(true);
+                ui.set_crumb_b(tr.t("bp.emu.choose_system").to_uppercase().into());
+                ui.set_crumb_back(SharedString::new());
+            }
+        }
+    } else if STORE_TABS.contains(&tab) && state.store_level2 {
+        ui.set_crumb_visible(true);
+        ui.set_crumb_first_accent(false);
+        ui.set_crumb_a(tr.t(&format!("bp.tab.{tab}")).to_uppercase().into());
+        ui.set_crumb_b(tr.t("bp.store.uninstalled").to_uppercase().into());
+        ui.set_crumb_back(format!("B · {}", tr.t("bp.store.back_installed")).to_uppercase().into());
+    } else {
+        ui.set_crumb_visible(false);
+    }
 }
 
 fn update_hero(ui: &AppWindow, state: &mut State) {
-    let Some(gi) = selected_game(state) else { return };
-    let g = state.games[gi].clone();
-    ui.set_hero_title(g.title.clone().into());
-    ui.set_hero_source(source_label(&g).into());
-    ui.set_hero_status(match state.status.get(&g.id).map(String::as_str) {
-        Some("playing") => "PLAYING".into(),
-        Some(_) => "STARTING…".into(),
-        None => SharedString::new(),
-    });
-    ui.set_hero_playtime(fmt_playtime(g.playtime_minutes.unwrap_or(0)).into());
-    ui.set_hero_last(fmt_ago(g.last_played_ms()).into());
-    ui.set_hero_protondb(
-        g.protondb_tier
-            .as_deref()
-            .filter(|t| !t.is_empty() && *t != "pending")
-            .map(|t| format!("ProtonDB {}{}", t[..1].to_uppercase(), &t[1..]))
-            .unwrap_or_default()
+    update_breadcrumb(ui, state);
+    ui.set_hero_progress(-1.0);
+    let tr = &state.tr;
+    let Some(entry) = selected_entry(state) else {
+        ui.set_hero_kind(-1);
+        ui.set_hero_title(tr.t("bp.no_games").into());
+        ui.set_hero_chips(strings(Vec::new()));
+        ui.set_hero_desc(
+            tr.t(match state.tab_key() {
+                "favorites" => "bp.no_fav_desc",
+                "emulator" => "bp.emu.empty_desc",
+                _ => "bp.no_games_desc",
+            })
             .into(),
-    );
-    if state.hero_for == g.id {
+        );
+        ui.set_hero_button(SharedString::new());
+        return;
+    };
+    let hero_key: String;
+    match &entry {
+        Entry::Game(gi) => {
+            let g = state.games[*gi].clone();
+            hero_key = g.id.clone();
+            ui.set_hero_kind(0);
+            ui.set_hero_title(g.title.clone().into());
+            if is_emulated(&g) {
+                ui.set_hero_badge(format!("{} · {}", sys_short(&system_of(&g)), state.runner_label(&g)).into());
+            } else {
+                ui.set_hero_badge(source_tag(&g).into());
+            }
+            ui.set_hero_badge_tag(source_tag(&g).into());
+            let pt = fmt_playtime(g.playtime_minutes.unwrap_or(0));
+            ui.set_hero_pt_icon(if pt.is_empty() { 1 } else { 0 });
+            ui.set_hero_pt(if pt.is_empty() { tr.t("game.never_played") } else { pt }.into());
+            if is_emulated(&g) {
+                ui.set_hero_chips(strings(Vec::new()));
+                ui.set_hero_desc(tr.t("bp.emu.game_desc").into());
+            } else {
+                let mut chips = Vec::new();
+                let last = g.last_played_ms();
+                if last > 0 {
+                    chips.push(tr.tv("game.played_when", &[("when", &relative_time(last, &state.lang, tr))]));
+                }
+                if let Some(t) = g.protondb_tier.as_deref().map(str::to_lowercase).filter(|t| !t.is_empty() && t != "none" && t != "pending") {
+                    if !cfg!(windows) {
+                        chips.push(format!("ProtonDB {}{}", t[..1].to_uppercase(), &t[1..]));
+                    }
+                }
+                chips.push(state.runner_label(&g));
+                if let Some(args) = g.launch_args.as_deref().filter(|a| !a.is_empty()) {
+                    chips.push(tr.tv("bp.args_chip", &[("args", args)]));
+                }
+                ui.set_hero_chips(strings(chips));
+                ui.set_hero_desc(SharedString::new());
+            }
+            let progress = installs::installing(state, &g.id);
+            let (button, label) = match (state.status.get(&g.id), progress) {
+                (Some(_), _) => ("playing", tr.t("bp.playing")),
+                (None, Some(p)) => ("installing", tr.tv("bp.installing_pct", &[("pct", &format!("{p:.0}"))])),
+                (None, None) if g.is_installed() => ("play", tr.t("bp.play_game")),
+                (None, None) => ("install", tr.t("bp.install_game")),
+            };
+            ui.set_hero_progress(progress.map(|p| p / 100.0).unwrap_or(-1.0));
+            ui.set_hero_button(button.into());
+            ui.set_hero_button_label(label.into());
+        }
+        Entry::System(sys) => {
+            let list = entry_games(state, &entry);
+            hero_key = list.first().map(|&i| state.games[i].id.clone()).unwrap_or_default();
+            let minutes: u64 = list.iter().map(|&i| state.games[i].playtime_minutes.unwrap_or(0)).sum();
+            let emu = state.emu.as_ref().and_then(|o| o.systems.iter().find(|s| &s.id == sys)).and_then(|s| s.emulator.clone());
+            ui.set_hero_kind(1);
+            ui.set_hero_title(sys_name(sys).into());
+            ui.set_hero_badge(match emu {
+                Some(e) => format!("{} · {}", sys_short(sys), emulator_name(&e)),
+                None => sys_short(sys),
+            }
+            .into());
+            ui.set_hero_badge_tag("EMULATOR".into());
+            let count = tr.tv("sidebar.games_count", &[("count", &list.len().to_string())]);
+            let pt = fmt_playtime(minutes);
+            ui.set_hero_pt_icon(2);
+            ui.set_hero_pt(if pt.is_empty() { count } else { format!("{count} · {pt}") }.into());
+            ui.set_hero_chips(strings(Vec::new()));
+            ui.set_hero_desc(tr.t("bp.emu.system_desc").into());
+            ui.set_hero_button("open".into());
+            ui.set_hero_button_label(tr.t("bp.emu.open_system").to_uppercase().into());
+        }
+        Entry::Store => {
+            let list = entry_games(state, &entry);
+            hero_key = list.first().map(|&i| state.games[i].id.clone()).unwrap_or_default();
+            let tab = state.tab_key();
+            ui.set_hero_kind(2);
+            ui.set_hero_title(tr.t("bp.store.uninstalled").into());
+            ui.set_hero_badge(tr.t(&format!("bp.tab.{tab}")).into());
+            ui.set_hero_badge_tag(tab.to_uppercase().into());
+            ui.set_hero_pt_icon(3);
+            ui.set_hero_pt(tr.tv("sidebar.games_count", &[("count", &list.len().to_string())]).into());
+            ui.set_hero_chips(strings(Vec::new()));
+            ui.set_hero_desc(tr.t("bp.store.library_desc").into());
+            ui.set_hero_button("open-store".into());
+            ui.set_hero_button_label(tr.t("bp.emu.open_system").to_uppercase().into());
+        }
+    }
+
+    // Fundalul
+    if state.hero_for == hero_key {
         return;
     }
-    state.hero_for = g.id.clone();
-    match state.heroes.get(&g.id) {
+    state.hero_for = hero_key.clone();
+    match state.heroes.get(&hero_key) {
         Some(Some(img)) => show_background(ui, state, img.clone()),
         Some(None) => {}
         None => {
-            if let Some(url) = hero_of(&g) {
-                if state.requested.insert((g.id.clone(), Kind::Hero)) {
-                    let _ = state.hero_tx.send(Job { key: g.id.clone(), url, kind: Kind::Hero });
+            if let Some(url) = state.game(&hero_key).and_then(hero_of) {
+                if state.requested.insert((hero_key.clone(), Kind::Hero)) {
+                    let _ = state.hero_tx.send(Job { key: hero_key, url, kind: Kind::Hero });
                 }
             }
         }
@@ -348,7 +980,6 @@ fn update_hero(ui: &AppWindow, state: &mut State) {
 }
 
 fn show_background(ui: &AppWindow, state: &mut State, img: Image) {
-    // Imaginea nouă intră pe stratul ascuns, apoi cele două straturi își schimbă opacitatea
     if state.show_b {
         ui.set_bg_a(img);
     } else {
@@ -363,12 +994,18 @@ fn image_arrived(ui: &slint::Weak<AppWindow>, key: String, kind: Kind, pixels: O
     with_state(|state| match kind {
         Kind::Cover => {
             let Some(px) = pixels else { return };
-            state.covers.insert(key.clone(), Image::from_rgba8(px));
+            state.covers.insert(key.clone(), px);
+            // Cardurile care folosesc coperta: jocul, sistemul lui, cardul „Neinstalate”
+            let gi = state.games.iter().position(|g| g.id == key);
             for ri in 0..state.rows.len() {
-                for ci in 0..state.rows[ri].games.len() {
-                    let gi = state.rows[ri].games[ci];
-                    if state.games[gi].id == key {
-                        let card = card_for(state, gi);
+                for ci in 0..state.rows[ri].entries.len() {
+                    let e = state.rows[ri].entries[ci].clone();
+                    let uses = match &e {
+                        Entry::Game(i) => Some(*i) == gi,
+                        other => gi.is_some_and(|gi| entry_games(state, other).contains(&gi)),
+                    };
+                    if uses {
+                        let card = card_for(state, &e);
                         state.rows[ri].cards.set_row_data(ci, card);
                     }
                 }
@@ -378,8 +1015,7 @@ fn image_arrived(ui: &slint::Weak<AppWindow>, key: String, kind: Kind, pixels: O
             let img = pixels.map(Image::from_rgba8);
             if img.is_none() {
                 // Fără erou Steam (sau descărcare eșuată): încercăm coperta, estompată
-                let gi = state.games.iter().position(|g| g.id == key);
-                if let Some(cover) = gi.and_then(|gi| cover_of(&state.games[gi])) {
+                if let Some(cover) = state.game(&key).and_then(cover_of) {
                     if state.requested.insert((key.clone() + "#cover", Kind::Hero)) {
                         let _ = state.hero_tx.send(Job { key, url: cover, kind: Kind::Hero });
                         return;
@@ -394,31 +1030,91 @@ fn image_arrived(ui: &slint::Weak<AppWindow>, key: String, kind: Kind, pixels: O
     });
 }
 
+/// Rândurile din nou. Focusul rămâne pe aceeași intrare, în același rând, chiar dacă și-a schimbat
+/// poziția (ex. jocul pornit urcă primul în „Continue”). Cu `reset`, focusul trece pe primul card.
+fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Option<usize>) {
+    let focused = selected_entry(state).filter(|_| !reset).map(|e| match e {
+        Entry::Game(gi) => format!("g:{}", state.games[gi].id),
+        Entry::System(s) => format!("s:{s}"),
+        Entry::Store => "store".into(),
+    });
+    let row_key = state.rows.get(state.sel_row).map(|r| r.key.clone()).filter(|_| !reset);
+    let old_cols: HashMap<String, usize> = if reset { HashMap::new() } else { state.rows.iter().map(|r| (r.key.clone(), r.col)).collect() };
+
+    ui.set_tabs(strings(TABS.iter().map(|t| state.tr.t(&format!("bp.tab.{t}"))).collect()));
+    ui.set_tab(state.tab as i32);
+
+    let (built, single) = build_rows(state);
+    let mut rows = Vec::new();
+    let mut labels = Vec::new();
+    for (key, label, entries) in built {
+        let mut col = old_cols.get(&key).copied().unwrap_or(0).min(entries.len().saturating_sub(1));
+        if Some(&key) == row_key.as_ref() {
+            let pos = entries.iter().position(|e| {
+                Some(match e {
+                    Entry::Game(gi) => format!("g:{}", state.games[*gi].id),
+                    Entry::System(s) => format!("s:{s}"),
+                    Entry::Store => "store".into(),
+                }) == focused
+            });
+            if let Some(pos) = pos {
+                col = pos;
+            }
+        }
+        if let Some(c) = focus_col {
+            col = c.min(entries.len().saturating_sub(1));
+        }
+        let cards: Vec<Card> = entries.iter().map(|e| card_for(state, e)).collect();
+        rows.push(RowData { key, entries, cards: Rc::new(VecModel::from(cards)), col });
+        labels.push(label);
+    }
+    state.sel_row = row_key.and_then(|k| rows.iter().position(|r| r.key == k)).unwrap_or(0).min(rows.len().saturating_sub(1));
+    state.rows = rows;
+    state.rows_model.set_vec(state.rows.iter().zip(&labels).map(|(r, l)| row_value(r, l)).collect::<Vec<_>>());
+    ui.set_single_row(single);
+    ui.set_sel_row(state.sel_row as i32);
+    state.hero_for.clear();
+    update_hero(ui, state);
+    request_visible(state);
+}
+
+fn rebuild_rows(ui: &AppWindow) {
+    with_state(|state| rebuild_rows_in(ui, state, false, None));
+}
+
 fn navigate(ui: &AppWindow, dx: i32, dy: i32) {
     with_state(|state| {
         if state.rows.is_empty() {
             return;
         }
+        let dy = dy.signum();
         if dy != 0 {
             let next = (state.sel_row as i32 + dy).clamp(0, state.rows.len() as i32 - 1) as usize;
             if next == state.sel_row {
                 return;
             }
+            // Aceeași coloană în rândul nou (moveBpRow)
+            let col = state.rows[state.sel_row].col.min(state.rows[next].entries.len().saturating_sub(1));
             state.sel_row = next;
+            state.rows[next].col = col;
+            let label = row_label(state, next);
+            let v = row_value(&state.rows[next], &label);
+            state.rows_model.set_row_data(next, v);
             ui.set_sel_row(next as i32);
         }
         if dx != 0 {
             let r = state.sel_row;
-            let len = state.rows[r].games.len() as i32;
+            let len = state.rows[r].entries.len() as i32;
             let next = (state.rows[r].col as i32 + dx).clamp(0, (len - 1).max(0)) as usize;
             if next == state.rows[r].col {
                 return;
             }
             state.rows[r].col = next;
-            let v = row_value(&state.rows[r]);
+            let label = row_label(state, r);
+            let v = row_value(&state.rows[r], &label);
             state.rows_model.set_row_data(r, v);
         }
-        uisound::play("move");
+        sound(state, "move");
         update_hero(ui, state);
         request_visible(state);
     });
@@ -427,75 +1123,87 @@ fn navigate(ui: &AppWindow, dx: i32, dy: i32) {
 fn toast(ui: &AppWindow, text: &str) {
     ui.set_toast(text.into());
     let weak = ui.as_weak();
-    Timer::single_shot(Duration::from_millis(2600), move || {
+    let text = text.to_string();
+    Timer::single_shot(Duration::from_millis(3200), move || {
         if let Some(ui) = weak.upgrade() {
-            ui.set_toast(SharedString::new());
+            if ui.get_toast() == text.as_str() {
+                ui.set_toast(SharedString::new());
+            }
         }
     });
 }
 
-fn activate(ui: &AppWindow) {
+fn tr(key: &str) -> String {
+    with_state(|s| s.tr.t(key)).unwrap_or_default()
+}
+
+fn trv(key: &str, vars: &[(&str, &str)]) -> String {
+    with_state(|s| s.tr.tv(key, vars)).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pornirea și oprirea jocurilor
+// ---------------------------------------------------------------------------------------------
+
+fn launch(ui: &AppWindow, id: &str) {
     let picked = with_state(|s| {
-        let gi = selected_game(s)?;
-        let g = s.games[gi].clone();
+        let g = s.game(id)?.clone();
         if s.status.contains_key(&g.id) {
-            return Some(Err(g.title));
+            return None;
         }
         s.status.insert(g.id.clone(), "starting".into());
-        Some(Ok((g, s.events.clone(), s.running.clone())))
+        Some((g, s.events.clone(), s.running.clone(), s.global_mangohud, s.global_gamemode, s.shader_async))
     })
     .flatten();
-    let (game, events, running) = match picked {
-        Some(Ok(v)) => v,
-        Some(Err(title)) => {
-            toast(ui, &format!("{title} is already running · X stops it"));
-            return;
-        }
-        None => return,
-    };
-    uisound::play("select");
+    let Some((game, events, running, mangohud, gamemode, shader_async)) = picked else { return };
+    play_sound("select");
     refresh_game(ui, &game.id);
 
     std::thread::spawn(move || {
         let id = game.id.clone();
-        // Backup automat al salvărilor, dacă jocul îl are activat (ca în aplicație)
+        // Backup automat al salvărilor, dacă jocul îl are activat
         let auto_backup = game.extra.get("auto_backup").and_then(|v| v.as_bool()).unwrap_or(false);
         if let (true, Some(save)) = (auto_backup, game.save_path.clone().filter(|p| !p.is_empty())) {
             let _ = nexusdeck_core::events::block_on(nexusdeck_core::backup::auto_backup_before_launch(id.clone(), save, Some(3)));
         }
         let mut cfg = serde_json::to_value(&game).unwrap_or_default();
-        // Compilarea asincronă a shaderelor (DXVK_ASYNC), implicit pornită în aplicație
-        let emulated = game.source.as_deref() == Some("emulator");
-        if !cfg!(windows) && !emulated {
-            if let Some(env) = cfg.get_mut("env_vars") {
-                if env.is_null() {
-                    *env = serde_json::json!({});
-                }
-                if let Some(map) = env.as_object_mut() {
-                    map.entry("DXVK_ASYNC").or_insert(serde_json::json!("1"));
-                }
-            }
+        // Întrerupătoarele generale din setările rapide (MangoHud / GameMode)
+        cfg["use_mangohud"] = json!(game.use_mangohud && mangohud);
+        cfg["use_gamemode"] = json!(game.use_gamemode && gamemode);
+        // Compilarea asincronă a shaderelor (DXVK_ASYNC), ca în aplicație
+        if !cfg!(windows) && !is_emulated(&game) && shader_async {
+            let mut env = game.env_vars.clone().unwrap_or_default();
+            env.entry("DXVK_ASYNC".into()).or_insert_with(|| "1".into());
+            cfg["env_vars"] = json!(env);
         }
         if let Err(e) = launch::launch_game_blocking(events.clone(), cfg, running) {
-            let _ = events.emit("game-launch-failed", serde_json::json!({ "game_id": id, "message": e }));
+            let _ = events.emit("game-launch-failed", json!({ "game_id": id, "message": e }));
         }
     });
 }
 
-/// Oprește jocul selectat, dacă a fost pornit din prototip
-fn stop_selected(ui: &AppWindow) {
-    let picked = with_state(|s| {
-        let gi = selected_game(s)?;
-        let id = s.games[gi].id.clone();
-        s.status.contains_key(&id).then(|| (id, s.events.clone(), s.running.clone()))
-    })
-    .flatten();
-    let Some((id, events, running)) = picked else { return };
-    uisound::play("back");
+fn stop_game(ui: &AppWindow, id: &str) {
+    let picked = with_state(|s| s.status.contains_key(id).then(|| (s.events.clone(), s.running.clone()))).flatten();
+    let Some((events, running)) = picked else { return };
+    play_sound("back");
     toast(ui, "Stopping the game…");
+    let id = id.to_string();
     std::thread::spawn(move || {
         let _ = launch::kill_game_process_blocking(events, id, running);
     });
+}
+
+/// Instalarea unui joc neinstalat. Steam: prin clientul Steam, ca în aplicație.
+fn install(ui: &AppWindow, id: &str) {
+    let Some(g) = with_state(|s| s.game(id).cloned()).flatten() else { return };
+    let tag = source_tag(&g);
+    if tag == "STEAM" || g.id.starts_with("steam_") {
+        let app_id = g.steam_id().unwrap_or_else(|| g.id.trim_start_matches("steam_").to_string());
+        let ok = std::process::Command::new("xdg-open").arg(format!("steam://install/{app_id}")).spawn().is_ok();
+        toast(ui, &if ok { trv("toast.steam_installing", &[("title", &g.title)]) } else { trv("toast.error_generic", &[("err", "xdg-open")]) });
+    } else if !installs::start(ui, &g) {
+        toast(ui, &format!("{}: install it from the NexusDeck app", g.title));
+    }
 }
 
 /// Evenimentele din nexusdeck-core ajung pe firul UI
@@ -512,10 +1220,12 @@ fn core_events(ui: slint::Weak<AppWindow>) -> Events {
                     let secs = payload["playtime_seconds"].as_u64().unwrap_or(0);
                     on_game_status(&ui, &id, &status, secs);
                 }
+                "epic-install-progress" | "gog-install-progress" => installs::on_progress(&ui, &name, &payload),
                 "game-launch-failed" => {
                     with_state(|s| s.status.remove(&id));
                     refresh_game(&ui, &id);
-                    toast(&ui, payload["message"].as_str().unwrap_or("Could not start the game"));
+                    let msg = payload["message"].as_str().unwrap_or("Could not start the game").to_string();
+                    toast(&ui, &trv("toast.error_generic", &[("err", &msg)]));
                 }
                 _ => {}
             }
@@ -525,7 +1235,7 @@ fn core_events(ui: slint::Weak<AppWindow>) -> Events {
 
 fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
     let (title, first_play) = with_state(|s| {
-        let title = s.games.iter().find(|g| g.id == id).map(|g| g.title.clone()).unwrap_or_default();
+        let title = s.game(id).map(|g| g.title.clone()).unwrap_or_default();
         let prev = if status == "stopped" { s.status.remove(id) } else { s.status.insert(id.to_string(), status.to_string()) };
         (title, status == "playing" && prev.as_deref() != Some("playing"))
     })
@@ -533,7 +1243,6 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
 
     match status {
         "playing" if first_play => {
-            // „Continue”: jocul pornit urcă primul; fereastra se ascunde cât rulează jocul
             update_game(id, |g| g.mark_played_now());
             rebuild_rows(ui);
             ui.window().set_minimized(true);
@@ -543,25 +1252,17 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
                 update_game(id, move |g| g.record_session(secs));
             }
             rebuild_rows(ui);
-            let idle = with_state(|s| s.status.is_empty()).unwrap_or(true);
-            if idle {
+            if with_state(|s| s.status.is_empty()).unwrap_or(true) {
                 ui.window().set_minimized(false);
             }
             if secs > 0 {
-                toast(ui, &format!("{title} closed · {}", fmt_playtime((secs + 30) / 60).if_empty("under a minute")));
+                let pt = fmt_playtime((secs + 30) / 60);
+                toast(ui, &format!("{title} · {}", if pt.is_empty() { "<1m".to_string() } else { pt }));
             }
         }
         _ => refresh_game(ui, id),
     }
-}
-
-trait IfEmpty {
-    fn if_empty(self, alt: &str) -> String;
-}
-impl IfEmpty for String {
-    fn if_empty(self, alt: &str) -> String {
-        if self.is_empty() { alt.to_string() } else { self }
-    }
+    show_menu(ui);
 }
 
 /// Aplică o schimbare jocului din memorie și din games.json. Fișierul e citit din nou înainte
@@ -587,14 +1288,31 @@ fn update_game(id: &str, change: impl Fn(&mut Game) + Send + Clone + 'static) {
     });
 }
 
+fn remove_game(id: &str) {
+    let demo = with_state(|s| {
+        s.games.retain(|g| g.id != id);
+        s.demo
+    })
+    .unwrap_or(true);
+    if demo {
+        return;
+    }
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        let Ok(mut games) = library::load_games() else { return };
+        games.retain(|g| g.id != id);
+        let _ = library::save_games(&games);
+    });
+}
+
 /// Cardurile și eroul unui joc, după o schimbare de stare
 fn refresh_game(ui: &AppWindow, id: &str) {
     with_state(|state| {
         for ri in 0..state.rows.len() {
-            for ci in 0..state.rows[ri].games.len() {
-                let gi = state.rows[ri].games[ci];
-                if state.games[gi].id == id {
-                    let card = card_for(state, gi);
+            for ci in 0..state.rows[ri].entries.len() {
+                let e = state.rows[ri].entries[ci].clone();
+                if matches!(e, Entry::Game(gi) if state.games[gi].id == id) {
+                    let card = card_for(state, &e);
                     state.rows[ri].cards.set_row_data(ci, card);
                 }
             }
@@ -608,36 +1326,843 @@ fn refresh_game(ui: &AppWindow, id: &str) {
     });
 }
 
-/// Rândurile din nou (ex. ordinea din „Continue” s-a schimbat). Focusul rămâne pe același joc,
-/// în același rând, chiar dacă jocul și-a schimbat poziția.
-fn rebuild_rows(ui: &AppWindow) {
-    with_state(|state| {
-        let focused = selected_game(state).map(|gi| state.games[gi].id.clone());
-        let row_label = state.rows.get(state.sel_row).map(|r| r.label.clone());
-        let old_cols: HashMap<String, usize> = state.rows.iter().map(|r| (r.label.clone(), r.col)).collect();
+// ---------------------------------------------------------------------------------------------
+// File și niveluri
+// ---------------------------------------------------------------------------------------------
 
-        let mut rows = Vec::new();
-        for (label, list) in build_rows(&state.games) {
-            let mut col = old_cols.get(&label).copied().unwrap_or(0).min(list.len().saturating_sub(1));
-            if Some(&label) == row_label.as_ref() {
-                if let Some(pos) = focused.as_ref().and_then(|id| list.iter().position(|&gi| &state.games[gi].id == id)) {
-                    col = pos;
-                }
-            }
-            let cards = Rc::new(VecModel::from(list.iter().map(|&gi| card_for(state, gi)).collect::<Vec<_>>()));
-            rows.push(RowData { label, games: list, cards, col });
-        }
-        state.sel_row = row_label
-            .and_then(|l| rows.iter().position(|r| r.label == l))
-            .unwrap_or(0)
-            .min(rows.len().saturating_sub(1));
-        state.rows = rows;
-        state.rows_model.set_vec(state.rows.iter().map(row_value).collect::<Vec<_>>());
-        ui.set_sel_row(state.sel_row as i32);
-        state.hero_for.clear();
-        update_hero(ui, state);
-        request_visible(state);
+fn set_tab(ui: &AppWindow, tab: usize) {
+    with_state(|state| {
+        state.tab = tab;
+        state.emu_system = None;
+        state.store_level2 = false;
+        rebuild_rows_in(ui, state, true, None);
     });
+}
+
+fn switch_tab(ui: &AppWindow, dir: i32) {
+    let tab = with_state(|s| {
+        sound(s, "tab");
+        (s.tab as i32 + dir).rem_euclid(TABS.len() as i32) as usize
+    });
+    if let Some(tab) = tab {
+        set_tab(ui, tab);
+    }
+}
+
+/// A pe un card: intră în sistem / în „Neinstalate”, pornește jocul sau îi deschide opțiunile
+fn activate_selected(ui: &AppWindow) {
+    let Some(entry) = with_state(|s| selected_entry(s)).flatten() else { return };
+    play_sound("select");
+    match entry {
+        Entry::System(sys) => with_state(|s| {
+            s.emu_return = s.rows.get(s.sel_row).map(|r| r.col).unwrap_or(0);
+            s.emu_system = Some(sys);
+            rebuild_rows_in(ui, s, true, None);
+        })
+        .unwrap_or(()),
+        Entry::Store => with_state(|s| {
+            s.store_return = s.rows.get(s.sel_row).map(|r| r.col).unwrap_or(0);
+            s.store_level2 = true;
+            rebuild_rows_in(ui, s, true, None);
+        })
+        .unwrap_or(()),
+        Entry::Game(gi) => {
+            let (id, installed, running) = with_state(|s| {
+                let g = &s.games[gi];
+                (g.id.clone(), g.is_installed(), s.status.contains_key(&g.id))
+            })
+            .unwrap();
+            if running {
+                // Ca în aplicație: un joc pornit nu se mai pornește a doua oară; opțiunile au Stop
+                open_menu(ui);
+            } else if installed {
+                launch(ui, &id);
+            } else {
+                open_menu(ui);
+            }
+        }
+    }
+}
+
+/// B pe nivelul 2: înapoi la nivelul 1. Întoarce true dacă a tratat apăsarea.
+fn level_back(ui: &AppWindow) -> bool {
+    with_state(|s| {
+        if s.tab_key() == "emulator" && s.emu_system.is_some() {
+            s.emu_system = None;
+            let col = s.emu_return;
+            rebuild_rows_in(ui, s, true, Some(col));
+            true
+        } else if STORE_TABS.contains(&s.tab_key()) && s.store_level2 {
+            s.store_level2 = false;
+            let col = s.store_return;
+            rebuild_rows_in(ui, s, true, Some(col));
+            true
+        } else {
+            false
+        }
+    })
+    .unwrap_or(false)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Opțiunile jocului (X): lista principală și submeniul Manage
+// ---------------------------------------------------------------------------------------------
+
+fn main_items(s: &State, g: &Game) -> Vec<(&'static str, MenuItem)> {
+    let t = |k: &str| SharedString::from(s.tr.t(k));
+    let item = |label: SharedString, icon: &str, danger: bool, submenu: bool| MenuItem { label, icon: icon.into(), danger, submenu };
+    let mut v = Vec::new();
+    if s.status.contains_key(&g.id) {
+        v.push(("stop", item("Stop game".into(), "■", true, false)));
+    } else if s.installs.contains_key(&g.id) {
+        let label = if s.lang == "ro" { "Anulează instalarea" } else { "Cancel install" };
+        v.push(("cancel_install", item(label.into(), "■", true, false)));
+    } else if g.is_installed() {
+        v.push(("play", item(t("bp.opt.play"), "▸", false, false)));
+    } else {
+        v.push(("play", item(t("bp.opt.install"), "↓", false, false)));
+    }
+    v.push(("favorite", item(if g.favorite == Some(true) { t("bp.opt.rem_fav") } else { t("bp.opt.add_fav") }, "", false, false)));
+    v.push(("manage", item(t("bp.opt.manage"), "", false, true)));
+    v.push(("properties", item(t("bp.opt.properties"), "", false, false)));
+    v.push(("cancel", item(t("bp.opt.cancel"), "", false, false)));
+    v
+}
+
+fn manage_items(s: &State, g: &Game, menu: &Menu) -> Vec<(&'static str, MenuItem)> {
+    let item = |id: &'static str, key: &str, danger: bool| (id, MenuItem { label: s.tr.t(key).into(), icon: "".into(), danger, submenu: false });
+    let mut v = vec![
+        item("hide", if g.hidden == Some(true) { "bp.opt.unhide" } else { "bp.opt.hide" }, false),
+        item("browse", "bp.opt.browse", false),
+        item("log", "bp.opt.launch_log", false),
+    ];
+    // Jocurile emulate n-au dezinstalare: ROM-ul se șterge din folderul lui
+    if g.is_installed() && !is_emulated(g) {
+        v.push(item("uninstall", "bp.opt.uninstall", true));
+    }
+    v.push(item("remove", "bp.opt.remove", true));
+    for (i, (id, it)) in v.iter_mut().enumerate() {
+        if menu.armed == Some((*id, i)) {
+            it.label = format!("{} — {}", it.label, s.tr.t("bp.opt.confirm_again")).into();
+        }
+    }
+    v
+}
+
+fn show_menu(ui: &AppWindow) {
+    with_state(|s| {
+        let Some(menu) = s.menu.as_ref() else {
+            ui.set_details_open(false);
+            return;
+        };
+        let Some(g) = s.game(&menu.game_id).cloned() else {
+            s.menu = None;
+            ui.set_details_open(false);
+            return;
+        };
+        let main = main_items(s, &g);
+        let manage = manage_items(s, &g, menu);
+        let manage_parent = main.iter().position(|(id, _)| *id == "manage").map(|i| i as i32).unwrap_or(-1);
+        ui.set_details_label(s.tr.t("bp.opt.title").to_uppercase().into());
+        ui.set_details_title(g.title.clone().into());
+        ui.set_details_crumb(s.tr.t(if menu.col == 1 { "bp.opt.breadcrumb_manage" } else { "bp.opt.breadcrumb" }).into());
+        ui.set_details_main(ModelRc::from(Rc::new(VecModel::from(main.into_iter().map(|(_, m)| m).collect::<Vec<_>>()))));
+        ui.set_details_manage(ModelRc::from(Rc::new(VecModel::from(manage.into_iter().map(|(_, m)| m).collect::<Vec<_>>()))));
+        ui.set_details_col(menu.col as i32);
+        ui.set_details_main_sel(menu.main_sel as i32);
+        ui.set_details_manage_sel(menu.manage_sel as i32);
+        ui.set_details_manage_parent(manage_parent);
+        ui.set_details_open(true);
+    });
+}
+
+fn open_menu(ui: &AppWindow) {
+    let opened = with_state(|s| {
+        let id = selected_game_id(s)?;
+        s.menu = Some(Menu { game_id: id, col: 0, main_sel: 0, manage_sel: 0, armed: None });
+        Some(())
+    })
+    .flatten();
+    if opened.is_some() {
+        show_menu(ui);
+    }
+}
+
+fn close_menu(ui: &AppWindow) {
+    with_state(|s| s.menu = None);
+    ui.set_details_open(false);
+}
+
+fn menu_nav(ui: &AppWindow, dx: i32, dy: i32) {
+    with_state(|s| {
+        let Some(g) = s.menu.as_ref().and_then(|m| s.game(&m.game_id)).cloned() else { return };
+        let main_len = main_items(s, &g).len();
+        let main_ids: Vec<&str> = main_items(s, &g).into_iter().map(|(id, _)| id).collect();
+        let manage_len = manage_items(s, &g, s.menu.as_ref().unwrap()).len();
+        let m = s.menu.as_mut().unwrap();
+        let mut moved = false;
+        if dy != 0 {
+            // Lista se învârte (de la ultimul rând la primul), ca în aplicație
+            if m.col == 0 {
+                m.main_sel = (m.main_sel as i32 + dy.signum()).rem_euclid(main_len as i32) as usize;
+            } else {
+                m.manage_sel = (m.manage_sel as i32 + dy.signum()).rem_euclid(manage_len as i32) as usize;
+            }
+            m.armed = None;
+            moved = true;
+        } else if dx > 0 && m.col == 0 && main_ids.get(m.main_sel) == Some(&"manage") {
+            m.col = 1;
+            m.manage_sel = 0;
+            moved = true;
+        } else if dx < 0 && m.col == 1 {
+            m.col = 0;
+            m.armed = None;
+            moved = true;
+        }
+        if moved {
+            sound(s, "move");
+        }
+    });
+    show_menu(ui);
+}
+
+fn menu_back(ui: &AppWindow) {
+    let in_manage = with_state(|s| {
+        sound(s, "back");
+        match s.menu.as_mut() {
+            Some(m) if m.col == 1 => {
+                m.col = 0;
+                m.armed = None;
+                true
+            }
+            _ => false,
+        }
+    })
+    .unwrap_or(false);
+    if in_manage {
+        show_menu(ui);
+    } else {
+        close_menu(ui);
+    }
+}
+
+fn menu_activate(ui: &AppWindow) {
+    let picked = with_state(|s| {
+        let menu = s.menu.as_ref()?;
+        let g = s.game(&menu.game_id)?.clone();
+        let action = if menu.col == 0 {
+            main_items(s, &g).get(menu.main_sel)?.0
+        } else {
+            let items = manage_items(s, &g, menu);
+            let (id, item) = items.get(menu.manage_sel)?;
+            // Acțiunile distructive cer a doua apăsare (un confirm() nu se poate apăsa cu controller-ul)
+            if item.danger {
+                let sel = menu.manage_sel;
+                let m = s.menu.as_mut().unwrap();
+                if m.armed != Some((id, sel)) {
+                    m.armed = Some((id, sel));
+                    sound(s, "move");
+                    return Some(("", g));
+                }
+                m.armed = None;
+            }
+            *id
+        };
+        sound(s, "select");
+        Some((action, g))
+    })
+    .flatten();
+    let Some((action, g)) = picked else { return };
+    let tr_title = |key: &str| trv(key, &[("title", &g.title)]);
+    match action {
+        "" => show_menu(ui),
+        "play" => {
+            close_menu(ui);
+            if g.is_installed() {
+                launch(ui, &g.id);
+            } else {
+                install(ui, &g.id);
+            }
+        }
+        "stop" => {
+            close_menu(ui);
+            stop_game(ui, &g.id);
+        }
+        "cancel_install" => {
+            close_menu(ui);
+            installs::cancel(ui, &g);
+        }
+        "favorite" => {
+            let fav = g.favorite != Some(true);
+            update_game(&g.id, move |x| x.favorite = Some(fav));
+            rebuild_rows(ui);
+            show_menu(ui);
+            toast(ui, &tr_title(if fav { "toast.fav_added" } else { "toast.fav_removed" }));
+        }
+        "manage" => {
+            with_state(|s| {
+                if let Some(m) = s.menu.as_mut() {
+                    m.col = 1;
+                    m.manage_sel = 0;
+                }
+            });
+            show_menu(ui);
+        }
+        "properties" => {
+            close_menu(ui);
+            open_props(ui, &g.id);
+        }
+        "hide" => {
+            let hidden = g.hidden != Some(true);
+            update_game(&g.id, move |x| x.hidden = Some(hidden));
+            close_menu(ui);
+            rebuild_rows(ui);
+            toast(ui, &tr_title(if hidden { "toast.game_hidden" } else { "toast.game_unhidden" }));
+        }
+        "browse" => {
+            close_menu(ui);
+            let (exe, prefix, title) = (g.exe_path.clone(), g.wine_prefix.clone(), g.title.clone());
+            std::thread::spawn(move || {
+                let _ = nexusdeck_core::wine_tools::open_game_folder(exe, prefix, Some(title));
+            });
+        }
+        "log" => {
+            close_menu(ui);
+            open_log(ui, &g);
+        }
+        "uninstall" => {
+            close_menu(ui);
+            uninstall(ui, g);
+        }
+        "remove" => {
+            close_menu(ui);
+            let tag = source_tag(&g);
+            if tag != "CUSTOM" && tag != "NATIVE" {
+                // Jocurile din magazine rămân în bibliotecă, ca neinstalate
+                let steam_exe = (tag == "STEAM").then(|| format!("steam://install/{}", g.id.trim_start_matches("steam_")));
+                update_game(&g.id, move |x| {
+                    x.extra.insert("is_installed".into(), json!(false));
+                    x.exe_path = steam_exe.clone().unwrap_or_default();
+                });
+            } else {
+                remove_game(&g.id);
+            }
+            rebuild_rows(ui);
+            toast(ui, &tr_title("toast.game_removed"));
+        }
+        _ => close_menu(ui),
+    }
+}
+
+fn uninstall(ui: &AppWindow, g: Game) {
+    if is_gog(&g) && g.extra.get("gog_heroic").and_then(|v| v.as_bool()) == Some(true) {
+        toast(ui, &trv("gog.heroic_uninstall", &[("title", &g.title)]));
+        return;
+    }
+    toast(ui, &trv("toast.game_uninstalling", &[("title", &g.title)]));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let tag = source_tag(&g);
+        let result = if tag == "EPIC" || g.id.starts_with("epic_") {
+            nexusdeck_core::epic_install::uninstall_blocking(g.id.clone(), g.exe_path.clone())
+        } else if is_gog(&g) {
+            nexusdeck_core::gog::uninstall_blocking(extra_str(&g, "gog_install_path").to_string(), g.wine_prefix.clone())
+        } else {
+            nexusdeck_core::fsutil::uninstall_game_files_blocking(g.exe_path.clone(), g.wine_prefix.clone())
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match result {
+                Ok(()) => {
+                    let steam_exe = (tag == "STEAM").then(|| format!("steam://install/{}", g.id.trim_start_matches("steam_")));
+                    let gog = is_gog(&g);
+                    update_game(&g.id, move |x| {
+                        x.extra.insert("is_installed".into(), json!(false));
+                        x.exe_path = steam_exe.clone().unwrap_or_default();
+                        if gog {
+                            x.extra.insert("gog_install_path".into(), json!(""));
+                        }
+                    });
+                    rebuild_rows(&ui);
+                    toast(&ui, &trv("toast.game_uninstalled", &[("title", &g.title)]));
+                }
+                Err(e) => toast(&ui, &trv("toast.error_generic", &[("err", &e)])),
+            }
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Proprietăți (Properties...): runner, ajustări Wine, emulator și core
+// ---------------------------------------------------------------------------------------------
+
+fn env_on(g: &Game, key: &str, val: &str) -> bool {
+    g.env_vars.as_ref().and_then(|e| e.get(key)).is_some_and(|v| v == val)
+}
+
+fn open_props(ui: &AppWindow, id: &str) {
+    with_state(|s| {
+        let Some(g) = s.game(id).cloned() else { return };
+        if s.runners.is_empty() {
+            s.runners = runners::collect_available_runners();
+        }
+        let draft = Draft {
+            runner_path: if g.runner_path.is_empty() {
+                s.runners.first().map(|r| r.path.clone()).unwrap_or_else(|| "/usr/bin/wine".into())
+            } else {
+                g.runner_path.clone()
+            },
+            use_gamemode: g.use_gamemode,
+            use_mangohud: g.use_mangohud,
+            dxvk: env_on(&g, "DXVK_ENABLE", "true") || env_on(&g, "DXVK_ENABLED", "1"),
+            vkd3d: !env_on(&g, "NEXUS_DISABLE_VKD3D", "1"),
+            esync: env_on(&g, "WINEESYNC", "1"),
+            fsync: env_on(&g, "WINEFSYNC", "1"),
+            fsr: env_on(&g, "WINE_FULLSCREEN_FSR", "1"),
+            battleye: env_on(&g, "BATTLEYE_RUNTIME", "1"),
+            eac: env_on(&g, "EASY_ANTI_CHEAT_RUNTIME", "1"),
+            launch_args: g.launch_args.clone().unwrap_or_default(),
+            emulator: extra_str(&g, "emulator").to_string(),
+            core: extra_str(&g, "core").to_string(),
+        };
+        s.props = Some(Props { game_id: g.id.clone(), sel: 0, draft });
+    });
+    show_props(ui);
+}
+
+/// Rândurile: (cheie, rând afișat)
+fn prop_rows(s: &State) -> Vec<(&'static str, PropRow)> {
+    let Some(p) = s.props.as_ref() else { return Vec::new() };
+    let Some(g) = s.game(&p.game_id) else { return Vec::new() };
+    let d = &p.draft;
+    let t = |k: &str| SharedString::from(s.tr.t(k));
+    let toggle = |key: &'static str, label: SharedString, on: bool| {
+        (key, PropRow { label, kind: "toggle".into(), value: if on { t("bp.props.on") } else { t("bp.props.off") }, on })
+    };
+    let cycle = |key: &'static str, label: SharedString, value: String| (key, PropRow { label, kind: "cycle".into(), value: format!("‹  {value}  ›").into(), on: false });
+    let save = ("save", PropRow { label: t("bp.props.save"), kind: "action".into(), value: SharedString::new(), on: false });
+
+    if is_emulated(g) {
+        let sys = system_of(g);
+        let info = s.emu.as_ref().and_then(|o| o.systems.iter().find(|x| x.id == sys));
+        let default_emu = info.and_then(|i| i.emulator.clone());
+        let emu_text = if d.emulator.is_empty() {
+            s.tr.tv("emu.default_option", &[("name", &default_emu.clone().map(|e| emulator_name(&e)).unwrap_or_else(|| s.tr.t("emu.none")))])
+        } else {
+            emulator_name(&d.emulator)
+        };
+        let mut rows = vec![cycle("emulator", t("emu.emulator"), emu_text)];
+        let effective = if d.emulator.is_empty() { default_emu.unwrap_or_default() } else { d.emulator.clone() };
+        if effective == "retroarch" {
+            let first_core = info.and_then(|i| i.cores.first().cloned()).unwrap_or_else(|| s.tr.t("emu.none"));
+            let core_text = if d.core.is_empty() { s.tr.tv("emu.default_option", &[("name", &first_core)]) } else { d.core.clone() };
+            rows.push(cycle("core", t("emu.core"), core_text));
+        }
+        if !cfg!(windows) {
+            rows.push(toggle("use_gamemode", t("modal.game.gamemode"), d.use_gamemode));
+            rows.push(toggle("use_mangohud", t("modal.game.mangohud"), d.use_mangohud));
+        }
+        rows.push(save);
+        return rows;
+    }
+    let runner = s.runners.iter().find(|r| r.path == d.runner_path).map(|r| r.name.clone()).unwrap_or_else(|| {
+        let tmp = Game { runner_path: d.runner_path.clone(), ..Default::default() };
+        s.runner_label(&tmp)
+    });
+    let args = if d.launch_args.is_empty() { s.tr.t("bp.props.none") } else { d.launch_args.clone() };
+    let mut rows = vec![
+        cycle("runner_path", t("modal.game.runner"), runner),
+        toggle("use_gamemode", t("modal.game.gamemode"), d.use_gamemode),
+        toggle("use_mangohud", t("modal.game.mangohud"), d.use_mangohud),
+        toggle("dxvk", t("bp.props.dxvk"), d.dxvk),
+        toggle("vkd3d", t("bp.props.vkd3d"), d.vkd3d),
+        toggle("esync", t("bp.props.esync"), d.esync),
+        toggle("fsync", t("bp.props.fsync"), d.fsync),
+        toggle("fsr", t("bp.props.fsr"), d.fsr),
+        toggle("battleye", t("bp.props.battleye"), d.battleye),
+        toggle("eac", t("bp.props.eac"), d.eac),
+        ("launch_args", PropRow { label: t("modal.game.args"), kind: "info".into(), value: args.into(), on: false }),
+        save,
+    ];
+    // Pe Windows jocurile rulează nativ: runner-ul și ajustările Wine nu au sens
+    if cfg!(windows) {
+        rows.retain(|(k, _)| *k == "launch_args" || *k == "save");
+    }
+    rows
+}
+
+fn show_props(ui: &AppWindow) {
+    with_state(|s| {
+        let Some(p) = s.props.as_ref() else {
+            ui.set_props_open(false);
+            return;
+        };
+        let Some(g) = s.game(&p.game_id).cloned() else { return };
+        let rows = prop_rows(s);
+        let sel = p.sel.min(rows.len().saturating_sub(1));
+        ui.set_props_label(s.tr.t("bp.props.title").to_uppercase().into());
+        ui.set_props_title(g.title.clone().into());
+        let exe = if g.exe_path.is_empty() { s.tr.t("bp.props.no_exe") } else { g.exe_path.clone() };
+        ui.set_props_source(format!("{} • {exe}", source_tag(&g)).into());
+        ui.set_props_rows(ModelRc::from(Rc::new(VecModel::from(rows.into_iter().map(|(_, r)| r).collect::<Vec<_>>()))));
+        ui.set_props_sel(sel as i32);
+        ui.set_props_open(true);
+    });
+}
+
+fn close_props(ui: &AppWindow) {
+    with_state(|s| {
+        sound(s, "back");
+        s.props = None;
+    });
+    ui.set_props_open(false);
+}
+
+fn props_nav(ui: &AppWindow, dx: i32, dy: i32) {
+    with_state(|s| {
+        let rows = prop_rows(s);
+        let Some(p) = s.props.as_mut() else { return };
+        if dy != 0 {
+            p.sel = (p.sel as i32 + dy.signum()).rem_euclid(rows.len() as i32) as usize;
+        } else if dx != 0 && rows.get(p.sel).is_some_and(|(_, r)| r.kind == "cycle") {
+            let key = rows[p.sel].0;
+            cycle_prop(s, key, dx.signum());
+        } else {
+            return;
+        }
+        sound(s, "move");
+    });
+    show_props(ui);
+}
+
+fn cycle_prop(s: &mut State, key: &str, dir: i32) {
+    let emu = s.emu.clone();
+    let runners: Vec<String> = s.runners.iter().map(|r| r.path.clone()).collect();
+    let Some(p) = s.props.as_mut() else { return };
+    let sys = s.games.iter().find(|g| g.id == p.game_id).map(system_of).unwrap_or_default();
+    let info = emu.as_ref().and_then(|o| o.systems.iter().find(|x| x.id == sys));
+    let (options, current): (Vec<String>, &mut String) = match key {
+        "emulator" => (
+            std::iter::once(String::new()).chain(info.map(|i| i.available_emulators.clone()).unwrap_or_default()).collect(),
+            &mut p.draft.emulator,
+        ),
+        "core" => (std::iter::once(String::new()).chain(info.map(|i| i.cores.clone()).unwrap_or_default()).collect(), &mut p.draft.core),
+        _ => (runners, &mut p.draft.runner_path),
+    };
+    if options.is_empty() {
+        return;
+    }
+    let cur = options.iter().position(|o| o == current);
+    let next = match cur {
+        Some(c) => (c as i32 + dir).rem_euclid(options.len() as i32) as usize,
+        None => 0,
+    };
+    *current = options[next].clone();
+}
+
+fn props_activate(ui: &AppWindow) {
+    let action = with_state(|s| {
+        let rows = prop_rows(s);
+        let sel = s.props.as_ref()?.sel;
+        let (key, row) = rows.get(sel)?.clone();
+        match row.kind.as_str() {
+            "toggle" => {
+                let d = &mut s.props.as_mut()?.draft;
+                let flag = match key {
+                    "use_gamemode" => &mut d.use_gamemode,
+                    "use_mangohud" => &mut d.use_mangohud,
+                    "dxvk" => &mut d.dxvk,
+                    "vkd3d" => &mut d.vkd3d,
+                    "esync" => &mut d.esync,
+                    "fsync" => &mut d.fsync,
+                    "fsr" => &mut d.fsr,
+                    "battleye" => &mut d.battleye,
+                    _ => &mut d.eac,
+                };
+                *flag = !*flag;
+                sound(s, "select");
+                Some(false)
+            }
+            "cycle" => {
+                cycle_prop(s, key, 1);
+                sound(s, "move");
+                Some(false)
+            }
+            "action" => Some(true),
+            // Argumentele se editează din aplicație (fără tastatură virtuală încă)
+            _ => None,
+        }
+    })
+    .flatten();
+    match action {
+        Some(true) => save_props(ui),
+        Some(false) => show_props(ui),
+        None => {}
+    }
+}
+
+fn save_props(ui: &AppWindow) {
+    let Some((id, title, d, emulated)) = with_state(|s| {
+        let p = s.props.as_ref()?;
+        let g = s.game(&p.game_id)?;
+        Some((g.id.clone(), g.title.clone(), p.draft.clone(), is_emulated(g)))
+    })
+    .flatten() else {
+        return;
+    };
+    if emulated {
+        let effective_retroarch = with_state(|s| {
+            let g = s.game(&id)?;
+            let def = s.emu.as_ref()?.systems.iter().find(|x| x.id == system_of(g))?.emulator.clone().unwrap_or_default();
+            Some(if d.emulator.is_empty() { def == "retroarch" } else { d.emulator == "retroarch" })
+        })
+        .flatten()
+        .unwrap_or(false);
+        update_game(&id, move |g| {
+            if d.emulator.is_empty() {
+                g.extra.remove("emulator");
+            } else {
+                g.extra.insert("emulator".into(), json!(d.emulator));
+            }
+            if !d.core.is_empty() && effective_retroarch {
+                g.extra.insert("core".into(), json!(d.core));
+            } else {
+                g.extra.remove("core");
+            }
+            g.use_gamemode = d.use_gamemode;
+            g.use_mangohud = d.use_mangohud;
+        });
+    } else {
+        update_game(&id, move |g| {
+            g.runner_path = d.runner_path.clone();
+            g.use_gamemode = d.use_gamemode;
+            g.use_mangohud = d.use_mangohud;
+            g.launch_args = Some(d.launch_args.clone());
+            let mut env = g.env_vars.clone().unwrap_or_default();
+            let mut set = |k: &str, on: bool, v: &str| {
+                if on {
+                    env.insert(k.into(), v.into());
+                } else {
+                    env.remove(k);
+                }
+            };
+            set("DXVK_ENABLE", d.dxvk, "true");
+            if !d.dxvk {
+                env.remove("DXVK_ENABLED");
+            }
+            let mut set = |k: &str, on: bool, v: &str| {
+                if on {
+                    env.insert(k.into(), v.into());
+                } else {
+                    env.remove(k);
+                }
+            };
+            set("NEXUS_DISABLE_VKD3D", !d.vkd3d, "1");
+            set("WINEESYNC", d.esync, "1");
+            set("WINEFSYNC", d.fsync, "1");
+            set("WINE_FULLSCREEN_FSR", d.fsr, "1");
+            set("BATTLEYE_RUNTIME", d.battleye, "1");
+            set("EASY_ANTI_CHEAT_RUNTIME", d.eac, "1");
+            g.env_vars = Some(env);
+        });
+    }
+    with_state(|s| {
+        sound(s, "select");
+        s.props = None;
+    });
+    ui.set_props_open(false);
+    rebuild_rows(ui);
+    toast(ui, &trv("toast.settings_saved", &[("title", &title)]));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Jurnalul ultimei lansări
+// ---------------------------------------------------------------------------------------------
+
+fn open_log(ui: &AppWindow, g: &Game) {
+    let view = launch_log::read(&g.id);
+    ui.set_log_label(tr("log.title").to_uppercase().into());
+    ui.set_log_title(g.title.clone().into());
+    ui.set_log_scroll_hint(tr("bp.log.scroll").into());
+    match view {
+        Some(v) => {
+            let when = chrono::DateTime::from_timestamp(v.modified as i64, 0)
+                .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+                .unwrap_or_default();
+            let clipped = if v.clipped { tr("log.clipped") } else { String::new() };
+            let meta: Vec<String> = [when, v.path.clone(), clipped].into_iter().filter(|s| !s.is_empty()).collect();
+            ui.set_log_meta(meta.join(" · ").into());
+            ui.set_log_text(if v.content.is_empty() { tr("log.empty") } else { v.content }.into());
+        }
+        None => {
+            ui.set_log_meta(SharedString::new());
+            ui.set_log_text(tr("log.empty").into());
+        }
+    }
+    ui.set_log_open(true);
+    with_state(|s| s.log_open = true);
+    // Ca în aplicație, jurnalul se deschide la final
+    let weak = ui.as_weak();
+    Timer::single_shot(Duration::from_millis(30), move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_scroll_log(1.0e6);
+        }
+    });
+}
+
+fn close_log(ui: &AppWindow) {
+    with_state(|s| {
+        sound(s, "back");
+        s.log_open = false;
+    });
+    ui.set_log_open(false);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Intrările: tastatura, mouse-ul și controller-ul trec toate pe aici
+// ---------------------------------------------------------------------------------------------
+
+#[derive(PartialEq)]
+enum Layer {
+    Library,
+    Osk,
+    Settings,
+    Menu,
+    Props,
+    Log,
+}
+
+fn layer() -> Layer {
+    with_state(|s| {
+        if s.osk.is_some() {
+            Layer::Osk
+        } else if s.drawer.is_some() {
+            Layer::Settings
+        } else if s.log_open {
+            Layer::Log
+        } else if s.props.is_some() {
+            Layer::Props
+        } else if s.menu.is_some() {
+            Layer::Menu
+        } else {
+            Layer::Library
+        }
+    })
+    .unwrap_or(Layer::Library)
+}
+
+fn on_nav(ui: &AppWindow, dx: i32, dy: i32) {
+    match layer() {
+        Layer::Osk => search::nav(ui, dx, dy),
+        Layer::Settings => quick::nav(ui, dx, dy),
+        Layer::Log => ui.invoke_scroll_log(if dy.abs() > 1 { dy as f32 * 60.0 } else { dy as f32 * 44.0 }),
+        Layer::Props => props_nav(ui, dx, dy),
+        Layer::Menu => menu_nav(ui, dx, dy),
+        Layer::Library => navigate(ui, dx, dy),
+    }
+}
+
+fn on_accept(ui: &AppWindow) {
+    match layer() {
+        Layer::Osk => search::press_focused(ui),
+        Layer::Settings => quick::activate(ui),
+        Layer::Log => {}
+        Layer::Props => props_activate(ui),
+        Layer::Menu => menu_activate(ui),
+        Layer::Library => activate_selected(ui),
+    }
+}
+
+fn on_back(ui: &AppWindow) {
+    match layer() {
+        Layer::Osk => search::close(ui),
+        Layer::Settings => quick::close(ui),
+        Layer::Log => close_log(ui),
+        Layer::Props => close_props(ui),
+        Layer::Menu => menu_back(ui),
+        Layer::Library => {
+            play_sound("back");
+            // B cu o căutare activă o șterge (ca în aplicație)
+            if with_state(|s| search::active(s)).unwrap_or(false) {
+                search::set_query(ui, String::new());
+            } else if !level_back(ui) {
+                let _ = ui.hide();
+                let _ = slint::quit_event_loop();
+            }
+        }
+    }
+}
+
+fn on_options(ui: &AppWindow) {
+    match layer() {
+        Layer::Library => {
+            if with_state(|s| selected_game_id(s).is_some()).unwrap_or(false) {
+                play_sound("select");
+                open_menu(ui);
+            }
+        }
+        Layer::Menu => menu_back(ui),
+        // X pe tastatura virtuală: șterge
+        Layer::Osk => search::key(ui, "⌫"),
+        _ => {}
+    }
+}
+
+fn on_tab(ui: &AppWindow, dir: i32) {
+    match layer() {
+        Layer::Library => switch_tab(ui, dir),
+        Layer::Settings => quick::switch_tab(ui, dir),
+        // LB / RB: o pagină în jurnal
+        Layer::Log => ui.invoke_scroll_log(dir as f32 * ui.window().size().height as f32 * 0.6 / ui.window().scale_factor()),
+        _ => {}
+    }
+}
+
+fn on_search(ui: &AppWindow) {
+    match layer() {
+        Layer::Library => search::open(ui),
+        // Y pe tastatura virtuală: spațiu
+        Layer::Osk => search::key(ui, "SPACE"),
+        _ => {}
+    }
+}
+
+fn on_settings(ui: &AppWindow) {
+    match layer() {
+        Layer::Library => quick::open(ui),
+        Layer::Settings => quick::close(ui),
+        _ => {}
+    }
+}
+
+fn on_card_clicked(ui: &AppWindow, ri: usize, ci: usize) {
+    if layer() != Layer::Library {
+        return;
+    }
+    let already = with_state(|s| {
+        let same = s.sel_row == ri && s.rows.get(ri).is_some_and(|r| r.col == ci);
+        if !same {
+            if let Some(r) = s.rows.get_mut(ri) {
+                r.col = ci;
+            }
+            s.sel_row = ri;
+            let label = row_label(s, ri);
+            if let Some(r) = s.rows.get(ri) {
+                let v = row_value(r, &label);
+                s.rows_model.set_row_data(ri, v);
+            }
+            ui.set_sel_row(ri as i32);
+            sound(s, "move");
+            update_hero(ui, s);
+            request_visible(s);
+        }
+        same
+    })
+    .unwrap_or(false);
+    // Primul click selectează, al doilea (pe cardul deja selectat) intră / pornește
+    if already {
+        activate_selected(ui);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -647,23 +2172,64 @@ fn rebuild_rows(ui: &AppWindow) {
 struct PadRepeat {
     dir: (i32, i32),
     next_at: Instant,
+    layout: &'static str,
+}
+
+/// Glifele butoanelor după controller (detectPadLayout din aplicație)
+fn apply_pad_layout(ui: &AppWindow, name: &str, vendor: Option<u16>) -> &'static str {
+    let n = name.to_lowercase();
+    let layout = if vendor == Some(0x054c) || ["playstation", "dualsense", "dualshock", "sony", "ps3 controller", "ps4 controller", "ps5 controller", "wireless controller"].iter().any(|k| n.contains(k)) {
+        "playstation"
+    } else if vendor == Some(0x057e) || ["nintendo", "pro controller", "joy-con", "joycon"].iter().any(|k| n.contains(k)) {
+        "nintendo"
+    } else {
+        "xbox"
+    };
+    let th = ui.global::<Theme>();
+    let (glyphs, colors, select): ([&str; 4], [u32; 4], &str) = match layout {
+        "playstation" => (["✕", "○", "□", "△"], [0x60a5fa, 0xf87171, 0xf472b6, 0x34d399], if n.contains("dualsense") { "CREATE" } else { "SHARE" }),
+        "nintendo" => (["B", "A", "Y", "X"], [0xe2e8f0; 4], "−"),
+        _ => (["A", "B", "X", "Y"], [0x10b981, 0xef4444, 0x3b82f6, 0xfbbf24], "VIEW"),
+    };
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    th.set_pad_a(glyphs[0].into());
+    th.set_pad_b(glyphs[1].into());
+    th.set_pad_x(glyphs[2].into());
+    th.set_pad_y(glyphs[3].into());
+    th.set_pad_a_color(c(colors[0]));
+    th.set_pad_b_color(c(colors[1]));
+    th.set_pad_x_color(c(colors[2]));
+    th.set_pad_y_color(c(colors[3]));
+    th.set_pad_select(select.into());
+    layout
 }
 
 fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
     use gilrs::{Axis, Button, EventType};
     while let Some(ev) = gilrs.next_event() {
+        if rep.layout.is_empty() || matches!(ev.event, EventType::Connected) {
+            let pad = gilrs.gamepad(ev.id);
+            rep.layout = apply_pad_layout(ui, pad.name(), pad.vendor_id());
+        }
         match ev.event {
-            EventType::ButtonPressed(Button::South, _) => activate(ui),
-            EventType::ButtonPressed(Button::West, _) => stop_selected(ui),
-            EventType::ButtonPressed(Button::East, _) => {
-                uisound::play("back");
-                let _ = ui.hide();
-                let _ = slint::quit_event_loop();
-            }
+            EventType::ButtonPressed(Button::South, _) => on_accept(ui),
+            EventType::ButtonPressed(Button::West, _) => on_options(ui),
+            EventType::ButtonPressed(Button::East, _) => on_back(ui),
+            EventType::ButtonPressed(Button::North, _) => on_search(ui),
+            EventType::ButtonPressed(Button::Select, _) => on_settings(ui),
+            EventType::ButtonPressed(Button::Start, _) => match layer() {
+                Layer::Osk => search::close(ui),
+                Layer::Settings => quick::close(ui),
+                _ => {
+                    let _ = ui.hide();
+                    let _ = slint::quit_event_loop();
+                }
+            },
+            EventType::ButtonPressed(Button::LeftTrigger, _) => on_tab(ui, -1),
+            EventType::ButtonPressed(Button::RightTrigger, _) => on_tab(ui, 1),
             _ => {}
         }
     }
-    // Direcția curentă: D-pad, altfel stick-ul (cu zonă moartă)
     let mut dir = (0, 0);
     for (_, pad) in gilrs.gamepads() {
         let x = pad.value(Axis::LeftStickX);
@@ -694,37 +2260,111 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
     } else if dir != rep.dir {
         rep.dir = dir;
         rep.next_at = now + Duration::from_millis(320);
-        navigate(ui, dir.0, dir.1);
+        on_nav(ui, dir.0, dir.1);
     } else if now >= rep.next_at {
-        rep.next_at = now + Duration::from_millis(95);
-        navigate(ui, dir.0, dir.1);
+        // În jurnal derularea e continuă, ca în aplicație
+        let fast = layer() == Layer::Log;
+        rep.next_at = now + Duration::from_millis(if fast { 16 } else { 95 });
+        on_nav(ui, dir.0, dir.1);
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 
 thread_local! {
-    /// Momentele în care s-au desenat cadrele (doar pe firul UI)
     static FRAME_TIMES: RefCell<Vec<Instant>> = const { RefCell::new(Vec::new()) };
 }
 
-fn clock_text() -> String {
-    // Ora locală fără altă dependență: `date` din sistem, o dată pe secundă
-    std::process::Command::new("date")
-        .arg("+%H:%M")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+/// Slint nu rezolvă familia generică „monospace”: cerem numele real de la fontconfig
+fn system_mono_font() -> Option<String> {
+    let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", "monospace"]).output().ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+fn apply_theme(ui: &AppWindow, c: &ui_settings::ThemeColors) {
+    let th = ui.global::<Theme>();
+    th.set_light(c.light);
+    th.set_bg(parse_color(&c.bg_primary));
+    th.set_bg2(parse_color(&c.bg_secondary));
+    th.set_card(parse_color(&c.bg_card));
+    th.set_text(parse_color(&c.text_primary));
+    th.set_text2(parse_color(&c.text_secondary));
+    th.set_border(parse_color(&c.border));
+    th.set_accent(parse_color(&c.accent));
+    th.set_accent2(parse_color(&c.accent2));
+    th.set_glow(parse_color(&c.glow));
+    th.set_logo1(parse_color(&c.logo[0]));
+    th.set_logo2(parse_color(&c.logo[1]));
+    th.set_logo3(parse_color(&c.logo[2]));
+}
+
+fn update_device_status(weak: slint::Weak<AppWindow>) {
+    std::thread::spawn(move || {
+        let st = nexusdeck_core::events::block_on(device::get_bp_device_status());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_net_type(st.network_type.clone().into());
+            ui.set_net_name(st.network_name.clone().into());
+            ui.set_pad_battery(st.controller_battery.map(|b| format!("{b}%")).unwrap_or_default().into());
+            ui.set_dev_battery(if st.has_battery { st.battery_percent as i32 } else { -1 });
+            ui.set_dev_charging(st.is_charging);
+        });
+    });
 }
 
 fn main() -> Result<(), slint::PlatformError> {
     let windowed = std::env::args().any(|a| a == "--windowed");
+    let settings = ui_settings::load();
+    match &settings.source {
+        Some(p) => eprintln!("[bp-slint] setările aplicației: {}", p.display()),
+        None => eprintln!("[bp-slint] setările aplicației nu au fost găsite: tema și limba implicite"),
+    }
+    let lang = arg_value("--lang").or_else(|| settings.get("nexus_language").map(str::to_string)).unwrap_or_else(|| "en".into());
+    let (theme_name, colors) = ui_settings::theme(&settings, arg_value("--theme").as_deref());
+    eprintln!("[bp-slint] tema: {theme_name} · limba: {lang}");
+    let sys = settings.json("nexus_bp_system_state_v1").unwrap_or(Value::Null);
+    let flag = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_bool()) != Some(false);
+    let ui_cfg = settings.json("nexusdeck_ui_config").unwrap_or(Value::Null);
+
     let (games, demo) = load_library();
+    let tr = I18n::new(&lang);
+    let dir_pref = |k: &str| ui_cfg.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    // Tema activă (pentru setările rapide): un preset sau o temă proprie din Theme Studio
+    let theme_id = arg_value("--theme").unwrap_or_else(|| {
+        settings.json("nexus_theme_config").and_then(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_string)).unwrap_or_else(|| "nexus-default".into())
+    });
+    let saved_theme = (!ui_settings::PRESETS.iter().any(|(id, _)| *id == theme_id)).then(|| (theme_id.clone(), theme_name.clone(), colors.clone()));
 
     let ui = AppWindow::new()?;
     ui.set_fullscreen_mode(!windowed);
+    apply_theme(&ui, &colors);
+    if let Some(mono) = system_mono_font() {
+        ui.global::<Theme>().set_mono_font(mono.into());
+    }
+    ui.set_search_label(tr.t("bp.search.trigger").into());
+    ui.set_settings_label(tr.t("bp.settings.btn").into());
+    ui.set_exit_label(tr.t("bp.exit").into());
+    ui.set_hint_launch(tr.t("bp.hint.launch").into());
+    ui.set_hint_back(tr.t("bp.hint.back").into());
+    ui.set_hint_details(tr.t("bp.hint.details").into());
+    ui.set_hint_search(tr.t("bp.hint.search").into());
+    ui.set_hint_nav(tr.t("bp.hint.nav").into());
+    ui.set_hint_select(tr.t("bp.hint.select").into());
+    ui.set_hint_back_only(tr.t("bp.hint.back").into());
+    ui.set_hint_change(tr.t("bp.hint.change_runner").into());
+    ui.set_hint_toggle(tr.t("bp.hint.toggle_apply").into());
+    ui.set_keyboard_help(tr.t("bp.keyboard_help").into());
+    ui.set_osk_placeholder(tr.t("bp.search.placeholder").into());
+    ui.set_osk_clear_label(tr.t("bp.search.clear").into());
+    ui.set_osk_done_label(tr.t("bp.search.done").into());
+    ui.set_osk_hint_type(tr.t("bp.osk.type").into());
+    ui.set_osk_hint_backspace(tr.t("bp.osk.backspace").into());
+    ui.set_osk_hint_space(tr.t("bp.osk.space").into());
+    ui.set_osk_hint_close(tr.t("bp.osk.close").into());
+    ui.set_osk_help(tr.t("bp.osk.help").into());
+    ui.set_hint_adjust(tr.t("bp.hint.adjust").into());
+    ui.set_net_name("…".into());
 
     let (cover_tx, cover_rx) = mpsc::channel::<Job>();
     let (hero_tx, hero_rx) = mpsc::channel::<Job>();
@@ -734,10 +2374,22 @@ fn main() -> Result<(), slint::PlatformError> {
     let rows_model = Rc::new(VecModel::<Row>::default());
     let mut state = State {
         games,
+        tr,
+        lang,
+        sounds: flag(&sys, "navSounds"),
+        global_mangohud: flag(&sys, "globalMangohud"),
+        global_gamemode: flag(&sys, "globalGamemode"),
+        shader_async: flag(&ui_cfg, "shaderAsync"),
+        tab: 0,
+        emu_system: None,
+        emu_return: 0,
+        store_level2: false,
+        store_return: 0,
         rows: Vec::new(),
         rows_model: rows_model.clone(),
         sel_row: 0,
         covers: HashMap::new(),
+        images: HashMap::new(),
         heroes: HashMap::new(),
         requested: HashSet::new(),
         cover_tx,
@@ -748,50 +2400,175 @@ fn main() -> Result<(), slint::PlatformError> {
         status: HashMap::new(),
         running: Arc::new(Mutex::new(HashMap::new())),
         events: core_events(ui.as_weak()),
+        menu: None,
+        props: None,
+        log_open: false,
+        emu: None,
+        runners: Vec::new(),
+        search: String::new(),
+        osk: None,
+        drawer: None,
+        quick: quick::QuickState {
+            volume: 75,
+            brightness: 80,
+            wifi: true,
+            bt: true,
+            night_light: sys.get("nightLight").and_then(|v| v.as_bool()).unwrap_or(false),
+            fps_overlay: sys.get("fpsOverlay").and_then(|v| v.as_bool()).unwrap_or(false),
+            theme_id: theme_id.clone(),
+            saved_theme,
+            ..Default::default()
+        },
+        installs: HashMap::new(),
+        epic_dl: Arc::new(Default::default()),
+        games_dir: dir_pref("gamesDir"),
+        prefix_dir: dir_pref("prefixDir"),
     };
-    for (label, list) in build_rows(&state.games) {
-        let cards = Rc::new(VecModel::from(list.iter().map(|&gi| card_for(&state, gi)).collect::<Vec<_>>()));
-        state.rows.push(RowData { label, games: list, cards, col: 0 });
-    }
-    for r in &state.rows {
-        rows_model.push(row_value(r));
-    }
+    ui.set_night_light(state.quick.night_light);
+    ui.set_fps_overlay(state.quick.fps_overlay);
     ui.set_rows(ModelRc::from(rows_model));
-    update_hero(&ui, &mut state);
-    request_visible(&mut state);
+    rebuild_rows_in(&ui, &mut state, true, None);
     STATE.with(|s| *s.borrow_mut() = Some(state));
     if demo {
         toast(&ui, "No NexusDeck library found: showing demo games");
+    }
+
+    // Emulatoarele instalate (pentru etichete și Proprietăți): detecția durează, deci pe alt fir
+    {
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            let overview = emulation::overview();
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| s.emu = Some(Rc::new(overview)));
+                if let Some(ui) = weak.upgrade() {
+                    with_state(|s| {
+                        s.hero_for.clear();
+                        update_hero(&ui, s);
+                    });
+                }
+            });
+        });
     }
 
     {
         let w = ui.as_weak();
         ui.on_nav(move |dx, dy| {
             if let Some(ui) = w.upgrade() {
-                navigate(&ui, dx, dy);
+                on_nav(&ui, dx, dy);
             }
         });
         let w = ui.as_weak();
         ui.on_activate(move || {
             if let Some(ui) = w.upgrade() {
-                activate(&ui);
+                on_accept(&ui);
             }
         });
         let w = ui.as_weak();
-        ui.on_stop(move || {
+        ui.on_options(move || {
             if let Some(ui) = w.upgrade() {
-                stop_selected(&ui);
+                on_options(&ui);
             }
         });
-        ui.on_quit(|| {
-            uisound::play("back");
-            let _ = slint::quit_event_loop();
+        let w = ui.as_weak();
+        ui.on_back(move || {
+            if let Some(ui) = w.upgrade() {
+                on_back(&ui);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_search(move || {
+            if let Some(ui) = w.upgrade() {
+                on_search(&ui);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_settings(move || {
+            if let Some(ui) = w.upgrade() {
+                on_settings(&ui);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_switch_tab(move |dir| {
+            if let Some(ui) = w.upgrade() {
+                on_tab(&ui, dir);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_tab_clicked(move |t| {
+            if let Some(ui) = w.upgrade() {
+                if layer() == Layer::Library {
+                    play_sound("tab");
+                    set_tab(&ui, t.max(0) as usize);
+                }
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_card_clicked(move |r, c| {
+            if let Some(ui) = w.upgrade() {
+                on_card_clicked(&ui, r.max(0) as usize, c.max(0) as usize);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_details_picked(move |col, i| {
+            if let Some(ui) = w.upgrade() {
+                with_state(|s| {
+                    if let Some(m) = s.menu.as_mut() {
+                        if col == 0 {
+                            m.col = 0;
+                            m.main_sel = i as usize;
+                        } else {
+                            m.col = 1;
+                            m.manage_sel = i as usize;
+                        }
+                    }
+                });
+                menu_activate(&ui);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_osk_key(move |k| {
+            if let Some(ui) = w.upgrade() {
+                search::key(&ui, &k);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_osk_text(move |t| {
+            if let Some(ui) = w.upgrade() {
+                search::typed(&ui, &t);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_osk_clicked(move |r, c| {
+            if let Some(ui) = w.upgrade() {
+                search::clicked(&ui, r.max(0) as usize, c.max(0) as usize);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_settings_tab_clicked(move |t| {
+            if let Some(ui) = w.upgrade() {
+                quick::tab_clicked(&ui, t.max(0) as usize);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_settings_picked(move |i| {
+            if let Some(ui) = w.upgrade() {
+                quick::picked(&ui, i.max(0) as usize);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_props_picked(move |i| {
+            if let Some(ui) = w.upgrade() {
+                with_state(|s| {
+                    if let Some(p) = s.props.as_mut() {
+                        p.sel = i as usize;
+                    }
+                });
+                props_activate(&ui);
+            }
         });
     }
 
-    // FPS: ritmul real al cadrelor în timpul animațiilor. Se măsoară intervalul dintre cadre
-    // consecutive (pauzele de peste 50 ms, când nu se mișcă nimic, nu intră în calcul). Altfel o
-    // animație de 300 ms la 180 Hz, împărțită la o fereastră de 500 ms, ar apărea ca ~108 FPS.
+    // FPS: ritmul real al cadrelor în timpul animațiilor (pauzele de peste 50 ms nu intră)
     let _ = ui.window().set_rendering_notifier(|state, _| {
         if matches!(state, slint::RenderingState::BeforeRendering) {
             FRAME_TIMES.with(|t| t.borrow_mut().push(Instant::now()));
@@ -807,43 +2584,46 @@ fn main() -> Result<(), slint::PlatformError> {
                 let mut t = t.borrow_mut();
                 let last = t.last().copied();
                 let out = std::mem::take(&mut *t);
-                // Ultimul cadru rămâne ca reper pentru intervalul următor
                 t.extend(last);
                 out
             });
-            let gaps: Vec<f32> = times
-                .windows(2)
-                .map(|w| (w[1] - w[0]).as_secs_f32())
-                .filter(|&d| d > 0.0 && d < 0.05)
-                .collect();
+            let gaps: Vec<f32> = times.windows(2).map(|w| (w[1] - w[0]).as_secs_f32()).filter(|&d| d > 0.0 && d < 0.05).collect();
             if gaps.len() >= 5 {
                 let avg = gaps.iter().sum::<f32>() / gaps.len() as f32;
                 shown = (1.0 / avg).round() as u32;
                 ui.set_fps(format!("{shown} FPS").into());
             } else {
-                ui.set_fps(if shown > 0 { format!("{shown} FPS · idle") } else { "idle".into() }.into());
+                ui.set_fps(if shown > 0 { format!("{shown} FPS") } else { "idle".into() }.into());
             }
         });
     }
 
+    // Ceasul (HH:MM:SS, ca în aplicație) și starea rețelei / controller-ului
     let clock_timer = Timer::default();
     {
         let w = ui.as_weak();
-        if let Some(ui) = w.upgrade() {
-            ui.set_clock(clock_text().into());
-        }
-        clock_timer.start(TimerMode::Repeated, Duration::from_secs(5), move || {
+        ui.set_clock(chrono::Local::now().format("%H:%M:%S").to_string().into());
+        clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
             if let Some(ui) = w.upgrade() {
-                ui.set_clock(clock_text().into());
+                ui.set_clock(chrono::Local::now().format("%H:%M:%S").to_string().into());
             }
         });
+    }
+    update_device_status(ui.as_weak());
+    let status_timer = Timer::default();
+    {
+        let w = ui.as_weak();
+        status_timer.start(TimerMode::Repeated, Duration::from_secs(15), move || update_device_status(w.clone()));
     }
 
     // Controller-ul, citit de pe firul UI la ~120 Hz
     let pad_timer = Timer::default();
     if let Ok(mut gilrs) = gilrs::Gilrs::new() {
+        if let Some((_, pad)) = gilrs.gamepads().next() {
+            apply_pad_layout(&ui, pad.name(), pad.vendor_id());
+        }
         let w = ui.as_weak();
-        let mut rep = PadRepeat { dir: (0, 0), next_at: Instant::now() };
+        let mut rep = PadRepeat { dir: (0, 0), next_at: Instant::now(), layout: "" };
         pad_timer.start(TimerMode::Repeated, Duration::from_millis(8), move || {
             if let Some(ui) = w.upgrade() {
                 poll_gamepad(&mut gilrs, &mut rep, &ui);

@@ -1,0 +1,246 @@
+// Setările interfeței din aplicația 1.x (tema, limba). Aplicația le ține în localStorage-ul
+// WebView-ului (WebKitGTK), adică într-o bază SQLite din ~/.local/share/com.andrei.nexus-deck.
+// Prototipul o citește (doar citire, dintr-o copie), ca să arate cu aceeași temă și în aceeași
+// limbă ca aplicația. În 2.0 setările vor sta într-un fișier JSON, iar codul ăsta devine importul
+// din 1.x.
+
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+pub struct UiSettings {
+    /// De unde s-au citit setările (pentru mesajul din consolă)
+    pub source: Option<PathBuf>,
+    pub values: HashMap<String, String>,
+}
+
+impl UiSettings {
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+
+    pub fn json(&self, key: &str) -> Option<Value> {
+        self.get(key).and_then(|s| serde_json::from_str(s).ok())
+    }
+}
+
+fn candidates() -> Vec<PathBuf> {
+    if let Ok(p) = std::env::var("NEXUSDECK_LOCALSTORAGE") {
+        return vec![PathBuf::from(p)];
+    }
+    let mut roots = Vec::new();
+    if let Some(data) = dirs::data_local_dir() {
+        roots.push(data.join("com.andrei.nexus-deck"));
+        roots.push(data.join("nexus-deck"));
+    }
+    let mut found = Vec::new();
+    for root in roots {
+        walk(&root, 0, &mut found);
+    }
+    // Cel mai recent modificat întâi
+    found.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+    found
+}
+
+fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > 6 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk(&p, depth + 1, out);
+            continue;
+        }
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        // Formatul vechi: localstorage/<origine>.localstorage; cel nou: .../LocalStorage/localstorage.sqlite3
+        if name.ends_with(".localstorage") || name == "localstorage.sqlite3" {
+            out.push(p);
+        }
+    }
+}
+
+/// Valorile sunt blob-uri UTF-16LE (WebKit), uneori UTF-8 / Latin-1
+fn decode(bytes: &[u8]) -> String {
+    let zeros_odd = bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count();
+    if bytes.len() >= 2 && bytes.len() % 2 == 0 && zeros_odd * 3 >= bytes.len() / 2 {
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
+}
+
+fn read_db(path: &Path) -> Option<HashMap<String, String>> {
+    // Copie (cu jurnalul WAL), ca aplicația pornită să nu fie deranjată de un lock
+    let tmp = std::env::temp_dir().join(format!("nexusdeck-bp-ls-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).ok()?;
+    let db = tmp.join("ls.sqlite");
+    std::fs::copy(path, &db).ok()?;
+    for ext in ["-wal", "-shm"] {
+        let side = PathBuf::from(format!("{}{ext}", path.display()));
+        if side.is_file() {
+            let _ = std::fs::copy(&side, PathBuf::from(format!("{}{ext}", db.display())));
+        }
+    }
+    let result = (|| {
+        let conn = rusqlite::Connection::open(&db).ok()?;
+        let mut stmt = conn.prepare("SELECT key, value FROM ItemTable").ok()?;
+        let rows = stmt
+            .query_map([], |row| {
+                let key: String = row.get(0)?;
+                let value = match row.get_ref(1)? {
+                    rusqlite::types::ValueRef::Blob(b) => decode(b),
+                    rusqlite::types::ValueRef::Text(t) => String::from_utf8_lossy(t).to_string(),
+                    _ => String::new(),
+                };
+                Ok((key, value))
+            })
+            .ok()?;
+        Some(rows.flatten().collect::<HashMap<_, _>>())
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    result
+}
+
+pub fn load() -> UiSettings {
+    for path in candidates() {
+        if let Some(values) = read_db(&path) {
+            if values.keys().any(|k| k.starts_with("nexus")) {
+                return UiSettings { source: Some(path), values };
+            }
+        }
+    }
+    UiSettings { source: None, values: HashMap::new() }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tema: aceleași preseturi ca src/themeEngine.js
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct ThemeColors {
+    pub light: bool,
+    pub bg_primary: String,
+    pub bg_secondary: String,
+    pub bg_card: String,
+    pub text_primary: String,
+    pub text_secondary: String,
+    pub border: String,
+    pub accent: String,
+    pub accent2: String,
+    pub glow: String,
+    pub logo: [String; 3],
+}
+
+fn preset(id: &str) -> Option<[&'static str; 13]> {
+    // mode, bgPrimary, bgSecondary, bgCard, textPrimary, textSecondary, border, accent, accent2, glow, logoStart, logoMid, logoEnd
+    Some(match id {
+        "nexus-default" => ["dark", "#020617", "#0f172a", "#0f172a", "#f8fafc", "#94a3b8", "#1e293b", "#6366f1", "#06b6d4", "#a855f7", "#a855f7", "#4f46e5", "#06b6d4"],
+        "cyber-crimson" => ["dark", "#090408", "#160a12", "#180b14", "#fff1f2", "#fda4af", "#3b1226", "#e11d48", "#f97316", "#f43f5e", "#f43f5e", "#be123c", "#fb923c"],
+        "emerald-matrix" => ["dark", "#020c08", "#061c14", "#072017", "#ecfdf5", "#6ee7b7", "#064e3b", "#10b981", "#22d3ee", "#34d399", "#10b981", "#059669", "#06b6d4"],
+        "nordic-frost" => ["dark", "#191d24", "#242933", "#2e3440", "#eceff4", "#d8dee9", "#3b4252", "#5e81ac", "#88c0d0", "#81a1c1", "#88c0d0", "#5e81ac", "#b48ead"],
+        "daylight-clean" => ["light", "#f1f5f9", "#ffffff", "#ffffff", "#0f172a", "#475569", "#cbd5e1", "#4f46e5", "#0284c7", "#7c3aed", "#9333ea", "#4f46e5", "#06b6d4"],
+        "sakura-blossom" => ["light", "#fdf2f8", "#ffffff", "#ffffff", "#500724", "#9d174d", "#fbcfe8", "#db2777", "#f43f5e", "#ec4899", "#f472b6", "#db2777", "#fb7185"],
+        "mint-breeze" => ["light", "#ecfdf5", "#ffffff", "#ffffff", "#064e3b", "#047857", "#a7f3d0", "#059669", "#0d9488", "#10b981", "#34d399", "#059669", "#06b6d4"],
+        _ => return None,
+    })
+}
+
+/// Preseturile, în ordinea din aplicație: (id, nume)
+pub const PRESETS: [(&str, &str); 7] = [
+    ("nexus-default", "Nexus Dark (Default)"),
+    ("cyber-crimson", "Cyber Crimson"),
+    ("emerald-matrix", "Emerald Matrix"),
+    ("nordic-frost", "Nordic Frost"),
+    ("daylight-clean", "Daylight Clean"),
+    ("sakura-blossom", "Sakura Blossom"),
+    ("mint-breeze", "Mint Breeze"),
+];
+
+/// Culorile unui preset (pentru setările rapide)
+pub fn preset_theme(id: &str) -> ThemeColors {
+    let empty = UiSettings { source: None, values: HashMap::new() };
+    theme(&empty, Some(id)).1
+}
+
+pub fn theme(settings: &UiSettings, override_id: Option<&str>) -> (String, ThemeColors) {
+    let saved = settings.json("nexus_theme_config").unwrap_or(Value::Null);
+    let id = override_id
+        .map(str::to_string)
+        .or_else(|| saved.get("id").and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "nexus-default".into());
+    let base = preset(&id).or_else(|| preset("nexus-default")).unwrap();
+    // Valorile salvate (teme proprii sau modificate în Studio) au prioritate, doar fără --theme
+    let use_saved = override_id.is_none();
+    let pick = |key: &str, i: usize| -> String {
+        if use_saved {
+            if let Some(v) = saved.get(key).and_then(|v| v.as_str()).filter(|v| v.starts_with('#')) {
+                return v.to_string();
+            }
+        }
+        base[i].to_string()
+    };
+    let mode = if use_saved { saved.get("mode").and_then(|v| v.as_str()).unwrap_or(base[0]).to_string() } else { base[0].to_string() };
+    let glow = pick("glowColor", 9);
+    let colors = ThemeColors {
+        light: mode == "light",
+        bg_primary: pick("bgPrimary", 1),
+        bg_secondary: pick("bgSecondary", 2),
+        bg_card: pick("bgCard", 3),
+        text_primary: pick("textPrimary", 4),
+        text_secondary: pick("textSecondary", 5),
+        border: pick("border", 6),
+        accent: pick("accentPrimary", 7),
+        accent2: pick("accentSecondary", 8),
+        logo: [
+            if use_saved { saved.get("logoStart").and_then(|v| v.as_str()).map(str::to_string) } else { None }.unwrap_or_else(|| base[10].to_string()),
+            pick("logoMid", 11),
+            pick("logoEnd", 12),
+        ],
+        glow,
+    };
+    let name = if use_saved { saved.get("name").and_then(|v| v.as_str()).unwrap_or(&id).to_string() } else { id.clone() };
+    (name, colors)
+}
+
+pub fn parse_color(hex: &str) -> slint::Color {
+    let h = hex.trim_start_matches('#');
+    let full: String = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.to_string() };
+    let n = u32::from_str_radix(&full[..full.len().min(6)], 16).unwrap_or(0x6366f1);
+    slint::Color::from_rgb_u8((n >> 16) as u8, (n >> 8) as u8, n as u8)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Traduceri: ui/i18n.json, generat din src/i18n.js (tools/gen-i18n.mjs)
+// ---------------------------------------------------------------------------------------------
+
+pub struct I18n {
+    lang: HashMap<String, String>,
+    en: HashMap<String, String>,
+}
+
+impl I18n {
+    pub fn new(language: &str) -> Self {
+        let all: HashMap<String, HashMap<String, String>> =
+            serde_json::from_str(include_str!("../ui/i18n.json")).unwrap_or_default();
+        let en = all.get("en").cloned().unwrap_or_default();
+        let lang = all.get(language).cloned().unwrap_or_else(|| en.clone());
+        I18n { lang, en }
+    }
+
+    pub fn t(&self, key: &str) -> String {
+        self.lang.get(key).or_else(|| self.en.get(key)).cloned().unwrap_or_else(|| key.to_string())
+    }
+
+    pub fn tv(&self, key: &str, vars: &[(&str, &str)]) -> String {
+        let mut s = self.t(key);
+        for (k, v) in vars {
+            s = s.replace(&format!("{{{k}}}"), v);
+        }
+        s
+    }
+}

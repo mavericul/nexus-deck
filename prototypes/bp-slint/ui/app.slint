@@ -1,14 +1,37 @@
-// Prototip Big Picture: aceeași structură ca în aplicație (fundal cu artwork-ul jocului,
-// titlu mare, rânduri Continue / Favorites / All games), desenată nativ, fără WebView.
+// Big Picture din NexusDeck, desenat nativ (Slint). Aceeași structură și același aspect ca în
+// aplicație: bara de sus (logo, file, căutare, stare, setări), eroul jocului selectat, rândurile
+// de carduri, bara cu butoane; peste ele opțiunile jocului, proprietățile și jurnalul de lansare.
+// Culorile vin din tema aleasă în aplicație (global Theme, setat din Rust).
+
+import "fonts/chakra-petch-500.ttf";
+import "fonts/chakra-petch-600.ttf";
+import "fonts/chakra-petch-700.ttf";
+import "fonts/ibm-plex-sans-400.ttf";
+import "fonts/ibm-plex-sans-500.ttf";
+import "fonts/ibm-plex-sans-600.ttf";
+import "fonts/ibm-plex-sans-700.ttf";
 
 export struct Card {
+    // 0 joc, 1 sistem (Emulare), 2 cardul „Neinstalate” (Steam / Epic / GOG)
+    kind: int,
     id: string,
     title: string,
-    source: string,
+    badge: string,
+    // Sursa, pentru culoarea etichetei (STEAM, EPIC, EMULATOR...; "" = accentul)
+    badge-tag: string,
     cover: image,
     has-cover: bool,
-    // "" / "starting" / "playing"
+    // "" / "starting" / "playing" / "installing"
     status: string,
+    // Textul etichetei de stare (ex. INSTALARE 42%); gol = textul implicit
+    status-label: string,
+    // Progresul instalării (0..1), -1 fără
+    progress: float,
+    installed: bool,
+    favorite: bool,
+    // Sistem: prescurtarea (PS2); „Neinstalate”: numărul de jocuri
+    big: string,
+    tiles: [image],
 }
 
 export struct Row {
@@ -17,47 +40,141 @@ export struct Row {
     col: int,
 }
 
-export global Theme {
-    out property <color> bg: #070a14;
-    out property <color> panel: #0f1424;
-    out property <color> line: #ffffff1a;
-    out property <color> text: #f1f5f9;
-    out property <color> muted: #94a3b8;
-    out property <color> accent: #6366f1;
-    out property <color> accent2: #22d3ee;
-    out property <color> play: #10b981;
+export struct MenuItem {
+    label: string,
+    icon: string,
+    danger: bool,
+    submenu: bool,
 }
 
+// Un rând din setările rapide
+export struct SetItem {
+    // "slider" / "toggle" / "action" / "theme"
+    kind: string,
+    label: string,
+    sub: string,
+    value: int,
+    on: bool,
+    // "" / "warn" / "danger"
+    tone: string,
+    sw-a: color,
+    sw-b: color,
+    badge: string,
+    active: bool,
+}
+
+export struct PropRow {
+    label: string,
+    // "toggle" / "cycle" / "info" / "action"
+    kind: string,
+    value: string,
+    on: bool,
+}
+
+export global Theme {
+    in-out property <bool> light: false;
+    in-out property <color> bg: #020617;
+    in-out property <color> bg2: #0f172a;
+    in-out property <color> card: #0f172a;
+    in-out property <color> text: #f8fafc;
+    in-out property <color> text2: #94a3b8;
+    in-out property <color> border: #1e293b;
+    in-out property <color> accent: #6366f1;
+    in-out property <color> accent2: #06b6d4;
+    in-out property <color> glow: #a855f7;
+    in-out property <color> logo1: #a855f7;
+    in-out property <color> logo2: #4f46e5;
+    in-out property <color> logo3: #06b6d4;
+
+    // Glifele controller-ului (Xbox / PlayStation / Nintendo), ca în aplicație
+    in-out property <string> pad-a: "A";
+    in-out property <string> pad-b: "B";
+    in-out property <string> pad-x: "X";
+    in-out property <string> pad-y: "Y";
+    in-out property <color> pad-a-color: #10b981;
+    in-out property <color> pad-b-color: #ef4444;
+    in-out property <color> pad-x-color: #3b82f6;
+    in-out property <color> pad-y-color: #fbbf24;
+    in-out property <string> pad-select: "VIEW";
+
+    out property <string> display-font: "Chakra Petch";
+    // Fontul monospațiat al sistemului (fc-match monospace), setat din Rust
+    in-out property <string> mono-font: "monospace";
+
+    // Culoarea etichetei sursei (getSourceBadgeClass din aplicație)
+    public pure function source-color(tag: string) -> color {
+        if (tag == "STEAM") { return #38bdf8; }
+        if (tag == "EMULATOR") { return #fb923c; }
+        if (tag == "LUTRIS") { return #fbbf24; }
+        if (tag == "EPIC" || tag == "HEROIC" || tag == "") { return accent; }
+        return #34d399;
+    }
+}
+
+component Icon inherits Image {
+    in property <color> tint: Theme.text;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    colorize: tint;
+    image-fit: contain;
+}
+
+// Pastilă cu text (și opțional o iconiță), ca .bp-hero-chip
 component Chip inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <color> icon-tint: Theme.accent;
     in property <color> fg: Theme.text;
-    height: 30px;
-    width: label.preferred-width + 24px;
-    border-radius: 8px;
-    background: #0b1020c0;
+    in property <color> fill: Theme.bg2.with-alpha(0.78);
+    in property <color> stroke: Theme.border;
+    in property <length> h: 30px;
+    in property <length> font-size: 13px;
+    in property <int> weight: 600;
+    in property <length> letter-spacing: 0px;
+    in property <string> family: "IBM Plex Sans";
+    height: h;
+    width: lay.preferred-width;
+    border-radius: 9px;
+    background: fill;
     border-width: 1px;
-    border-color: Theme.line;
-    label := Text {
-        text: root.text;
-        color: root.fg;
-        font-size: 13px;
-        font-weight: 600;
-        vertical-alignment: center;
-        horizontal-alignment: center;
+    border-color: stroke;
+    lay := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+        if has-icon: VerticalLayout {
+            alignment: center;
+            Icon { source: icon; tint: icon-tint; size: 15px; }
+        }
+        Text {
+            text: root.text;
+            color: fg;
+            font-size: root.font-size;
+            font-weight: weight;
+            font-family: family;
+            letter-spacing: root.letter-spacing;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
 component Glyph inherits Rectangle {
     in property <string> letter;
     in property <color> tint;
-    width: 26px;
-    height: 26px;
-    border-radius: 13px;
+    in property <color> fg: #020617;
+    in property <length> size: 26px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
     background: tint;
     Text {
         text: root.letter;
-        color: white;
-        font-size: 13px;
+        color: fg;
+        font-size: size * 0.48;
         font-weight: 800;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -68,108 +185,398 @@ component Hint inherits HorizontalLayout {
     in property <string> letter;
     in property <color> tint;
     in property <string> label;
+    spacing: 9px;
+    alignment: start;
+    horizontal-stretch: 0;
+    VerticalLayout { alignment: center; Glyph { letter: root.letter; tint: root.tint; } }
+    Text { text: root.label; color: Theme.text2; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+}
+
+// Bara de jos a ecranelor de deasupra (opțiuni, proprietăți, jurnal)
+component OverlayHint inherits HorizontalLayout {
+    in property <string> letter;
+    in property <string> label;
     spacing: 10px;
     alignment: start;
-    VerticalLayout { alignment: center; Glyph { letter: root.letter; tint: root.tint; } }
-    Text { text: root.label; color: Theme.muted; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+    VerticalLayout { alignment: center; Glyph { letter: root.letter; tint: Theme.accent; fg: #ffffff; size: 32px; } }
+    Text { text: root.label; color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+}
+
+component KeyCap inherits Rectangle {
+    in property <string> text;
+    height: 28px;
+    width: t.preferred-width + 22px;
+    border-radius: 8px;
+    background: Theme.bg2;
+    border-width: 1px;
+    border-color: Theme.border;
+    t := Text { text: root.text; color: Theme.text; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component Logo inherits Rectangle {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: @linear-gradient(135deg, Theme.logo1 0%, Theme.logo2 50%, Theme.logo3 100%);
+    // Același desen ca logo-ul din aplicație (viewBox 100×100)
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: #ffffff;
+        stroke-width: 2.2px;
+        fill: transparent;
+        commands: "M26 38 C26 32.4 31 28 37 28 L63 28 C69 28 74 32.4 74 38 L74 54 C74 59.6 71.5 68 64 68 C59 68 56.5 60 50 60 C43.5 60 41 68 36 68 C28.5 68 26 59.6 26 54 Z M37 45 L45 45 M41 41 L41 49";
+    }
+    for p in [{x: 59, y: 41, r: 3}, {x: 65, y: 47, r: 3}, {x: 59, y: 47, r: 2.2}, {x: 65, y: 41, r: 2.2}]: Rectangle {
+        x: parent.width * (p.x - p.r) / 100;
+        y: parent.height * (p.y - p.r) / 100;
+        width: parent.width * p.r * 2 / 100;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #ffffff;
+    }
 }
 
 component GameCard inherits Rectangle {
     in property <Card> card;
     in property <bool> selected;
     in property <length> w;
+    in property <length> info-h: 66px;
+    callback clicked();
 
     width: w;
-    height: w * 1.5 + 64px;
+    height: w * 4 / 3 + info-h;
 
-    // Lift și strălucire pe cardul selectat
     property <float> lift: selected ? 1.0 : 0.0;
-    animate lift { duration: 180ms; easing: ease-out; }
+    animate lift { duration: 150ms; easing: ease-out; }
 
     frame := Rectangle {
-        x: -root.w * 0.04 * lift;
-        y: -root.height * 0.04 * lift;
-        width: root.width * (1 + 0.08 * lift);
-        height: root.height * (1 + 0.08 * lift);
-        border-radius: 16px;
-        background: Theme.panel;
+        // scale(1.05) în jurul centrului
+        x: -root.width * 0.025 * lift;
+        y: -root.height * 0.025 * lift;
+        width: root.width * (1 + 0.05 * lift);
+        height: root.height * (1 + 0.05 * lift);
+        border-radius: 20px;
+        background: Theme.card;
         border-width: 2px;
-        border-color: selected ? Theme.accent : Theme.line;
-        drop-shadow-blur: 34px * lift;
-        drop-shadow-color: Theme.accent.with-alpha(0.55 * lift);
-        opacity: 0.72 + 0.28 * lift;
+        border-color: selected ? Theme.glow : Theme.border;
+        drop-shadow-blur: 30px * lift;
+        drop-shadow-color: Theme.glow.with-alpha(0.82 * lift);
+        opacity: 0.6 + 0.4 * lift;
+
+        property <length> cover-h: self.height - root.info-h * (1 + 0.05 * lift);
 
         Rectangle {
             x: 2px;
             y: 2px;
             width: parent.width - 4px;
-            height: (parent.height - 4px) - 60px * (1 + 0.08 * lift);
-            border-top-left-radius: 14px;
-            border-top-right-radius: 14px;
+            height: parent.cover-h - 2px;
+            border-top-left-radius: 18px;
+            border-top-right-radius: 18px;
             clip: true;
-            background: #121a30;
-            if card.has-cover: Image {
+            background: Theme.bg2;
+
+            // Joc
+            if card.kind == 0 && card.has-cover: Image {
                 width: parent.width;
                 height: parent.height;
                 source: card.cover;
                 image-fit: cover;
+                opacity: card.installed ? 1 : 0.75;
             }
-            if !card.has-cover: Text {
+            if card.kind == 0 && !card.has-cover: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding: 16px;
+                HorizontalLayout { alignment: center; Icon { source: @image-url("icons/gamepad-2.svg"); tint: Theme.text2.with-alpha(0.5); size: 48px; } }
+                Text {
+                    text: card.title;
+                    color: Theme.text2;
+                    font-size: 14px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // Sistem: coperta unui joc, întunecată, cu prescurtarea mare deasupra
+            if card.kind == 1: Rectangle {
+                background: @radial-gradient(circle, Theme.accent.with-alpha(0.35) 0%, Theme.bg2 70%);
+                if card.has-cover: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: card.cover;
+                    image-fit: cover;
+                    opacity: 0.4;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    HorizontalLayout { alignment: center; Icon { source: @image-url("icons/joystick.svg"); tint: Theme.accent; size: 48px; } }
+                    Text {
+                        text: card.big;
+                        color: #ffffff;
+                        font-family: Theme.display-font;
+                        font-size: root.w * 0.17;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // „Neinstalate”: mozaic din coperțile jocurilor neinstalate
+            if card.kind == 2: Rectangle {
+                for tile[ti] in card.tiles: Image {
+                    x: mod(ti, 2) * parent.width / 2;
+                    y: floor(ti / 2) * parent.height / 2;
+                    width: parent.width / 2;
+                    height: parent.height / 2;
+                    source: tile;
+                    image-fit: cover;
+                    opacity: 0.55;
+                }
+                Rectangle { background: Theme.bg.with-alpha(0.35); }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    HorizontalLayout { alignment: center; Icon { source: @image-url("icons/download-cloud.svg"); tint: Theme.accent; size: 56px; } }
+                    Text {
+                        text: card.big;
+                        color: #ffffff;
+                        font-family: Theme.display-font;
+                        font-size: 48px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // Estompare spre zona de jos a cardului
+            Rectangle {
+                background: @linear-gradient(0deg, Theme.card 0%, Theme.card.with-alpha(0.85) 18%, Theme.card.with-alpha(0) 55%);
+            }
+
+            if card.favorite: Icon {
+                x: parent.width - 36px;
+                y: 14px;
+                source: @image-url("icons/star.svg");
+                tint: #fbbf24;
+                size: 22px;
+            }
+            if card.status != "": Chip {
+                x: 12px;
+                y: 12px;
+                h: 26px;
+                text: card.status-label != "" ? card.status-label : card.status == "playing" ? "▶ PLAYING" : "STARTING…";
+                font-size: 11px;
+                weight: 700;
+                letter-spacing: 1px;
+                fg: card.status == "installing" ? #67e8f9 : card.status == "playing" ? #34d399 : #fbbf24;
+                stroke: card.status == "installing" ? #06b6d4 : card.status == "playing" ? #10b981 : #f59e0b;
+                fill: Theme.bg.with-alpha(0.88);
+            }
+            // Progresul instalării, jos pe copertă
+            if card.progress >= 0: Rectangle {
+                x: 12px;
+                y: parent.height - 18px;
+                width: parent.width - 24px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.bg.with-alpha(0.8);
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(card.progress, 0, 1);
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: #22d3ee;
+                    animate width { duration: 300ms; }
+                }
+            }
+        }
+
+        // Titlul și sursa
+        VerticalLayout {
+            x: 16px;
+            y: parent.cover-h;
+            width: parent.width - 32px;
+            height: parent.height - parent.cover-h;
+            alignment: center;
+            spacing: 4px;
+            Text {
                 text: card.title;
-                color: Theme.muted;
+                color: Theme.text;
+                font-family: Theme.display-font;
                 font-size: 16px;
                 font-weight: 700;
-                wrap: word-wrap;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                width: parent.width - 24px;
-                x: 12px;
+                overflow: elide;
             }
-        }
-        if card.status != "": Rectangle {
-            x: 12px;
-            y: 12px;
-            width: badge-text.preferred-width + 20px;
-            height: 26px;
-            border-radius: 8px;
-            background: #04060ee0;
-            border-width: 1px;
-            border-color: card.status == "playing" ? Theme.play : #f59e0b;
-            badge-text := Text {
-                text: card.status == "playing" ? "▶ PLAYING" : "STARTING…";
-                color: card.status == "playing" ? Theme.play : #f59e0b;
+            Text {
+                text: card.badge;
+                color: Theme.source-color(card.badge-tag);
                 font-size: 12px;
-                font-weight: 800;
-                letter-spacing: 1px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                font-weight: 700;
+                letter-spacing: 1.2px;
+                overflow: elide;
             }
-        }
-        Text {
-            x: 16px;
-            y: parent.height - 56px;
-            width: parent.width - 32px;
-            text: card.title;
-            color: Theme.text;
-            font-size: 16px;
-            font-weight: 700;
-            overflow: elide;
-        }
-        Text {
-            x: 16px;
-            y: parent.height - 30px;
-            text: card.source;
-            color: Theme.muted;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 1.2px;
         }
     }
+
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component MenuList inherits Rectangle {
+    in property <[MenuItem]> items;
+    in property <int> sel: -1;
+    // Rândul „Manage” rămâne marcat cât e deschis submeniul
+    in property <int> parent-active: -1;
+    in property <length> w: 420px;
+    callback picked(int);
+    width: w;
+    height: col.preferred-height;
+    border-radius: 16px;
+    background: Theme.bg2.with-alpha(0.95);
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000066;
+    col := VerticalLayout {
+        for item[i] in items: Rectangle {
+            height: 62px;
+            background: i == sel ? @linear-gradient(90deg, Theme.accent 0%, Theme.accent2 100%)
+                : i == parent-active ? Theme.accent.with-alpha(0.18) : transparent;
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 14px;
+                if item.icon != "": Text {
+                    text: item.icon;
+                    width: 22px;
+                    color: i == sel ? #ffffff : Theme.accent;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: item.label;
+                    horizontal-stretch: 1;
+                    color: i == sel ? #ffffff : i == parent-active ? Theme.accent : item.danger ? #f43f5e : Theme.text;
+                    font-size: 18px;
+                    font-weight: i == sel ? 700 : 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if item.submenu: Text {
+                    text: "›";
+                    color: i == sel ? #ffffff : Theme.text2;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+            if i < items.length - 1: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            TouchArea { clicked => { root.picked(i); } }
+        }
+    }
+}
+
+// Un rând din setările rapide (ca în drawer-ul din aplicație)
+component SetItemView inherits Rectangle {
+    in property <SetItem> item;
+    in property <bool> focused;
+    callback clicked();
+    property <color> fg: focused ? #ffffff : item.tone == "danger" ? #fda4af : item.tone == "warn" ? #fcd34d : Theme.text;
+    height: lay.preferred-height;
+    border-radius: 16px;
+    border-width: 1px;
+    background: focused ? @linear-gradient(90deg, Theme.accent 0%, Theme.glow 100%)
+        : item.tone == "danger" ? #f43f5e1f : item.tone == "warn" ? #f59e0b1f : Theme.bg;
+    border-color: focused ? transparent : item.tone == "danger" ? #f43f5e59 : item.tone == "warn" ? #f59e0b59 : Theme.border;
+    drop-shadow-blur: focused ? 20px : 0px;
+    drop-shadow-color: Theme.accent.with-alpha(0.35);
+    lay := VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                Text { text: item.label; color: fg; font-size: 14px; font-weight: focused ? 800 : 600; overflow: elide; }
+                if item.sub != "": Text { text: item.sub; color: fg.with-alpha(0.75); font-size: 12px; overflow: elide; }
+            }
+            if item.kind == "slider": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 22px;
+                    width: vt.preferred-width + 16px;
+                    border-radius: 8px;
+                    background: #00000038;
+                    vt := Text { text: item.value + "%"; color: fg; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if item.kind == "toggle": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 48px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: item.on ? (focused ? #00000059 : Theme.accent) : #ffffff24;
+                    Rectangle {
+                        x: item.on ? 26px : 2px;
+                        y: 2px;
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: #ffffff;
+                        animate x { duration: 120ms; }
+                    }
+                }
+            }
+            if item.kind == "theme": HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 7px; background: item.sw-a; border-width: 1px; border-color: #ffffff40; } }
+                VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 7px; background: item.sw-b; border-width: 1px; border-color: #ffffff40; } }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 22px;
+                        width: bt.preferred-width + 20px;
+                        border-radius: 11px;
+                        background: item.active ? #10b98133 : transparent;
+                        border-width: item.active ? 1px : 0px;
+                        border-color: #10b98166;
+                        bt := Text { text: item.badge; color: item.active && !focused ? #34d399 : fg; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+            if item.kind == "action": Text { text: "›"; color: fg.with-alpha(0.8); font-size: 16px; font-weight: 800; vertical-alignment: center; }
+        }
+        if item.kind == "slider": Rectangle {
+            height: 10px;
+            border-radius: 5px;
+            background: focused ? #00000047 : #ffffff1f;
+            Rectangle {
+                x: 0;
+                width: parent.width * item.value / 100;
+                height: parent.height;
+                border-radius: 5px;
+                background: focused ? #ffffff : Theme.accent;
+                animate width { duration: 120ms; }
+            }
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
 }
 
 export component AppWindow inherits Window {
     title: "NexusDeck · Big Picture (Slint prototype)";
     background: Theme.bg;
+    default-font-family: "IBM Plex Sans";
     preferred-width: 1600px;
     preferred-height: 900px;
     in property <bool> fullscreen-mode: false;
@@ -178,217 +585,1151 @@ export component AppWindow inherits Window {
 
     in property <[Row]> rows;
     in property <int> sel-row;
-    in property <int> sel-col;
+    // O singură bandă fără etichete (filele magazinelor, Emulare), ca în aplicație
+    in property <bool> single-row;
 
-    // Două straturi pentru fundal: cel nou apare, cel vechi dispare în același timp
+    // Fundalul: două straturi, cel nou apare în timp ce cel vechi dispare
     in property <image> bg-a;
     in property <image> bg-b;
     in property <bool> show-b;
 
+    in property <[string]> tabs;
+    in property <int> tab;
+
+    // Eroul. hero-kind: 0 joc, 1 sistem, 2 „Neinstalate”, -1 nimic de arătat
+    in property <int> hero-kind: 0;
+    in property <string> hero-badge;
+    in property <string> hero-badge-tag;
+    in property <string> hero-pt;
+    // 0 ceas (jucat), 1 ceas estompat (niciodată), 2 controller, 3 nor
+    in property <int> hero-pt-icon;
     in property <string> hero-title;
-    in property <string> hero-source;
-    in property <string> hero-playtime;
-    in property <string> hero-last;
-    in property <string> hero-protondb;
-    // "" / "STARTING…" / "PLAYING"
-    in property <string> hero-status;
+    in property <[string]> hero-chips;
+    in property <string> hero-desc;
+    // "play" / "playing" / "installing" / "install" / "open" / "open-store" / ""
+    in property <string> hero-button;
+    in property <string> hero-button-label;
+
+    // „Emulare › PlayStation 2”, deasupra titlului
+    in property <bool> crumb-visible;
+    in property <string> crumb-a;
+    in property <string> crumb-b;
+    in property <bool> crumb-first-accent;
+    in property <string> crumb-back;
+
+    // Bara de sus
+    in property <string> search-label: "Search games...";
+    in property <string> net-type: "offline";
+    in property <string> net-name;
+    in property <string> pad-battery;
     in property <string> clock;
     in property <string> fps;
+    in property <int> dev-battery: -1;
+    in property <bool> dev-charging;
+    in property <string> settings-label: "Settings";
+    in property <string> exit-label: "Exit to Desktop (ESC)";
+
+    // Bara de jos
+    in property <string> hint-launch: "LAUNCH / SELECT";
+    in property <string> hint-back: "BACK / EXIT";
+    in property <string> hint-details: "GAME DETAILS";
+    in property <string> hint-search: "SEARCH";
+    in property <string> keyboard-help;
+
+    // Opțiunile jocului (X)
+    in property <bool> details-open;
+    in property <string> details-label;
+    in property <string> details-title;
+    in property <string> details-crumb;
+    in property <[MenuItem]> details-main;
+    in property <[MenuItem]> details-manage;
+    // 0 lista principală, 1 submeniul Manage
+    in property <int> details-col;
+    in property <int> details-main-sel;
+    in property <int> details-manage-sel;
+    in property <int> details-manage-parent: -1;
+    in property <string> hint-nav: "NAVIGATE";
+    in property <string> hint-select: "SELECT";
+    in property <string> hint-back-only: "BACK";
+
+    // Proprietăți
+    in property <bool> props-open;
+    in property <string> props-label;
+    in property <string> props-title;
+    in property <string> props-source;
+    in property <[PropRow]> props-rows;
+    in property <int> props-sel;
+    in property <string> hint-change: "CHANGE RUNNER";
+    in property <string> hint-toggle: "TOGGLE / APPLY";
+
+    // Jurnalul ultimei lansări
+    in property <bool> log-open;
+    in property <string> log-label;
+    in property <string> log-title;
+    in property <string> log-meta;
+    in property <string> log-text;
+    in property <string> log-scroll-hint;
+    in-out property <length> log-y: 0px;
+
     in property <string> toast;
+
+    // Căutarea și tastatura virtuală (Y)
+    in property <string> search-query;
+    in property <bool> osk-open;
+    in property <string> osk-query;
+    in property <int> osk-row: 1;
+    in property <int> osk-col: 0;
+    in property <string> osk-placeholder: "Type to filter your library...";
+    in property <string> osk-clear-label: "CLEAR";
+    in property <string> osk-done-label: "DONE";
+    in property <string> osk-hint-type: "Type";
+    in property <string> osk-hint-backspace: "Backspace";
+    in property <string> osk-hint-space: "Space";
+    in property <string> osk-hint-close: "Close";
+    in property <string> osk-help;
+    property <[[string]]> osk-rows: [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫"],
+        ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+        ["A", "S", "D", "F", "G", "H", "J", "K", "L", "-"],
+        ["Z", "X", "C", "V", "B", "N", "M", ":", "'"],
+        ["SPACE", "CLEAR", "DONE"],
+    ];
+
+    // Setările rapide (View / Select)
+    in property <bool> settings-open;
+    in property <string> settings-title;
+    in property <string> settings-tab-label;
+    in property <int> settings-tab;
+    in property <int> settings-sel;
+    in property <[SetItem]> settings-items;
+    in property <string> hint-adjust: "ADJUST";
+    property <[image]> settings-icons: [
+        @image-url("icons/zap.svg"),
+        @image-url("icons/wifi.svg"),
+        @image-url("icons/cpu.svg"),
+        @image-url("icons/palette.svg"),
+        @image-url("icons/power.svg"),
+    ];
+    in property <bool> night-light;
+    in property <bool> fps-overlay;
+
+    // Instalarea: progresul (0..1) sub butonul din erou, -1 fără
+    in property <float> hero-progress: -1;
+
+    callback osk-key(string);
+    callback osk-text(string);
+    callback osk-clicked(int, int);
+    callback settings-tab-clicked(int);
+    callback settings-picked(int);
 
     callback nav(int, int);
     callback activate();
-    callback stop();
-    callback quit();
+    callback options();
+    callback back();
+    callback search();
+    callback settings();
+    callback switch-tab(int);
+    callback card-clicked(int, int);
+    callback tab-clicked(int);
+    callback details-picked(int, int);
+    callback props-picked(int);
 
-    // Lățimea cardurilor după înălțimea ferestrei, ca în varianta web
-    property <length> card-w: min(290px, max(150px, (root.height * 0.42 - 70px) / 1.5));
-    property <length> gap: 28px;
-    property <length> row-h: card-w * 1.5 + 64px + 64px;
-    property <length> side: 64px;
-
-    // Fundal
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: bg-a;
-        image-fit: cover;
-        opacity: show-b ? 0 : 0.85;
-        animate opacity { duration: 280ms; easing: ease-out; }
+    public function scroll-log(dy: length) {
+        root.log-y = max(min(0px, root.log-y - dy), min(0px, log-flick.height - log-body.preferred-height - 48px));
     }
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: bg-b;
-        image-fit: cover;
-        opacity: show-b ? 0.85 : 0;
-        animate opacity { duration: 280ms; easing: ease-out; }
+
+    property <length> side: 48px;
+    property <length> header-h: 92px;
+    property <length> footer-h: 68px;
+
+    // ------------------------------------------------------------------ fundal
+    Rectangle {
+        opacity: 0.4;
+        Image {
+            x: -parent.width * 0.04;
+            y: -parent.height * 0.04;
+            width: parent.width * 1.08;
+            height: parent.height * 1.08;
+            source: bg-a;
+            image-fit: cover;
+            opacity: show-b ? 0 : 1;
+            animate opacity { duration: 280ms; easing: ease-out; }
+        }
+        Image {
+            x: -parent.width * 0.04;
+            y: -parent.height * 0.04;
+            width: parent.width * 1.08;
+            height: parent.height * 1.08;
+            source: bg-b;
+            image-fit: cover;
+            opacity: show-b ? 1 : 0;
+            animate opacity { duration: 280ms; easing: ease-out; }
+        }
+    }
+    // .bp-ambient-shade
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0.6) 38%, Theme.bg.with-alpha(0.12) 75%);
     }
     Rectangle {
-        background: @linear-gradient(90deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0.55) 45%, Theme.bg.with-alpha(0.1) 100%);
-    }
-    Rectangle {
-        background: @linear-gradient(180deg, Theme.bg.with-alpha(0) 35%, Theme.bg.with-alpha(0.95) 100%);
+        background: @linear-gradient(0deg, Theme.bg 10%, Theme.bg.with-alpha(0.6) 48%, Theme.bg.with-alpha(0.1) 78%);
     }
 
-    // Bara de sus
+    // ------------------------------------------------------------------ bara de sus
+    Rectangle {
+        height: header-h;
+        y: 0;
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0) 100%);
+    }
     HorizontalLayout {
-        x: side;
-        y: 28px;
-        width: root.width - side * 2;
-        height: 44px;
-        spacing: 16px;
-        HorizontalLayout {
-            spacing: 0;
-            Text { text: "NEXUS"; color: Theme.text; font-size: 26px; font-weight: 800; vertical-alignment: center; }
-            Text { text: "TV"; color: Theme.accent2; font-size: 26px; font-weight: 800; vertical-alignment: center; }
-        }
-        Rectangle { horizontal-stretch: 1; }
-        Chip { text: fps; fg: Theme.accent2; }
-        Chip { text: clock; }
-    }
+        x: 40px;
+        y: 24px;
+        width: root.width - 80px;
+        height: 46px;
+        spacing: 24px;
 
-    // Jocul selectat
-    VerticalLayout {
-        x: side;
-        y: 104px;
-        width: root.width * 0.7;
-        spacing: 14px;
-        alignment: start;
         HorizontalLayout {
-            spacing: 10px;
-            alignment: start;
-            Chip { text: hero-source; fg: Theme.accent2; }
-            if hero-playtime != "": Chip { text: hero-playtime; }
+            horizontal-stretch: 0;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Logo { } }
+            HorizontalLayout {
+                spacing: 0;
+                alignment: start;
+                Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 25px; font-weight: 700; letter-spacing: 1.5px; vertical-alignment: center; }
+                Text { text: "TV"; color: Theme.accent2; font-family: Theme.display-font; font-size: 25px; font-weight: 700; letter-spacing: 1.5px; vertical-alignment: center; }
+            }
         }
-        Text {
-            text: hero-title;
-            color: white;
-            font-size: min(76px, root.height * 0.07);
-            font-weight: 800;
-            overflow: elide;
-        }
-        HorizontalLayout {
-            spacing: 10px;
-            alignment: start;
-            if hero-last != "": Chip { text: hero-last; }
-            if hero-protondb != "": Chip { text: hero-protondb; }
-        }
-        HorizontalLayout {
-            alignment: start;
-            padding-top: 6px;
-            Rectangle {
-                width: 230px;
-                height: 58px;
-                border-radius: 12px;
-                background: hero-status == "" ? Theme.play : #0b1020d0;
-                border-width: hero-status == "" ? 0 : 2px;
-                border-color: hero-status == "PLAYING" ? Theme.play : #f59e0b;
-                drop-shadow-blur: 24px;
-                drop-shadow-color: Theme.play.with-alpha(hero-status == "" ? 0.45 : 0.15);
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 12px;
-                    Text { text: hero-status == "" ? "▶" : "●"; color: hero-status == "" ? #04130d : (hero-status == "PLAYING" ? Theme.play : #f59e0b); font-size: 20px; vertical-alignment: center; }
-                    Text { text: hero-status == "" ? "PLAY GAME" : hero-status; color: hero-status == "" ? #04130d : Theme.text; font-size: 18px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
+
+        // File
+        Rectangle {
+            horizontal-stretch: 0;
+            width: tabs-row.preferred-width;
+            border-radius: self.height / 2;
+            background: Theme.bg2.with-alpha(0.9);
+            border-width: 1px;
+            border-color: Theme.border;
+            tabs-row := HorizontalLayout {
+                padding: 5px;
+                spacing: 6px;
+                for t[ti] in tabs: Rectangle {
+                    width: tab-label.preferred-width + 40px;
+                    border-radius: self.height / 2;
+                    background: ti == tab ? Theme.accent : transparent;
+                    drop-shadow-blur: ti == tab ? 16px : 0px;
+                    drop-shadow-color: Theme.accent.with-alpha(0.35);
+                    animate background { duration: 160ms; }
+                    tab-label := Text {
+                        text: t;
+                        color: ti == tab ? #ffffff : Theme.text;
+                        font-family: Theme.display-font;
+                        font-size: 13px;
+                        font-weight: 700;
+                        letter-spacing: 1.2px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.tab-clicked(ti); } }
                 }
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        // Căutarea (Y)
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            Chip {
+                h: 38px;
+                // Cu o căutare activă: textul căutat și ✕ (B îl șterge)
+                text: search-query != "" ? search-query + "   ✕" : search-label;
+                has-icon: true;
+                icon: @image-url("icons/search.svg");
+                icon-tint: #fbbf24;
+                fg: search-query != "" ? Theme.text : Theme.text2;
+                font-size: 13px;
+                weight: search-query != "" ? 700 : 500;
+                fill: Theme.bg2.with-alpha(0.9);
+                border-radius: 19px;
+                TouchArea { clicked => { root.search(); } }
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        // Rețea, bateria dispozitivului, bateria controller-ului, ceasul (ca în aplicație: insule separate)
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Chip {
+                    h: 34px;
+                    border-radius: 12px;
+                    text: net-name;
+                    font-size: 12px;
+                    has-icon: true;
+                    icon: net-type == "wifi" ? @image-url("icons/wifi.svg") : net-type == "ethernet" ? @image-url("icons/cable.svg") : @image-url("icons/wifi-off.svg");
+                    icon-tint: net-type == "offline" ? #fb7185 : net-type == "wifi" ? #34d399 : #22d3ee;
+                    fg: Theme.text2;
+                    weight: 700;
+                    fill: Theme.bg2.with-alpha(0.9);
+                }
+            }
+            if dev-battery >= 0: VerticalLayout {
+                alignment: center;
+                Chip {
+                    h: 34px;
+                    border-radius: 12px;
+                    text: dev-battery + "%";
+                    family: Theme.mono-font;
+                    font-size: 12px;
+                    has-icon: true;
+                    icon: dev-charging ? @image-url("icons/battery-charging.svg") : @image-url("icons/battery.svg");
+                    icon-tint: dev-charging ? #22d3ee : dev-battery <= 20 ? #fb7185 : dev-battery <= 45 ? #fbbf24 : #34d399;
+                    weight: 700;
+                    fill: Theme.bg2.with-alpha(0.9);
+                }
+            }
+            if pad-battery != "": VerticalLayout {
+                alignment: center;
+                Chip {
+                    h: 34px;
+                    border-radius: 12px;
+                    text: pad-battery;
+                    font-size: 12px;
+                    has-icon: true;
+                    icon: @image-url("icons/gamepad-2.svg");
+                    icon-tint: #34d399;
+                    weight: 700;
+                    fill: Theme.bg2.with-alpha(0.9);
+                }
+            }
+            // FPS-ul prototipului, discret
+            Text { text: fps; color: Theme.text2.with-alpha(0.6); font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 40px;
+                    width: clock-row.preferred-width;
+                    border-radius: self.height / 2;
+                    background: Theme.bg2.with-alpha(0.9);
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clock-row := HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; Icon { source: @image-url("icons/clock.svg"); tint: #22d3ee; size: 16px; } }
+                        Text { text: clock; color: Theme.text; font-family: Theme.mono-font; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Chip {
+                h: 42px;
+                border-radius: 21px;
+                text: settings-label;
+                has-icon: true;
+                icon: @image-url("icons/settings.svg");
+                icon-tint: Theme.accent;
+                weight: 700;
+                fill: Theme.bg2.with-alpha(0.9);
+                TouchArea { clicked => { root.settings(); } }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Chip {
+                h: 42px;
+                border-radius: 21px;
+                text: exit-label;
+                has-icon: true;
+                icon: @image-url("icons/monitor.svg");
+                icon-tint: Theme.accent;
+                weight: 700;
+                fill: Theme.bg2.with-alpha(0.9);
+                TouchArea { clicked => { root.back(); } }
             }
         }
     }
 
-    // Rândurile
-    Rectangle {
+    // ------------------------------------------------------------------ eroul
+    // Ca în aplicație: imediat sub bara de sus. Fiecare rând al eroului are înălțime fixă, ca
+    // rândurile de carduri să nu sară de la un joc la altul.
+    property <length> hero-title-h: min(92px, max(64px, root.height * 0.085));
+    property <length> hero-h: (hero-kind >= 0 ? 44px : 0px) + (crumb-visible ? 26px : 0px) + hero-title-h + 47px + (hero-button != "" ? 78px : 0px);
+    hero := VerticalLayout {
+        x: side;
+        y: header-h;
+        width: min(root.width * 0.72, 1088px);
+        height: hero-h;
+        spacing: 0;
+        alignment: start;
+
+        if hero-kind >= 0: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            height: 44px;
+            padding-bottom: 10px;
+            Chip {
+                h: 34px;
+                text: hero-badge;
+                fg: Theme.source-color(hero-badge-tag);
+                stroke: Theme.source-color(hero-badge-tag).with-alpha(0.4);
+                fill: Theme.bg.with-alpha(0.8);
+                font-size: 12px;
+                weight: 700;
+                letter-spacing: 1.4px;
+            }
+            Chip {
+                h: 34px;
+                text: hero-pt;
+                has-icon: true;
+                icon: hero-pt-icon == 2 ? @image-url("icons/gamepad-2.svg") : hero-pt-icon == 3 ? @image-url("icons/cloud.svg") : @image-url("icons/clock.svg");
+                icon-tint: hero-pt-icon == 1 ? Theme.text2 : Theme.accent;
+                fg: Theme.text2;
+                font-size: 14px;
+                weight: 500;
+                fill: Theme.bg2.with-alpha(0.8);
+            }
+        }
+
+        if crumb-visible: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            padding-bottom: 6px;
+            height: 26px;
+            Text { text: crumb-a; color: crumb-first-accent ? Theme.accent : Theme.text2; font-size: 12px; font-weight: 700; letter-spacing: 2px; vertical-alignment: center; }
+            Text { text: "›"; color: crumb-first-accent ? Theme.text2 : Theme.accent; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            Text { text: crumb-b; color: crumb-first-accent ? Theme.text2 : Theme.accent; font-size: 12px; font-weight: 700; letter-spacing: 2px; vertical-alignment: center; }
+            if crumb-back != "": Rectangle { width: 10px; }
+            if crumb-back != "": Chip {
+                h: 22px;
+                text: crumb-back;
+                font-size: 10px;
+                weight: 700;
+                letter-spacing: 1.5px;
+                fg: Theme.text2;
+                fill: transparent;
+            }
+        }
+
+        Text {
+            text: hero-title;
+            color: Theme.text;
+            font-family: Theme.display-font;
+            // Titlurile lungi primesc un font mai mic (bpHeroTitleSize din aplicație)
+            font-size: self.text.character-count > 30 ? clamp(root.width * 0.03, 32px, 48px)
+                : self.text.character-count > 20 ? clamp(root.width * 0.036, 40px, 60px)
+                : self.text.character-count > 14 ? clamp(root.width * 0.042, 48px, 68px)
+                : min(76px, max(52px, root.height * 0.07));
+            font-weight: 700;
+            height: hero-title-h;
+            vertical-alignment: center;
+            overflow: elide;
+            stroke: Theme.bg.with-alpha(0.25);
+            stroke-width: 1px;
+        }
+
+        // Etichetele (ProtonDB, runner...) sau descrierea, pe un singur rând
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            height: 47px;
+            padding-top: 16px;
+            for c in hero-chips: Chip { text: c; h: 31px; }
+            if hero-chips.length == 0: Text {
+                text: hero-desc;
+                color: Theme.text2;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if hero-button != "": HorizontalLayout {
+            alignment: start;
+            height: 78px;
+            padding-top: 20px;
+            play-btn := Rectangle {
+                height: 58px;
+                width: btn-row.preferred-width;
+                border-radius: 12px;
+                background: hero-button == "play" ? @linear-gradient(135deg, #10b981 0%, #14b8a6 100%)
+                    : hero-button == "open" ? @linear-gradient(135deg, #10b981 0%, #14b8a6 100%)
+                    : hero-button == "playing" ? #f59e0b
+                    : hero-button == "installing" ? #06b6d433
+                    : Theme.bg2;
+                border-width: hero-button == "installing" || hero-button == "install" || hero-button == "open-store" ? 1px : 0px;
+                border-color: hero-button == "installing" ? #06b6d480 : Theme.border;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: hero-button == "play" || hero-button == "open" ? #10b98159 : hero-button == "playing" ? #f59e0b40 : #00000040;
+                property <color> fg: hero-button == "play" || hero-button == "open" ? #022c22
+                    : hero-button == "playing" ? #020617
+                    : hero-button == "installing" ? #67e8f9 : Theme.text;
+                if hero-progress >= 0: Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(hero-progress, 0, 1);
+                    height: parent.height;
+                    border-radius: 12px;
+                    background: #06b6d455;
+                    animate width { duration: 300ms; }
+                }
+                btn-row := HorizontalLayout {
+                    padding-left: 38px;
+                    padding-right: 38px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            size: 22px;
+                            tint: play-btn.fg;
+                            source: hero-button == "play" ? @image-url("icons/play.svg")
+                                : hero-button == "install" ? @image-url("icons/download-cloud.svg")
+                                : hero-button == "playing" || hero-button == "installing" ? @image-url("icons/loader.svg")
+                                : @image-url("icons/layout-grid.svg");
+                        }
+                    }
+                    Text {
+                        text: hero-button-label;
+                        color: play-btn.fg;
+                        font-family: Theme.display-font;
+                        font-size: 17px;
+                        font-weight: 700;
+                        letter-spacing: 0.5px;
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea { clicked => { root.activate(); } }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ rândurile
+    rows-area := Rectangle {
         x: 0;
-        y: root.height * 0.43;
+        y: hero.y + hero-h + 14px;
         width: root.width;
-        height: root.height * 0.57 - 76px;
+        height: root.height - self.y - footer-h;
         clip: true;
 
+        property <length> label-h: single-row ? 0px : 30px;
+        property <length> pad-y: 28px;
+        property <length> info-h: 66px;
+        // Lățimea cardului: cât să încapă un rând întreg (cu mărirea și glow-ul), maximum 18rem
+        property <length> card-w: clamp((self.height - label-h - info-h - pad-y * 2) * 0.75, 150px, 288px);
+        property <length> gap: 28px;
+        property <length> row-h: label-h + pad-y + card-w * 4 / 3 + info-h + pad-y * 0.6;
+
         Rectangle {
-            y: -sel-row * row-h;
-            animate y { duration: 300ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            y: -sel-row * rows-area.row-h;
+            animate y { duration: 320ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
             width: parent.width;
-            height: rows.length * row-h;
+            height: rows.length * rows-area.row-h;
 
             for row[ri] in rows: Rectangle {
-                y: ri * row-h;
+                y: ri * rows-area.row-h;
                 width: parent.width;
-                height: row-h;
-                opacity: ri == sel-row ? 1 : 0.55;
-                animate opacity { duration: 220ms; }
+                height: rows-area.row-h;
 
-                Text {
-                    x: side + 4px;
-                    y: 6px;
+                if !single-row: Text {
+                    x: side + 8px;
+                    y: 4px;
                     text: row.label;
-                    color: Theme.text;
-                    font-size: 15px;
-                    font-weight: 800;
-                    letter-spacing: 2px;
+                    color: Theme.text2;
+                    font-family: Theme.display-font;
+                    font-size: 13px;
+                    font-weight: 700;
+                    letter-spacing: 1.8px;
                 }
                 Rectangle {
-                    x: side - row.col * (card-w + gap);
+                    // Cardul selectat stă la stânga cât se poate, ca în aplicație (centrat când rândul e lung)
+                    property <length> span: row.cards.length * (rows-area.card-w + rows-area.gap) - rows-area.gap;
+                    property <length> view: root.width - side * 2;
+                    property <length> want: row.col * (rows-area.card-w + rows-area.gap) - view / 2 + rows-area.card-w / 2;
+                    x: side + 8px - max(0px, min(want, span - view));
                     animate x { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
-                    y: 44px;
+                    y: rows-area.label-h + (single-row ? 24px : rows-area.pad-y * 0.55);
                     for card[ci] in row.cards: GameCard {
-                        x: ci * (card-w + gap);
+                        x: ci * (rows-area.card-w + rows-area.gap);
                         y: 0;
-                        w: card-w;
+                        w: rows-area.card-w;
+                        info-h: rows-area.info-h;
                         card: card;
                         selected: ri == sel-row && ci == row.col;
+                        clicked => { root.card-clicked(ri, ci); }
                     }
                 }
             }
         }
     }
 
-    // Bara de jos
+    // ------------------------------------------------------------------ bara de jos
     Rectangle {
-        y: root.height - 76px;
-        height: 76px;
-        background: #04060ee6;
-        border-width: 0;
-        Rectangle { y: 0; height: 1px; background: Theme.line; }
+        y: root.height - footer-h;
+        height: footer-h;
+        background: Theme.bg.with-alpha(0.94);
+        Rectangle { y: 0; height: 1px; background: Theme.border; }
         HorizontalLayout {
             x: side;
             width: root.width - side * 2;
-            spacing: 34px;
-            alignment: start;
-            Hint { letter: "A"; tint: #16a34a; label: "LAUNCH"; }
-            if hero-status != "": Hint { letter: "X"; tint: #2563eb; label: "STOP GAME"; }
-            Hint { letter: "B"; tint: #dc2626; label: "EXIT"; }
+            spacing: 32px;
+            Hint { letter: Theme.pad-a; tint: Theme.pad-a-color; label: hint-launch; }
+            Hint { letter: Theme.pad-b; tint: Theme.pad-b-color; label: hint-back; }
+            Hint { letter: Theme.pad-x; tint: Theme.pad-x-color; label: hint-details; }
+            Hint { letter: Theme.pad-y; tint: Theme.pad-y-color; label: hint-search; }
+            HorizontalLayout {
+                spacing: 9px;
+                horizontal-stretch: 0;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 22px;
+                        width: sel-t.preferred-width + 14px;
+                        border-radius: 5px;
+                        background: Theme.bg2;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        sel-t := Text { text: Theme.pad-select; color: Theme.text; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Text { text: settings-label; color: Theme.text2; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+            }
+            Text { text: keyboard-help; color: Theme.text2; font-family: Theme.mono-font; font-size: 12px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+        }
+    }
+
+    // ------------------------------------------------------------------ opțiunile jocului
+    if details-open: Rectangle {
+        background: Theme.bg;
+        TouchArea { }
+        Rectangle {
+            opacity: 0.18;
+            Image { width: parent.width; height: parent.height; source: show-b ? bg-b : bg-a; image-fit: cover; }
+        }
+        Rectangle { background: Theme.bg.with-alpha(0.5); }
+
+        // Breadcrumb, dreapta sus
+        Chip {
+            x: root.width - self.width - 40px;
+            y: 40px;
+            h: 30px;
+            text: details-crumb;
+            font-size: 13px;
+            weight: 700;
+            letter-spacing: 1.4px;
+            fg: Theme.text2;
+            fill: Theme.bg2;
+        }
+
+        VerticalLayout {
+            y: 0;
+            height: root.height - 92px;
+            alignment: center;
+            spacing: 24px;
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: details-label; color: Theme.accent; font-size: 12px; font-weight: 800; letter-spacing: 2.4px; horizontal-alignment: center; }
+                Text {
+                    text: details-title;
+                    color: Theme.text;
+                    font-family: Theme.display-font;
+                    font-size: 32px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 16px;
+                VerticalLayout {
+                    alignment: start;
+                    MenuList {
+                        items: details-main;
+                        sel: details-col == 0 ? details-main-sel : -1;
+                        parent-active: details-col == 1 ? details-manage-parent : -1;
+                        w: 420px;
+                        picked(i) => { root.details-picked(0, i); }
+                    }
+                }
+                if details-col == 1: VerticalLayout {
+                    alignment: start;
+                    MenuList {
+                        items: details-manage;
+                        sel: details-manage-sel;
+                        w: 380px;
+                        picked(i) => { root.details-picked(1, i); }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            x: 40px;
+            y: root.height - 92px;
+            width: root.width - 80px;
+            height: 1px;
+            background: Theme.border;
+        }
+        HorizontalLayout {
+            x: 40px;
+            y: root.height - 91px;
+            width: root.width - 80px;
+            height: 91px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; KeyCap { text: "D-PAD"; } }
+            Text { text: hint-nav; color: Theme.text2; font-size: 14px; font-weight: 700; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            Text {
-                text: "Keyboard: arrows / WASD, Enter, X (stop), Esc";
-                color: Theme.muted;
-                font-size: 13px;
-                vertical-alignment: center;
+            OverlayHint { letter: Theme.pad-a; label: hint-select; }
+            Rectangle { width: 20px; }
+            OverlayHint { letter: Theme.pad-b; label: hint-back-only; }
+        }
+    }
+
+    // ------------------------------------------------------------------ proprietăți
+    if props-open: Rectangle {
+        background: Theme.bg;
+        TouchArea { }
+
+        HorizontalLayout {
+            x: 40px;
+            y: 32px;
+            width: root.width - 80px;
+            height: 56px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Chip {
+                    h: 34px;
+                    text: props-label;
+                    fg: Theme.accent;
+                    fill: Theme.accent.with-alpha(0.18);
+                    stroke: Theme.accent.with-alpha(0.4);
+                    font-size: 13px;
+                    weight: 700;
+                    letter-spacing: 1.4px;
+                }
+            }
+            Text { text: props-title; color: Theme.text; font-family: Theme.display-font; font-size: 30px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: props-source; color: Theme.text2; font-family: Theme.mono-font; font-size: 13px; vertical-alignment: center; overflow: elide; max-width: root.width * 0.4; }
+        }
+        Rectangle { x: 40px; y: 108px; width: root.width - 80px; height: 1px; background: Theme.border; }
+
+        // Lista: derulată cât să se vadă rândul selectat
+        props-list := Rectangle {
+            x: (root.width - self.width) / 2;
+            y: 124px;
+            width: min(896px, root.width - 80px);
+            height: root.height - 124px - 108px;
+            clip: true;
+            property <length> row-h: 64px;
+            property <length> step: 76px;
+            property <length> total: props-rows.length * step + 24px;
+            property <length> off: max(0px, min(props-sel * step - self.height / 2 + row-h, total - self.height));
+            Rectangle {
+                y: -parent.off;
+                animate y { duration: 160ms; }
+                for r[i] in props-rows: Rectangle {
+                    y: i * props-list.step + (r.kind == "action" ? 16px : 0px);
+                    height: props-list.row-h;
+                    border-radius: 12px;
+                    background: i == props-sel ? @linear-gradient(90deg, Theme.accent 0%, Theme.accent2 100%)
+                        : r.kind == "action" ? Theme.accent.with-alpha(0.16) : Theme.bg2;
+                    border-width: 1px;
+                    border-color: i == props-sel ? Theme.accent : r.kind == "action" ? Theme.accent.with-alpha(0.4) : Theme.border;
+                    drop-shadow-blur: i == props-sel ? 20px : 0px;
+                    drop-shadow-color: #00000055;
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        spacing: 16px;
+                        alignment: r.kind == "action" ? LayoutAlignment.center : LayoutAlignment.stretch;
+                        Text {
+                            text: r.label;
+                            color: i == props-sel ? #ffffff : r.kind == "action" ? Theme.accent : Theme.text;
+                            font-size: r.kind == "action" ? 18px : 17px;
+                            font-weight: i == props-sel || r.kind == "action" ? 700 : 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: r.kind == "action" ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                        }
+                        if r.kind == "toggle": VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 32px;
+                                width: tog.preferred-width + 32px;
+                                border-radius: 16px;
+                                background: i == props-sel ? #00000059 : r.on ? #10b98133 : Theme.bg;
+                                border-width: r.on && i != props-sel ? 1px : 0px;
+                                border-color: #10b98166;
+                                tog := Text {
+                                    text: r.value;
+                                    color: r.on ? (i == props-sel ? #6ee7b7 : #10b981) : (i == props-sel ? #ffffff : Theme.text2);
+                                    font-size: 13px;
+                                    font-weight: 800;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        if r.kind == "cycle" || r.kind == "info": Text {
+                            text: r.value;
+                            color: i == props-sel ? #ffffff : Theme.accent;
+                            font-family: Theme.mono-font;
+                            font-size: 15px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            max-width: 480px;
+                        }
+                    }
+                    TouchArea { clicked => { root.props-picked(i); } }
+                }
+            }
+        }
+
+        Rectangle { x: 40px; y: root.height - 92px; width: root.width - 80px; height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            x: 40px;
+            y: root.height - 91px;
+            width: root.width - 80px;
+            height: 91px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; KeyCap { text: "‹ ›"; } }
+            Text { text: hint-change; color: Theme.text2; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            OverlayHint { letter: Theme.pad-a; label: hint-toggle; }
+            Rectangle { width: 20px; }
+            OverlayHint { letter: Theme.pad-b; label: hint-back-only; }
+        }
+    }
+
+    // ------------------------------------------------------------------ jurnalul de lansare
+    // Mereu în arbore (ascuns), ca scroll-log() să-i poată citi dimensiunile
+    Rectangle {
+        visible: log-open;
+        background: Theme.bg;
+        TouchArea {
+            scroll-event(e) => {
+                root.scroll-log(-e.delta-y);
+                accept
+            }
+        }
+        VerticalLayout {
+            x: 40px;
+            y: 32px;
+            width: root.width - 80px;
+            height: 96px;
+            spacing: 4px;
+            alignment: start;
+            Text { text: log-label; color: Theme.accent; font-size: 13px; font-weight: 800; letter-spacing: 2px; }
+            Text { text: log-title; color: Theme.text; font-family: Theme.display-font; font-size: 30px; font-weight: 700; overflow: elide; }
+            Text { text: log-meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 12px; overflow: elide; }
+        }
+        Rectangle { x: 40px; y: 136px; width: root.width - 80px; height: 1px; background: Theme.border; }
+        log-flick := Rectangle {
+            x: 40px;
+            y: 156px;
+            width: root.width - 80px;
+            height: root.height - 156px - 92px;
+            border-radius: 16px;
+            background: #00000066;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+            log-body := Text {
+                x: 24px;
+                y: 24px + root.log-y;
+                width: parent.width - 48px;
+                text: log-text;
+                color: Theme.text2;
+                font-family: Theme.mono-font;
+                font-size: 14px;
+                wrap: char-wrap;
+            }
+        }
+        HorizontalLayout {
+            x: 40px;
+            y: root.height - 91px;
+            width: root.width - 80px;
+            height: 91px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; KeyCap { text: "D-PAD"; } }
+            Text { text: log-scroll-hint; color: Theme.text2; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            OverlayHint { letter: Theme.pad-b; label: hint-back-only; }
+        }
+    }
+
+    // ------------------------------------------------------------------ mesaj scurt
+    // ------------------------------------------------------------------ setări rapide (View / Select)
+    if settings-open: Rectangle {
+        background: Theme.bg.with-alpha(0.9);
+        TouchArea { clicked => { root.back(); } }
+        Rectangle {
+            x: parent.width - self.width;
+            width: min(540px, parent.width);
+            height: parent.height;
+            background: Theme.bg2;
+            TouchArea { }
+            Rectangle { x: 0; width: 1px; background: Theme.border; }
+            VerticalLayout {
+                padding: 32px;
+                spacing: 0;
+                HorizontalLayout {
+                    height: 40px;
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Icon { source: @image-url("icons/sliders-horizontal.svg"); tint: Theme.accent; size: 20px; } }
+                    Text { text: settings-title; color: Theme.text; font-size: 18px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Rectangle {
+                        width: 40px;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        Icon { source: @image-url("icons/x.svg"); tint: Theme.text2; size: 20px; }
+                        TouchArea { clicked => { root.back(); } }
+                    }
+                }
+                Rectangle { height: 20px; }
+                // File (LB / RB sau stânga / dreapta)
+                Rectangle {
+                    height: 56px;
+                    border-radius: 16px;
+                    background: Theme.bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding: 6px;
+                        spacing: 6px;
+                        for ic[i] in settings-icons: Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 12px;
+                            background: i == settings-tab ? @linear-gradient(90deg, Theme.accent 0%, Theme.glow 100%) : transparent;
+                            Icon { source: ic; tint: i == settings-tab ? #ffffff : Theme.text2; size: 17px; }
+                            TouchArea { clicked => { root.settings-tab-clicked(i); } }
+                        }
+                    }
+                }
+                Text {
+                    text: settings-tab-label;
+                    color: Theme.accent;
+                    font-size: 12px;
+                    font-weight: 800;
+                    letter-spacing: 2px;
+                    height: 36px;
+                    vertical-alignment: bottom;
+                }
+                set-flick := Flickable {
+                    vertical-stretch: 1;
+                    // Rândul selectat rămâne în vedere
+                    content-y: min(0px, max(self.height - set-list.preferred-height, -(settings-sel * 86px - self.height / 2 + 43px)));
+                    set-list := VerticalLayout {
+                        padding-top: 18px;
+                        padding-bottom: 18px;
+                        spacing: 12px;
+                        alignment: start;
+                        for it[i] in settings-items: SetItemView {
+                            item: it;
+                            focused: i == settings-sel;
+                            clicked => { root.settings-picked(i); }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-top: 16px;
+                    spacing: 16px;
+                    height: 50px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 0;
+                        VerticalLayout { alignment: center; KeyCap { text: "‹ ›"; } }
+                        Text { text: hint-adjust; color: Theme.text2; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 0;
+                        VerticalLayout { alignment: center; Glyph { letter: Theme.pad-a; tint: Theme.accent; fg: #ffffff; size: 24px; } }
+                        Text { text: hint-select; color: Theme.text2; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 0;
+                        VerticalLayout { alignment: center; Glyph { letter: Theme.pad-b; tint: Theme.accent; fg: #ffffff; size: 24px; } }
+                        Text { text: hint-back-only; color: Theme.text2; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                    }
+                }
             }
         }
     }
 
-    // Mesaj scurt
+    // ------------------------------------------------------------------ căutarea: tastatura virtuală (Y)
+    if osk-open: Rectangle {
+        background: Theme.bg.with-alpha(0.85);
+        TouchArea { clicked => { root.osk-key("DONE"); } }
+        Rectangle {
+            width: min(768px, parent.width - 48px);
+            height: osk-box.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 40px;
+            border-radius: 24px;
+            background: Theme.bg2.with-alpha(0.97);
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #00000080;
+            TouchArea { }
+            osk-box := VerticalLayout {
+                padding: 24px;
+                spacing: 20px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    height: 56px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 16px;
+                        background: Theme.bg;
+                        border-width: 2px;
+                        border-color: Theme.accent;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 10px;
+                            spacing: 12px;
+                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/search.svg"); tint: Theme.accent2; size: 20px; } }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: osk-query != "" ? osk-query + "▏" : osk-placeholder;
+                                color: osk-query != "" ? Theme.text : Theme.text2.with-alpha(0.6);
+                                font-size: 18px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Chip {
+                                    h: 28px;
+                                    text: osk-clear-label;
+                                    font-size: 11px;
+                                    weight: 700;
+                                    fg: Theme.text2;
+                                    fill: Theme.bg2;
+                                    stroke: transparent;
+                                    TouchArea { clicked => { root.osk-key("CLEAR"); } }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: done-t.preferred-width + 40px;
+                        border-radius: 16px;
+                        background: #10b981;
+                        done-t := Text { text: osk-done-label; color: #020617; font-size: 12px; font-weight: 800; letter-spacing: 1.2px; vertical-alignment: center; horizontal-alignment: center; }
+                        TouchArea { clicked => { root.osk-key("DONE"); } }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    for row[ri] in osk-rows: HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        for k[ci] in row: Rectangle {
+                            property <bool> focused: ri == osk-row && ci == osk-col;
+                            width: k == "SPACE" ? 320px : (k == "CLEAR" || k == "DONE") ? 112px : k == "⌫" ? 64px : 48px;
+                            height: 44px;
+                            border-radius: 12px;
+                            background: focused ? Theme.accent : k == "DONE" ? #059669 : Theme.bg;
+                            border-width: focused ? 2px : 1px;
+                            border-color: focused ? Theme.accent2 : k == "DONE" ? #10b981 : Theme.border;
+                            drop-shadow-blur: focused ? 16px : 0px;
+                            drop-shadow-color: Theme.accent.with-alpha(0.5);
+                            Text {
+                                text: k == "CLEAR" ? osk-clear-label : k == "DONE" ? osk-done-label : k;
+                                color: focused ? #ffffff : k == "CLEAR" ? #f43f5e : k == "DONE" ? #020617 : k == "⌫" ? #f59e0b : Theme.text;
+                                font-size: 14px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.osk-clicked(ri, ci); } }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    spacing: 18px;
+                    height: 24px;
+                    HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-a; tint: Theme.pad-a-color; size: 20px; } } Text { text: osk-hint-type; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                    HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-x; tint: Theme.pad-x-color; size: 20px; } } Text { text: osk-hint-backspace; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                    HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-y; tint: Theme.pad-y-color; size: 20px; } } Text { text: osk-hint-space; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                    HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-b; tint: Theme.pad-b-color; size: 20px; } } Text { text: osk-hint-close; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                    Text { text: osk-help; color: Theme.text2.with-alpha(0.7); font-family: Theme.mono-font; font-size: 11px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                }
+            }
+        }
+    }
+
+    // Lumina nocturnă și indicatorul FPS din setările rapide
+    if night-light: Rectangle { background: #ff932938; }
+    if fps-overlay: Rectangle {
+        x: 16px;
+        y: 16px;
+        width: fps-t.preferred-width + 20px;
+        height: 26px;
+        border-radius: 10px;
+        background: #020617d9;
+        border-width: 1px;
+        border-color: #34d39966;
+        fps-t := Text { text: fps; color: #34d399; font-family: Theme.mono-font; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+    }
+
     if toast != "": Rectangle {
         x: (root.width - self.width) / 2;
-        y: root.height - 150px;
-        width: toast-text.preferred-width + 40px;
-        height: 46px;
-        border-radius: 12px;
-        background: #111827f0;
+        y: root.height - footer-h - 72px;
+        width: min(toast-text.preferred-width + 44px, root.width - 80px);
+        height: 48px;
+        border-radius: 14px;
+        background: Theme.bg2;
         border-width: 1px;
-        border-color: Theme.line;
-        toast-text := Text { text: toast; color: Theme.text; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+        border-color: Theme.accent.with-alpha(0.5);
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        toast-text := Text { text: toast; color: Theme.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
     }
 
     keys := FocusScope {
         key-pressed(event) => {
+            if (root.osk-open) {
+                if (event.text == Key.LeftArrow) { root.nav(-1, 0); return accept; }
+                if (event.text == Key.RightArrow) { root.nav(1, 0); return accept; }
+                if (event.text == Key.UpArrow) { root.nav(0, -1); return accept; }
+                if (event.text == Key.DownArrow) { root.nav(0, 1); return accept; }
+                if (event.text == Key.Return || event.text == Key.Escape) { root.osk-key("DONE"); return accept; }
+                if (event.text == Key.Backspace) { root.osk-key("⌫"); return accept; }
+                if (event.text == Key.Tab) { return accept; }
+                root.osk-text(event.text);
+                return accept;
+            }
             if (event.text == Key.LeftArrow || event.text == "a" || event.text == "A") { root.nav(-1, 0); return accept; }
             if (event.text == Key.RightArrow || event.text == "d" || event.text == "D") { root.nav(1, 0); return accept; }
             if (event.text == Key.UpArrow || event.text == "w" || event.text == "W") { root.nav(0, -1); return accept; }
             if (event.text == Key.DownArrow || event.text == "s" || event.text == "S") { root.nav(0, 1); return accept; }
+            if (event.text == Key.PageUp) { root.nav(0, -10); return accept; }
+            if (event.text == Key.PageDown) { root.nav(0, 10); return accept; }
+            if (event.text == "q" || event.text == "Q") { root.switch-tab(-1); return accept; }
+            if (event.text == "e" || event.text == "E") { root.switch-tab(1); return accept; }
             if (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
-            if (event.text == "x" || event.text == "X") { root.stop(); return accept; }
-            if (event.text == Key.Escape) { root.quit(); return accept; }
+            if (event.text == "x" || event.text == "X") { root.options(); return accept; }
+            if (event.text == "y" || event.text == "Y" || event.text == "/") { root.search(); return accept; }
+            if (event.text == Key.Tab) { root.settings(); return accept; }
+            if (event.text == Key.Escape || event.text == Key.Backspace) { root.back(); return accept; }
             reject
         }
     }
