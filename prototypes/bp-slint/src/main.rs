@@ -15,7 +15,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -704,7 +703,10 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
 
 // ---------------------------------------------------------------------------------------------
 
-static FRAMES: AtomicU32 = AtomicU32::new(0);
+thread_local! {
+    /// Momentele în care s-au desenat cadrele (doar pe firul UI)
+    static FRAME_TIMES: RefCell<Vec<Instant>> = const { RefCell::new(Vec::new()) };
+}
 
 fn clock_text() -> String {
     // Ora locală fără altă dependență: `date` din sistem, o dată pe secundă
@@ -787,28 +789,39 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // FPS: cadrele desenate efectiv; în repaus Slint nu desenează nimic, deci arătăm ultima valoare
+    // FPS: ritmul real al cadrelor în timpul animațiilor. Se măsoară intervalul dintre cadre
+    // consecutive (pauzele de peste 50 ms, când nu se mișcă nimic, nu intră în calcul). Altfel o
+    // animație de 300 ms la 180 Hz, împărțită la o fereastră de 500 ms, ar apărea ca ~108 FPS.
     let _ = ui.window().set_rendering_notifier(|state, _| {
         if matches!(state, slint::RenderingState::BeforeRendering) {
-            FRAMES.fetch_add(1, Ordering::Relaxed);
+            FRAME_TIMES.with(|t| t.borrow_mut().push(Instant::now()));
         }
     });
     let fps_timer = Timer::default();
     {
         let w = ui.as_weak();
-        let mut last = Instant::now();
-        let mut peak = 0u32;
+        let mut shown = 0u32;
         fps_timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
             let Some(ui) = w.upgrade() else { return };
-            let frames = FRAMES.swap(0, Ordering::Relaxed);
-            let secs = last.elapsed().as_secs_f32().max(0.001);
-            last = Instant::now();
-            let fps = (frames as f32 / secs).round() as u32;
-            if frames > 3 {
-                peak = fps;
-                ui.set_fps(format!("{fps} FPS").into());
+            let times = FRAME_TIMES.with(|t| {
+                let mut t = t.borrow_mut();
+                let last = t.last().copied();
+                let out = std::mem::take(&mut *t);
+                // Ultimul cadru rămâne ca reper pentru intervalul următor
+                t.extend(last);
+                out
+            });
+            let gaps: Vec<f32> = times
+                .windows(2)
+                .map(|w| (w[1] - w[0]).as_secs_f32())
+                .filter(|&d| d > 0.0 && d < 0.05)
+                .collect();
+            if gaps.len() >= 5 {
+                let avg = gaps.iter().sum::<f32>() / gaps.len() as f32;
+                shown = (1.0 / avg).round() as u32;
+                ui.set_fps(format!("{shown} FPS").into());
             } else {
-                ui.set_fps(if peak > 0 { format!("{peak} FPS · idle") } else { "idle".into() }.into());
+                ui.set_fps(if shown > 0 { format!("{shown} FPS · idle") } else { "idle".into() }.into());
             }
         });
     }
