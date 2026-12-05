@@ -14,8 +14,8 @@ Istoricul din Steam completează rândul „Continue” (doar în memorie).
 - **Tema** aleasă în aplicație (preseturile și temele proprii din Theme Studio) e citită din
   setările aplicației (localStorage-ul WebView-ului, în `~/.local/share/com.andrei.nexus-deck`).
   Fără aplicație instalată se folosește Nexus Dark.
-- **Fonturile** sunt cele din aplicație: Chakra Petch pentru titluri, file și logo, IBM Plex Sans
-  pentru text (`ui/fonts`, licența OFL alături).
+- **Fonturile** sunt cele din aplicație: Chakra Petch pentru titluri, file și logo, Manrope pentru
+  text (`ui/fonts`, licența OFL alături).
 - **Textele** sunt cele din aplicație (`ui/i18n.json`, generat din `src/i18n.js`), în limba aleasă
   acolo (engleză sau română). După ce schimbi textele din aplicație:
   `node prototypes/bp-slint/tools/gen-i18n.mjs`.

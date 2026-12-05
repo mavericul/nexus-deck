@@ -6,10 +6,10 @@
 import "fonts/chakra-petch-500.ttf";
 import "fonts/chakra-petch-600.ttf";
 import "fonts/chakra-petch-700.ttf";
-import "fonts/ibm-plex-sans-400.ttf";
-import "fonts/ibm-plex-sans-500.ttf";
-import "fonts/ibm-plex-sans-600.ttf";
-import "fonts/ibm-plex-sans-700.ttf";
+import "fonts/manrope-400.ttf";
+import "fonts/manrope-500.ttf";
+import "fonts/manrope-600.ttf";
+import "fonts/manrope-700.ttf";
 
 export struct Card {
     // 0 joc, 1 sistem (Emulare), 2 cardul „Neinstalate” (Steam / Epic / GOG)
@@ -133,7 +133,7 @@ component Chip inherits Rectangle {
     in property <length> font-size: 13px;
     in property <int> weight: 600;
     in property <length> letter-spacing: 0px;
-    in property <string> family: "IBM Plex Sans";
+    in property <string> family: "Manrope";
     height: h;
     width: lay.preferred-width;
     border-radius: 9px;
@@ -576,7 +576,7 @@ component SetItemView inherits Rectangle {
 export component AppWindow inherits Window {
     title: "NexusDeck · Big Picture (Slint prototype)";
     background: Theme.bg;
-    default-font-family: "IBM Plex Sans";
+    default-font-family: "Manrope";
     preferred-width: 1600px;
     preferred-height: 900px;
     in property <bool> fullscreen-mode: false;
