@@ -6376,7 +6376,7 @@ export component DesktopView inherits Rectangle {
 
     // ------------------------------------------------------------------ notificările (dreapta-jos)
     if Desk.toast != "": Rectangle {
-        property <color> c: Desk.toast-kind == 1 ? #10b981 : Desk.toast-kind == 2 ? #ef4444 : Desk.toast-kind == 3 ? #f59e0b : #6366f1;
+        property <color> c: Desk.toast-kind == 1 ? #10b981 : Desk.toast-kind == 2 ? #ef4444 : Desk.toast-kind == 3 ? #f59e0b : Theme.accent;
         width: min(448px, root.width - 40px, tl.preferred-width);
         height: tl.preferred-height;
         x: root.width - 20px - self.width;

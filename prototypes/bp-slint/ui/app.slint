@@ -489,8 +489,11 @@ export component AppWindow inherits Window {
     title: "NexusDeck (Slint prototype)";
     background: Theme.bg;
     default-font-family: "Manrope";
-    preferred-width: 1600px;
-    preferred-height: 900px;
+    // ca în tauri.conf.json: 1440×860, minim 1380×800 (în pixeli reali, deci împărțit la scalarea interfeței)
+    preferred-width: 1440px;
+    preferred-height: 860px;
+    min-width: fullscreen-mode ? 0px : 1380px / Theme.ui-scale;
+    min-height: fullscreen-mode ? 0px : 800px / Theme.ui-scale;
     in property <bool> fullscreen-mode: false;
     full-screen: fullscreen-mode;
     forward-focus: keys;

@@ -426,7 +426,10 @@ fn create_backup_internal(
         file_count,
     };
 
+    // La primul backup manifestul nu există și e refăcut din zip-urile de pe disc, care îl conțin
+    // deja pe cel abia scris: fără `retain`, intrarea apărea de două ori în listă.
     let mut manifest = read_manifest(&backup_dir);
+    manifest.entries.retain(|e| e.id != entry.id);
     manifest.entries.insert(0, entry.clone());
     write_manifest(&backup_dir, &manifest)?;
 
@@ -1118,6 +1121,8 @@ mod tests {
         fs::write(saves.join("slot1.sav"), b"original").unwrap();
 
         let entry = create_backup_internal("game_rt", saves.to_str().unwrap(), None).unwrap();
+        // Primul backup al jocului: o singură intrare în manifest (nu două)
+        assert_eq!(read_manifest(&game_backup_dir_path("game_rt")).entries.len(), 1);
 
         // Între timp salvarea devine un symlink spre un fișier din afara folderului
         let outside = root.join("outside.txt");

@@ -885,6 +885,9 @@ pub fn launch_game_inner(
     );
 
     let mut cmd;
+    // Jocurile Rockstar (Epic): folderul jocului. Rockstar Launcher rămâne deschis după ce jocul se
+    // închide, așa că urmărim executabilul jocului și oprim launcher-ul când acesta dispare.
+    let mut rockstar_game_dir: Option<String> = None;
     // Emulatoarele fără combinație de ieșire proprie (toate în afară de RetroArch): Select + Start
     let mut watch_exit_combo = false;
     let is_emulated = source == "emulator" || game_id.starts_with("emu_");
@@ -1132,6 +1135,9 @@ pub fn launch_game_inner(
 
             let install_dir_path = Path::new(&exe_path).parent();
             let is_rockstar = is_rockstar_epic_game(clean_app_name, install_dir_path);
+            if is_rockstar {
+                rockstar_game_dir = install_dir_path.map(|p| p.to_string_lossy().to_string());
+            }
 
             let mut used_proton = false;
             let mut used_umu = false;
@@ -1724,12 +1730,29 @@ pub fn launch_game_inner(
             // Jocurile își schimbă uneori procesul (launcher -> executabil real, update, redistribuibile):
             // sesiunea se încheie abia după 3 scanări consecutive fără niciun proces.
             let mut misses = 0u32;
+            // Rockstar: executabilul jocului a fost văzut / de câte verificări lipsește
+            let mut rockstar_seen = false;
+            let mut rockstar_gone = 0u32;
 
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(2));
 
                 if !launch_is_current(&game_id_clone, launch_gen) {
                     return;
+                }
+
+                if let Some(dir) = rockstar_game_dir.as_deref() {
+                    if rockstar_game_running(dir) {
+                        rockstar_seen = true;
+                        rockstar_gone = 0;
+                    } else if rockstar_seen {
+                        rockstar_gone += 1;
+                        if rockstar_gone >= 3 {
+                            eprintln!("[NexusDeck] jocul Rockstar s-a închis; opresc Rockstar Launcher și procesele din prefix");
+                            kill_pids(&find_matching_game_pids(&exe_path_clone, &wine_prefix_clone));
+                            break;
+                        }
+                    }
                 }
 
                 if last_scan.elapsed() < std::time::Duration::from_secs(30) && pid_is_alive(tracked_pid) {
@@ -1757,6 +1780,70 @@ pub fn launch_game_inner(
         finish_launch(&handle_clone, &state_arc, &game_id_clone, launch_gen, elapsed);
     });
     Ok(format!("Joc lansat cu PID {}", pid))
+}
+
+/// Procesul jocului Rockstar (nu launcher-ul, Social Club sau bootstrap-ul Play*.exe) rulează?
+/// Wine scrie calea Windows în cmdline („Z:\\home\\…\\RDR2\\RDR2.exe”), deci comparăm după
+/// numele folderului jocului și numele executabilului.
+#[cfg(target_os = "linux")]
+pub fn rockstar_game_running(game_dir: &str) -> bool {
+    const KNOWN: [&str; 4] = ["rdr2.exe", "gta5.exe", "gta5_enhanced.exe", "gtaiv.exe"];
+    let dir_name = Path::new(game_dir)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let Ok(entries) = fs::read_dir("/proc") else { return false };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().parse::<u32>().is_err() {
+            continue;
+        }
+        let Ok(raw) = fs::read(entry.path().join("cmdline")) else { continue };
+        let cmd = String::from_utf8_lossy(raw.split(|&b| b == 0).next().unwrap_or(&[])).to_lowercase().replace('\\', "/");
+        let exe = cmd.rsplit('/').next().unwrap_or("");
+        if !exe.ends_with(".exe") {
+            continue;
+        }
+        if KNOWN.contains(&exe) {
+            return true;
+        }
+        let in_game_dir = !dir_name.is_empty() && cmd.contains(&format!("/{dir_name}/"));
+        let helper = exe.starts_with("play")
+            || ["launcher", "socialclub", "crash", "redist", "setup", "vc_redist", "unins", "epicgameslauncher"]
+                .iter()
+                .any(|h| exe.contains(h));
+        if in_game_dir && !helper {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn rockstar_game_running(_game_dir: &str) -> bool {
+    true
+}
+
+/// SIGKILL pentru procesele date (launcher-ul rămas, wineserver), fără procesul NexusDeck
+#[cfg(not(target_os = "windows"))]
+pub fn kill_pids(pids: &[u32]) {
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    let me = std::process::id();
+    for &pid in pids {
+        if pid > 1 && pid != me {
+            unsafe {
+                kill(pid as i32, 9);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn kill_pids(pids: &[u32]) {
+    for pid in pids {
+        let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -2049,6 +2136,30 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), EGL_STUB_BYTES);
         assert!(EGL_STUB_BYTES.starts_with(b"MZ")); // executabil Windows (PE)
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rockstar_game_is_told_apart_from_its_launcher() {
+        let spawn = |argv0: &str| {
+            Command::new("bash").arg("-c").arg(format!("exec -a '{argv0}' sleep 20")).spawn().unwrap()
+        };
+        let dir = "/home/x/Games/NdTestRDR2";
+        // doar launcher-ul și bootstrap-ul: jocul nu rulează
+        let mut launcher = spawn(r"C:\Program Files\Rockstar Games\Launcher\Launcher.exe");
+        let mut play = spawn(r"Z:\home\x\Games\NdTestRDR2\PlayRDR2.exe");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!rockstar_game_running(dir));
+        // executabilul jocului din folderul lui
+        let mut game = spawn(r"Z:\home\x\Games\NdTestRDR2\NdGame.exe");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(rockstar_game_running(dir));
+        for c in [&mut launcher, &mut play, &mut game] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!rockstar_game_running(dir));
     }
 
     #[test]

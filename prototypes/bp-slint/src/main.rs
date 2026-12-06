@@ -1256,6 +1256,7 @@ pub fn apply_ui_prefs(ui: &AppWindow, cfg: &Value) {
         _ => 100.0,
     };
     let factor = (pct / 100.0).clamp(0.5, 2.0);
+    theme.set_ui_scale(factor);
     // După ce fereastra există (scara sistemului e cunoscută abia atunci)
     let weak = ui.as_weak();
     Timer::single_shot(Duration::from_millis(30), move || {

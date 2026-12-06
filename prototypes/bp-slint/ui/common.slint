@@ -35,6 +35,8 @@ export global Theme {
     out property <length> fpx: 1px * fs;
     // Glassmorphism (Launcher Config): fundalurile translucide și blur-ul din spatele ferestrelor
     in-out property <bool> glass: true;
+    // Interface Scaling din Launcher Config (1.0 = 100%)
+    in-out property <float> ui-scale: 1.0;
 
     out property <string> display-font: "Chakra Petch";
     // Fontul monospațiat al sistemului (fc-match monospace), setat din Rust
