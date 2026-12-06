@@ -1,7 +1,7 @@
 // Setările interfeței din aplicația 1.x (tema, limba). Aplicația le ține în localStorage-ul
 // WebView-ului (WebKitGTK), adică într-o bază SQLite din ~/.local/share/com.andrei.nexus-deck.
-// Prototipul o citește (doar citire, dintr-o copie), ca să arate cu aceeași temă și în aceeași
-// limbă ca aplicația. În 2.0 setările vor sta într-un fișier JSON, iar codul ăsta devine importul
+// Prototipul o citește (dintr-o copie), ca să arate cu aceeași temă și în aceeași limbă ca
+// aplicația; paginile de administrare scriu înapoi doar cheile pe care le schimbă (`set`). În 2.0 setările vor sta într-un fișier JSON, iar codul ăsta devine importul
 // din 1.x.
 
 use serde_json::Value;
@@ -104,6 +104,23 @@ fn read_db(path: &Path) -> Option<HashMap<String, String>> {
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     result
+}
+
+/// Scrie (sau șterge, cu `None`) o cheie în localStorage-ul aplicației, în formatul WebKit
+/// (UTF-16LE). Aplicația o vede la următoarea pornire.
+pub fn set(key: &str, value: Option<&str>) -> Result<(), String> {
+    let path = candidates().into_iter().next().ok_or("localStorage-ul aplicației nu a fost găsit")?;
+    let conn = rusqlite::Connection::open(&path).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    match value {
+        Some(v) => {
+            let blob: Vec<u8> = v.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            conn.execute("INSERT INTO ItemTable (key, value) VALUES (?1, ?2)", rusqlite::params![key, blob])
+        }
+        None => conn.execute("DELETE FROM ItemTable WHERE key = ?1", rusqlite::params![key]),
+    }
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 pub fn load() -> UiSettings {
@@ -225,6 +242,27 @@ pub fn theme(settings: &UiSettings, override_id: Option<&str>) -> (String, Theme
     };
     let name = if use_saved { saved.get("name").and_then(|v| v.as_str()).unwrap_or(&id).to_string() } else { id.clone() };
     (name, colors)
+}
+
+/// Presetul ca obiectul din THEME_PRESETS (ce scrie aplicația în nexus_theme_config)
+pub fn preset_config(id: &str) -> Option<Value> {
+    let p = preset(id)?;
+    let name = PRESETS.iter().find(|(i, _)| *i == id).map(|(_, n)| *n).unwrap_or(id);
+    Some(serde_json::json!({
+        "id": id, "name": name, "mode": p[0],
+        "bgPrimary": p[1], "bgSecondary": p[2], "bgCard": p[3],
+        "textPrimary": p[4], "textSecondary": p[5], "border": p[6],
+        "accentPrimary": p[7], "accentSecondary": p[8], "glowColor": p[9],
+        "logoStart": p[10], "logoMid": p[11], "logoEnd": p[12],
+        "pattern": preset_pattern(id),
+    }))
+}
+
+/// Culorile unei configurații de temă (nexus_theme_config sau o temă custom)
+pub fn colors_from_config(cfg: &Value) -> ThemeColors {
+    let mut values = HashMap::new();
+    values.insert("nexus_theme_config".to_string(), cfg.to_string());
+    theme(&UiSettings { source: None, values }, None).1
 }
 
 pub fn parse_color(hex: &str) -> slint::Color {

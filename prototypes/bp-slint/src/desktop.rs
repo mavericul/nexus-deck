@@ -7,6 +7,16 @@ use nexusdeck_core::backup::{self, BackupEntry};
 use nexusdeck_core::gameinfo::GameInfo;
 use nexusdeck_core::metadata;
 
+mod cfg;
+mod dash;
+mod deps;
+mod emus;
+mod gamecfg;
+mod runmgr;
+mod stores;
+mod themes;
+mod tux;
+
 const CONTINUE_MAX: usize = 4;
 const SORTS: [&str; 6] = ["name-asc", "name-desc", "source-asc", "source-desc", "last-played", "playtime"];
 
@@ -33,6 +43,24 @@ pub struct DeskState {
     ctx: Option<String>,
     /// Calea jurnalului afișat (pentru „Deschide fișierul” și copiere)
     log_path: Option<String>,
+    /// Fereastra de setări a jocului deschisă
+    gm: gamecfg::GameCfg,
+    /// Ce face „OK” în fereastra de confirmare
+    confirm: Option<gamecfg::Pending>,
+    /// Jocurile Epic instalate care au o actualizare (check_epic_updates)
+    pub updates: HashSet<String>,
+    /// Emulator Manager
+    emus: emus::EmuUi,
+    /// Runner Manager
+    rm: runmgr::RunMgr,
+    /// Dashboard
+    dash: dash::DashUi,
+    /// Theme Centre
+    tc: themes::TcUi,
+    /// Asistentul de dependențe
+    deps: deps::DepsUi,
+    /// Easter egg-ul Tux Runner
+    tux: tux::TuxUi,
 }
 
 impl DeskState {
@@ -55,6 +83,15 @@ impl DeskState {
             windowed,
             ctx: None,
             log_path: None,
+            gm: Default::default(),
+            confirm: None,
+            updates: HashSet::new(),
+            emus: Default::default(),
+            rm: Default::default(),
+            dash: Default::default(),
+            tc: Default::default(),
+            deps: Default::default(),
+            tux: Default::default(),
         }
     }
 }
@@ -244,6 +281,8 @@ fn card(state: &mut State, gi: usize, accent: Color) -> DCard {
         ("installing", if p > 0.0 { tv("game.status.installing_pct", &[("pct", &format!("{p:.0}"))]) } else { t("game.status.installing") })
     } else if !inst {
         ("uninstalled", t("game.status.uninstalled"))
+    } else if state.desk.updates.contains(&g.id) {
+        ("update", t("epic.update_badge"))
     } else {
         ("", String::new())
     };
@@ -362,10 +401,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     }
     tag_counts.sort_by_key(|(n, _)| n.to_lowercase());
     d.set_tags(ModelRc::new(VecModel::from(tag_counts.iter().map(|(n, c)| DTag { name: n.into(), count: c.to_string().into() }).collect::<Vec<_>>())));
-    // Descărcarea în curs
-    let dl = state.installs.iter().next().map(|(id, p)| (state.game(id).map(|g| g.title.clone()).unwrap_or_default(), *p));
-    d.set_dl_title(dl.as_ref().map(|x| x.0.clone()).unwrap_or_default().into());
-    d.set_dl_progress(dl.map(|x| x.1 / 100.0).unwrap_or(-1.0));
+    render_downloads(&d, state);
 
     // Ce se afișează
     let q = state.desk.query.trim().to_lowercase();
@@ -623,6 +659,7 @@ fn update_page(ui: &AppWindow, state: &mut State) {
         .map(|(i, (ts, sec))| DBar {
             label: if (n - 1 - i) % every == 0 { short_date(*ts, ro).into() } else { "".into() },
             frac: *sec as f32 / max,
+            today: false,
         })
         .collect();
     d.set_p_chart_title(t(if range == 30 { "dash.this_month" } else { "dash.this_week" }).into());
@@ -998,17 +1035,48 @@ pub fn wire(ui: &AppWindow) {
     on!(on_backup_restore, |ui, id| backup_restore(&ui, &id));
     on!(on_big_picture, |ui| enter_big_picture(&ui));
     // Încă în aplicație: setările jocului, ștergerea, meniul „…”, Add Game, Theme Centre, paginile de administrare
-    on!(on_game_settings, |ui, _id| later(&ui));
+    on!(on_game_settings, |ui, id| gamecfg::open(&ui, Some(&id)));
     on!(on_remove, |ui, id| open_remove(&ui, &id));
     on!(on_page_more, |ui| later(&ui));
-    on!(on_add_game, |ui, _install| later(&ui));
+    on!(on_add_game, |ui, install| if install { gamecfg::wizard_open(&ui) } else { gamecfg::open(&ui, None) });
+    on!(on_gm_action, |ui, a| gamecfg::action(&ui, &a));
+    on!(on_gm_row_remove, |ui, kind, i| gamecfg::row_remove(&ui, &kind, i));
+    on!(on_gm_backup, |ui, a, id| gamecfg::backup(&ui, &a, &id));
+    on!(on_confirm_done, |ui, ok| gamecfg::confirm_done(&ui, ok));
     on!(on_context_menu, |ui, id, x, y| context_menu(&ui, &id, x, y));
     on!(on_ctx_action, |ui, action| ctx_action(&ui, &action));
     on!(on_modal_action, |ui, action| modal_action(&ui, &action));
-    on!(on_theme_centre, |ui| later(&ui));
+    on!(on_theme_centre, |ui| themes::open(&ui));
     on!(on_about_app, |ui| open_about(&ui));
-    on!(on_manage, |ui, _page| later(&ui));
-    on!(on_source_action, |ui, _src| later(&ui));
+    on!(on_manage, |ui, page| match page.as_str() {
+        "emulators" => emus::open(&ui),
+        "runners" => runmgr::open(&ui),
+        "dashboard" => dash::open(&ui),
+        "config" => cfg::open(&ui),
+        _ => later(&ui),
+    });
+    on!(on_emu_action, |ui, a| emus::action(&ui, &a));
+    on!(on_rm_action, |ui, a| runmgr::action(&ui, &a));
+    on!(on_dash_action, |ui, a| dash::action(&ui, &a));
+    on!(on_cfg_action, |ui, a| cfg::action(&ui, &a));
+    on!(on_ei_action, |ui, a| ei_action(&ui, &a));
+    on!(on_deps_action, |ui, a| deps::action(&ui, &a));
+    on!(on_tux_action, |ui, a| tux::action(&ui, &a));
+    on!(on_logo_click, |ui| tux::logo_click(&ui));
+    on!(on_dl_action, |ui, a| match a.as_str() {
+        "pause" => installs::toggle_pause(&ui),
+        "cancel" => installs::cancel_active(&ui),
+        other => {
+            if let Some(i) = other.strip_prefix("unqueue:").and_then(|i| i.parse().ok()) {
+                installs::unqueue(&ui, i);
+            }
+        }
+    });
+    on!(on_tc_action, |ui, a| themes::action(&ui, &a));
+    on!(on_tc_wheel_pick, |ui, x, y| themes::wheel_pick(&ui, x, y));
+    on!(on_tc_wheel_value, |ui, v| themes::wheel_value(&ui, v));
+    on!(on_source_action, |ui, src| stores::source_action(&ui, &src));
+    on!(on_login_action, |ui, a| stores::login_action(&ui, &a));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1056,7 +1124,8 @@ fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
     let d = ui.global::<Desk>();
     d.set_add_menu(false);
     d.set_ctx_hidden(g.hidden == Some(true));
-    d.set_ctx_epic_update(g.extra.get("epic_update_available").and_then(|v| v.as_bool()) == Some(true) && g.is_installed());
+    let has_update = with_state(|s| s.desk.updates.contains(&g.id)).unwrap_or(false);
+    d.set_ctx_epic_update(has_update && g.is_installed());
     d.set_ctx_shortcut(can_shortcut);
     d.set_ctx_steam(can_shortcut && !g.id.starts_with("steam_"));
     d.set_ctx_wine(!cfg!(windows) && tag != "STEAM" && tag != "NATIVE");
@@ -1103,6 +1172,18 @@ fn ctx_action(ui: &AppWindow, action: &str) {
             dtoast(ui, &tv(key, &[("title", &g.title)]), 0);
         }
         "remove" => open_remove(ui, &g.id),
+        "configure" => gamecfg::open(ui, Some(&g.id)),
+        "tags" => {
+            d.set_tags_title(tv("modal.tags.title_for", &[("title", &g.title)]).into());
+            d.set_tags_text(g.tags.clone().unwrap_or_default().join(", ").into());
+            d.set_modal("tags".into());
+        }
+        "art" => fetch_cover(ui, g),
+        "epic-update" => {
+            if !installs::start_with(ui, &g, true) {
+                later(ui);
+            }
+        }
         a if a.starts_with("wine:") => {
             let tool = a.trim_start_matches("wine:").to_string();
             dtoast(ui, &tv("toast.wine_tool_opening", &[("tool", &tool)]), 0);
@@ -1165,6 +1246,165 @@ fn make_shortcut(ui: &AppWindow, g: Game, steam: bool) {
 // ---------------------------------------------------------------------------------------------
 // Ferestrele: ștergerea, jurnalul lansării, .exe în prefix
 // ---------------------------------------------------------------------------------------------
+
+/// La pornirea în vederea desktop (asistentul de dependențe, ca în aplicație)
+pub fn startup(ui: &AppWindow) {
+    deps::startup(ui);
+}
+
+/// #sidebar-download-box: descărcarea în curs (sau cea Epic pusă pe pauză) și coada
+fn render_downloads(d: &Desk, state: &State) {
+    let active = state.installs.iter().next().map(|(id, p)| {
+        let g = state.game(id);
+        (g.map(|g| g.title.clone()).unwrap_or_default(), *p, g.is_some_and(installs::is_epic))
+    });
+    let paused = state.dl.paused.as_ref().filter(|p| p.paused);
+    let (title, pct, can_pause, is_paused) = match (&active, paused) {
+        (Some((t, p, epic)), _) => (t.clone(), *p, *epic, false),
+        (None, Some(p)) => (p.title.clone(), p.percent, true, true),
+        (None, None) => (String::new(), -100.0, false, false),
+    };
+    d.set_dl_title(title.into());
+    d.set_dl_progress(pct / 100.0);
+    d.set_dl_pct(if pct >= 0.0 { format!("{pct:.1}%") } else { String::new() }.into());
+    d.set_dl_can_pause(can_pause);
+    d.set_dl_paused(is_paused);
+    let busy = state.dl.busy;
+    let badge = if !busy.is_empty() {
+        busy
+    } else if active.is_some() {
+        "sidebar.active"
+    } else if is_paused {
+        "sidebar.paused"
+    } else {
+        "sidebar.idle"
+    };
+    d.set_dl_badge(t(badge).into());
+    d.set_dl_badge_on(badge != "sidebar.idle");
+    let speed = match busy {
+        "sidebar.pausing" => t("sidebar.pausing_status"),
+        "sidebar.resuming" => t("sidebar.resuming_status"),
+        "sidebar.cancelling" => t("sidebar.cancelling_status"),
+        _ if active.is_some() => if state.dl.speed.is_empty() { "0.0 MiB/s".into() } else { state.dl.speed.clone() },
+        _ => String::new(),
+    };
+    d.set_dl_speed(speed.into());
+    d.set_dl_queue(strings(state.dl.queue.iter().map(|j| j.title.clone()).collect()));
+}
+
+/// #epic-install-modal: folderul, spațiul pe disc, legendary
+pub fn epic_install_open(ui: &AppWindow, g: &Game) {
+    let d = ui.global::<Desk>();
+    let cover = with_state(|s| s.image(&g.id, false)).flatten();
+    d.set_ei_has_cover(cover.is_some());
+    d.set_ei_cover(cover.unwrap_or_default());
+    d.set_ei_title(g.title.clone().into());
+    d.set_ei_path(SharedString::new());
+    d.set_ei_missing(false);
+    d.set_ei_enough(true);
+    d.set_ei_req(t("modal.epic_inst.checking").into());
+    d.set_ei_avail(t("modal.epic_inst.checking").into());
+    d.set_ei_missing_text(t("modal.epic_inst.missing_title").replace("<code>", "").replace("</code>", "").into());
+    with_state(|s| s.desk.ctx = Some(g.id.clone()));
+    d.set_add_menu(false);
+    d.set_ctx_open(false);
+    d.set_modal("epicinst".into());
+    ei_check_legendary(ui);
+}
+
+/// refreshLegendaryStatus
+fn ei_check_legendary(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    d.set_ei_ready(false);
+    let games_dir = with_state(|s| s.games_dir.clone()).flatten();
+    stores::bg(ui, nexusdeck_core::epic_install::legendary_status, move |ui, st| {
+        let d = ui.global::<Desk>();
+        if d.get_ei_path().is_empty() {
+            d.set_ei_path(games_dir.clone().unwrap_or(st.default_dir.clone()).into());
+        }
+        d.set_ei_missing(!st.installed);
+        if st.installed {
+            ei_check_space(ui);
+        }
+    });
+}
+
+fn fmt_space(b: u64) -> String {
+    if b == 0 {
+        return t("modal.epic_inst.unknown");
+    }
+    let gb = b as f64 / (1024.0 * 1024.0 * 1024.0);
+    if gb >= 1.0 {
+        format!("{gb:.2} GB")
+    } else {
+        format!("{:.0} MB", b as f64 / (1024.0 * 1024.0))
+    }
+}
+
+/// checkEpicInstallDiskSpace
+fn ei_check_space(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    let Some(Some(id)) = with_state(|s| s.desk.ctx.clone()) else { return };
+    let dir = d.get_ei_path().trim().to_string();
+    d.set_ei_checking(true);
+    d.set_ei_ready(false);
+    d.set_ei_enough(true);
+    d.set_ei_req(t("modal.epic_inst.checking").into());
+    d.set_ei_avail(t("modal.epic_inst.checking").into());
+    stores::bg(
+        ui,
+        move || nexusdeck_core::events::block_on(nexusdeck_core::epic_install::disk_info(id, dir)),
+        |ui, res| {
+            let d = ui.global::<Desk>();
+            d.set_ei_checking(false);
+            match res {
+                Ok(info) => {
+                    d.set_ei_req(fmt_space(info.required_bytes).into());
+                    d.set_ei_avail(fmt_space(info.available_bytes).into());
+                    d.set_ei_enough(info.has_enough_space);
+                    d.set_ei_ready(info.has_enough_space);
+                }
+                Err(_) => {
+                    d.set_ei_req(t("modal.epic_inst.unknown").into());
+                    d.set_ei_avail(t("modal.epic_inst.unknown").into());
+                    d.set_ei_ready(true);
+                }
+            }
+        },
+    );
+}
+
+fn ei_action(ui: &AppWindow, action: &str) {
+    let d = ui.global::<Desk>();
+    match action {
+        "cancel" => d.set_modal(SharedString::new()),
+        "recheck" => ei_check_legendary(ui),
+        "path" => ei_check_space(ui),
+        "browse" => {
+            let start = d.get_ei_path().to_string();
+            let start = if start.is_empty() { gamecfg::home() } else { start };
+            gamecfg::pick(
+                ui,
+                vec!["--getexistingdirectory".into(), start],
+                vec!["--file-selection".into(), "--directory".into()],
+                |ui, path| {
+                    ui.global::<Desk>().set_ei_path(path.into());
+                    ei_check_space(ui);
+                },
+            );
+        }
+        "start" => {
+            let dir = d.get_ei_path().trim().to_string();
+            if dir.is_empty() {
+                return dtoast(ui, &t("toast.select_valid_dir"), 2);
+            }
+            let Some(g) = with_state(|s| s.desk.ctx.clone().and_then(|id| s.game(&id).cloned())).flatten() else { return };
+            d.set_modal(SharedString::new());
+            installs::start_dir(ui, &g, false, Some(dir));
+        }
+        _ => {}
+    }
+}
 
 fn open_remove(ui: &AppWindow, id: &str) {
     let Some(g) = game_by_id(id) else { return };
@@ -1239,6 +1479,22 @@ fn modal_action(ui: &AppWindow, action: &str) {
             d.set_modal(SharedString::new());
             if let Some(g) = ctx_game() {
                 remove_from_library(ui, g, d.get_m_uninstall());
+            }
+        }
+        "tags-save" => {
+            d.set_modal(SharedString::new());
+            if let Some(g) = ctx_game() {
+                let tags: Vec<String> = d.get_tags_text().split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+                update_game(&g.id, move |x| x.tags = Some(tags.clone()));
+                refresh(ui);
+            }
+        }
+        a if a.starts_with("tags-preset:") => {
+            let tag = &a["tags-preset:".len()..];
+            let mut cur: Vec<String> = d.get_tags_text().split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+            if !cur.iter().any(|t| t == tag) {
+                cur.push(tag.to_string());
+                d.set_tags_text(cur.join(", ").into());
             }
         }
         "log-copy" => {
@@ -1407,6 +1663,71 @@ fn open_about(ui: &AppWindow) {
             d.set_sys_rows(ModelRc::new(VecModel::from(rows)));
             d.set_sys_disks(ModelRc::new(VecModel::from(disks)));
             d.set_sys_loading(false);
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Coperta automată (fetchCoverForGame) și actualizările Epic (checkEpicUpdates)
+// ---------------------------------------------------------------------------------------------
+
+/// Uită artwork-ul deja încărcat al unui joc (după o copertă nouă)
+fn forget_art(s: &mut State, id: &str) {
+    s.covers.remove(id);
+    s.images.retain(|(k, _), _| k != id);
+    s.requested.retain(|(k, _)| k != id && !k.starts_with(&format!("{id}#")));
+    s.desk.banners.remove(id);
+    s.heroes.remove(id);
+}
+
+fn fetch_cover(ui: &AppWindow, g: Game) {
+    dtoast(ui, &tv("toast.searching_cover", &[("title", &g.title)]), 0);
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::events::block_on(nexusdeck_core::covers::search_cover_art(g.title.clone()));
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match res {
+                Ok(Some(url)) => {
+                    update_game(&g.id, move |x| x.cover_url = Some(url.clone()));
+                    with_state(|s| forget_art(s, &g.id));
+                    refresh(&ui);
+                    rebuild_rows(&ui);
+                    dtoast(&ui, &tv("toast.cover_found", &[("title", &g.title)]), 1);
+                }
+                Ok(None) => dtoast(&ui, &tv("toast.cover_not_found", &[("title", &g.title)]), 0),
+                Err(e) => dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2),
+            }
+        });
+    });
+}
+
+/// La pornire: jocurile Epic instalate prin NexusDeck cu o actualizare (prin legendary)
+/// runner-install-progress (Runner Manager)
+pub fn runner_progress(ui: &AppWindow, payload: &Value) {
+    runmgr::on_progress(ui, payload);
+}
+
+pub fn check_epic_updates(ui: &AppWindow) {
+    let any = with_state(|s| s.games.iter().any(|g| g.id.starts_with("epic_") && g.is_installed()) && !s.demo).unwrap_or(false);
+    if !any || !launch::command_exists("legendary") {
+        return;
+    }
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let Ok(list) = nexusdeck_core::epic_cloud::check_updates() else { return };
+        let ids: HashSet<String> = list.into_iter().map(|u| format!("epic_{}", u.app_name)).collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let n = ids.len();
+            with_state(|s| {
+                s.desk.updates.retain(|k| !k.starts_with("epic_"));
+                s.desk.updates.extend(ids);
+            });
+            refresh(&ui);
+            if n > 0 {
+                dtoast(&ui, &tv("epic.updates_found", &[("count", &n.to_string())]), 0);
+            }
         });
     });
 }

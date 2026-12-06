@@ -1,0 +1,332 @@
+// Sursele din bara laterală: resincronizarea Steam (syncExternalGames), login-ul Epic / GOG
+// (#epic-login-modal, #gog-login-modal), resincronizarea GOG și scanarea Lutris.
+
+use super::*;
+use nexusdeck_core::{epic_store, gog, http};
+
+const EPIC_AUTH_URL: &str = "https://www.epicgames.com/id/login?redirectUrl=https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode";
+const GOG_AUTH_URL: &str = "https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2";
+
+/// Aplică `change` bibliotecii din memorie și (în afara modului demo) celei din games.json.
+/// Întoarce rezultatul aplicării pe biblioteca din memorie.
+pub(super) fn mutate_library<R: Send + 'static>(change: impl Fn(&mut Vec<Game>) -> R + Send + Clone + 'static) -> Option<R> {
+    let (res, demo) = with_state(|s| (change.clone()(&mut s.games), s.demo))?;
+    if !demo {
+        std::thread::spawn(move || {
+            let mut games = library::load_games().unwrap_or_default();
+            change(&mut games);
+            let _ = library::save_games(&games);
+        });
+    }
+    Some(res)
+}
+
+fn installed_flag(g: &mut Game, on: bool) {
+    g.extra.insert("is_installed".into(), json!(on));
+}
+
+/// Rulează `job` pe alt fir, apoi `done` pe firul interfeței
+pub(super) fn bg<T: Send + 'static>(ui: &AppWindow, job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&AppWindow, T) + Send + 'static) {
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let r = job();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                done(&ui, r);
+            }
+        });
+    });
+}
+
+fn library_changed(ui: &AppWindow) {
+    refresh(ui);
+    rebuild_rows(ui);
+}
+
+pub fn source_action(ui: &AppWindow, src: &str) {
+    match src {
+        "steam" => {
+            dtoast(ui, &t("toast.steam_auto_detected"), 0);
+            sync_external(ui);
+        }
+        "epic" => open_login(ui, "epic"),
+        "gog" => {
+            if gog::load_session().is_some() {
+                resync_gog(ui);
+            } else {
+                open_login(ui, "gog");
+            }
+        }
+        "lutris" => scan_lutris(ui),
+        "emulator" => emus::open(ui),
+        _ => later(ui),
+    }
+}
+
+fn open_login(ui: &AppWindow, store: &str) {
+    let d = ui.global::<Desk>();
+    d.set_login_store(store.into());
+    d.set_login_code(SharedString::new());
+    d.set_login_busy(false);
+    d.set_modal("login".into());
+}
+
+pub fn login_action(ui: &AppWindow, action: &str) {
+    let d = ui.global::<Desk>();
+    let epic = d.get_login_store() == "epic";
+    match action {
+        "open" => {
+            let _ = std::process::Command::new("xdg-open").arg(if epic { EPIC_AUTH_URL } else { GOG_AUTH_URL }).spawn();
+        }
+        "submit" => {
+            let code = d.get_login_code().trim().to_string();
+            if code.is_empty() {
+                dtoast(ui, &t(if epic { "toast.epic_auth_enter_code" } else { "gog.enter_code" }), 2);
+                return;
+            }
+            if d.get_login_busy() {
+                return;
+            }
+            d.set_login_busy(true);
+            if epic {
+                dtoast(ui, &t("toast.epic_authenticating"), 0);
+                bg(
+                    ui,
+                    move || nexusdeck_core::events::block_on(epic_store::login(code)),
+                    |ui, res| {
+                        let d = ui.global::<Desk>();
+                        d.set_login_busy(false);
+                        match res {
+                            Ok(r) => {
+                                let count = r.games.len();
+                                merge_epic(r.games);
+                                library_changed(ui);
+                                d.set_modal(SharedString::new());
+                                dtoast(ui, &tv("toast.epic_connected", &[("name", &r.display_name), ("count", &count.to_string())]), 1);
+                            }
+                            Err(e) => dtoast(ui, &e, 2),
+                        }
+                    },
+                );
+            } else {
+                dtoast(ui, &t("gog.connecting"), 0);
+                bg(
+                    ui,
+                    move || {
+                        nexusdeck_core::events::block_on(async move {
+                            let session = gog::login(&http::api_client(), &code).await?;
+                            let games = gog::library(&http::api_client()).await?;
+                            Ok::<_, String>((session.username, games))
+                        })
+                    },
+                    |ui, res| {
+                        let d = ui.global::<Desk>();
+                        d.set_login_busy(false);
+                        match res {
+                            Ok((name, games)) => {
+                                let count = games.len();
+                                merge_gog(games);
+                                library_changed(ui);
+                                d.set_modal(SharedString::new());
+                                let name = if name.is_empty() { "GOG".to_string() } else { name };
+                                dtoast(ui, &tv("gog.connected", &[("name", &name), ("count", &count.to_string())]), 1);
+                            }
+                            Err(e) => dtoast(ui, &e, 2),
+                        }
+                    },
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+/// mergeEpicSyncResult
+fn merge_epic(list: Vec<Game>) -> usize {
+    mutate_library(move |games| {
+        let mut added = 0;
+        for eg in &list {
+            let inst = !eg.exe_path.is_empty();
+            match games.iter_mut().find(|g| g.id == eg.id) {
+                None => {
+                    let mut g = eg.clone();
+                    installed_flag(&mut g, inst);
+                    games.push(g);
+                    added += 1;
+                }
+                Some(ex) => {
+                    if ex.exe_path.is_empty() && inst {
+                        ex.exe_path = eg.exe_path.clone();
+                        installed_flag(ex, true);
+                    }
+                }
+            }
+        }
+        added
+    })
+    .unwrap_or(0)
+}
+
+/// gogInstallFields
+fn gog_install_fields(g: &mut Game, x: &gog::GogGame) {
+    g.exe_path = x.exe_path.clone().unwrap_or_default();
+    g.runner_path = x.runner_path.clone().unwrap_or_default();
+    g.wine_prefix = x.wine_prefix.clone();
+    g.launch_args = x.launch_args.clone();
+    installed_flag(g, true);
+    g.extra.insert("gog_install_path".into(), json!(x.install_path.clone().unwrap_or_default()));
+    g.extra.insert("gog_platform".into(), json!(x.platform.clone().unwrap_or_default()));
+    g.extra.insert("gog_heroic".into(), json!(x.heroic));
+    if let Some(v) = &x.version {
+        g.extra.insert("gog_version".into(), json!(v));
+    }
+}
+
+/// mergeGogSyncResult
+fn merge_gog(list: Vec<gog::GogGame>) -> usize {
+    mutate_library(move |games| {
+        let mut added = 0;
+        for x in &list {
+            match games.iter_mut().find(|g| g.id == x.id) {
+                None => {
+                    let mut g = Game {
+                        id: x.id.clone(),
+                        title: x.title.clone(),
+                        source: Some("gog".into()),
+                        cover_url: x.cover_url.clone(),
+                        banner_url: x.banner_url.clone(),
+                        ..Default::default()
+                    };
+                    g.extra.insert("gog_product_id".into(), json!(x.product_id));
+                    if x.installed {
+                        gog_install_fields(&mut g, x);
+                    } else {
+                        installed_flag(&mut g, false);
+                    }
+                    games.push(g);
+                    added += 1;
+                }
+                Some(ex) => {
+                    ex.extra.insert("gog_product_id".into(), json!(x.product_id));
+                    if ex.cover_url.as_deref().unwrap_or("").is_empty() && x.cover_url.is_some() {
+                        ex.cover_url = x.cover_url.clone();
+                    }
+                    if ex.banner_url.as_deref().unwrap_or("").is_empty() && x.banner_url.is_some() {
+                        ex.banner_url = x.banner_url.clone();
+                    }
+                    let heroic = ex.extra.get("gog_heroic").and_then(|v| v.as_bool()) == Some(true);
+                    if x.installed && !ex.is_installed() {
+                        gog_install_fields(ex, x);
+                    } else if !x.installed && heroic && ex.is_installed() {
+                        // Dezinstalat din Heroic între timp
+                        ex.exe_path.clear();
+                        installed_flag(ex, false);
+                        ex.extra.insert("gog_install_path".into(), json!(""));
+                        ex.extra.insert("gog_heroic".into(), json!(false));
+                    }
+                }
+            }
+        }
+        added
+    })
+    .unwrap_or(0)
+}
+
+fn resync_gog(ui: &AppWindow) {
+    dtoast(ui, &t("gog.resyncing"), 0);
+    bg(
+        ui,
+        || nexusdeck_core::events::block_on(gog::library(&http::api_client())),
+        |ui, res| match res {
+            Ok(list) => {
+                let added = merge_gog(list);
+                library_changed(ui);
+                dtoast(ui, &tv("gog.resynced", &[("count", &added.to_string())]), 1);
+            }
+            Err(e) => {
+                dtoast(ui, &e, 2);
+                // Sesiune expirată sau lipsă: din nou la login
+                if e.contains("conectat") || e.contains("Conectează") {
+                    open_login(ui, "gog");
+                }
+            }
+        },
+    );
+}
+
+/// syncExternalGames: Steam și celelalte launchere găsite pe disc
+fn sync_external(ui: &AppWindow) {
+    bg(ui, nexusdeck_core::steam::scan_launchers, |ui, scanned| {
+        let res = mutate_library(move |games| {
+            let (mut added, mut updated) = (0usize, 0usize);
+            for sc in &scanned {
+                let key = sc.title.to_lowercase();
+                let pos = games.iter().position(|g| g.id == sc.id).map(|p| (p, true)).or_else(|| games.iter().position(|g| g.title.to_lowercase() == key).map(|p| (p, false)));
+                let Some((p, same_id)) = pos else {
+                    games.push(sc.clone());
+                    added += 1;
+                    continue;
+                };
+                let ex = &mut games[p];
+                if same_id {
+                    // Istoricul din Steam: valoarea mai mare
+                    let pt = sc.playtime_minutes.unwrap_or(0);
+                    if pt > ex.playtime_minutes.unwrap_or(0) {
+                        ex.playtime_minutes = Some(pt);
+                    }
+                    let lp = sc.extra.get("last_played").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    if lp > ex.extra.get("last_played").and_then(|v| v.as_f64()).unwrap_or(0.0) {
+                        ex.extra.insert("last_played".into(), json!(lp));
+                    }
+                }
+                let was = ex.is_installed();
+                let now = sc.is_installed();
+                if !was && now {
+                    installed_flag(ex, true);
+                    if !sc.exe_path.is_empty() {
+                        ex.exe_path = sc.exe_path.clone();
+                    }
+                    updated += 1;
+                } else if was && !now && same_id && sc.id.starts_with("steam_") && ex.exe_path.starts_with("steam://") {
+                    // Dezinstalat din clientul Steam
+                    installed_flag(ex, false);
+                    ex.exe_path = format!("steam://install/{}", sc.id.trim_start_matches("steam_"));
+                    updated += 1;
+                }
+            }
+            (added, updated)
+        });
+        let (added, updated) = res.unwrap_or((0, 0));
+        library_changed(ui);
+        if added > 0 || updated > 0 {
+            dtoast(ui, &tv("toast.sync_complete", &[("added", &added.to_string()), ("updated", &updated.to_string())]), 1);
+        } else {
+            dtoast(ui, &t("toast.sync_uptodate"), 0);
+        }
+    });
+}
+
+fn scan_lutris(ui: &AppWindow) {
+    dtoast(ui, &t("toast.lutris_scanning"), 0);
+    bg(ui, nexusdeck_core::steam::scan_launchers, |ui, scanned| {
+        let lutris: Vec<Game> = scanned.into_iter().filter(|g| g.source.as_deref() == Some("lutris")).collect();
+        let added = mutate_library(move |games| {
+            let mut added = 0;
+            for sc in &lutris {
+                let key = sc.title.to_lowercase();
+                if !games.iter().any(|g| g.id == sc.id || g.title.to_lowercase() == key) {
+                    games.push(sc.clone());
+                    added += 1;
+                }
+            }
+            added
+        })
+        .unwrap_or(0);
+        if added > 0 {
+            library_changed(ui);
+            dtoast(ui, &tv("toast.lutris_imported", &[("count", &added.to_string())]), 1);
+        } else {
+            dtoast(ui, &t("toast.lutris_none"), 0);
+        }
+    });
+}

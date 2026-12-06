@@ -478,6 +478,8 @@ struct State {
     global_mangohud: bool,
     global_gamemode: bool,
     shader_async: bool,
+    /// Minimizarea la pornirea unui joc (minimizeOnLaunch)
+    minimize_on_launch: bool,
 
     tab: usize,
     emu_system: Option<String>,
@@ -518,6 +520,8 @@ struct State {
     quick: quick::QuickState,
     /// Instalările Epic / GOG în curs: ID-ul jocului → procentul
     installs: HashMap<String, f32>,
+    /// Coada de descărcări, pauza Epic, viteza
+    dl: installs::DlState,
     epic_dl: Arc<nexusdeck_core::epic_install::DownloadState>,
     /// Folderul jocurilor și cel al prefixelor din setările aplicației
     games_dir: Option<String>,
@@ -1216,6 +1220,9 @@ fn install(ui: &AppWindow, id: &str) {
         let app_id = g.steam_id().unwrap_or_else(|| g.id.trim_start_matches("steam_").to_string());
         let ok = std::process::Command::new("xdg-open").arg(format!("steam://install/{app_id}")).spawn().is_ok();
         toast(ui, &if ok { trv("toast.steam_installing", &[("title", &g.title)]) } else { trv("toast.error_generic", &[("err", "xdg-open")]) });
+    } else if installs::is_epic(&g) && with_state(|s| s.desk.active).unwrap_or(false) {
+        // În vederea desktop, ca în aplicație: întâi fereastra cu folderul și spațiul pe disc
+        desktop::epic_install_open(ui, &g);
     } else if !installs::start(ui, &g) {
         toast(ui, &format!("{}: install it from the NexusDeck app", g.title));
     }
@@ -1236,6 +1243,7 @@ fn core_events(ui: slint::Weak<AppWindow>) -> Events {
                     on_game_status(&ui, &id, &status, secs);
                 }
                 "epic-install-progress" | "gog-install-progress" => installs::on_progress(&ui, &name, &payload),
+                "runner-install-progress" => desktop::runner_progress(&ui, &payload),
                 "game-launch-failed" => {
                     with_state(|s| s.status.remove(&id));
                     refresh_game(&ui, &id);
@@ -1260,7 +1268,9 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
         "playing" if first_play => {
             update_game(id, |g| g.mark_played_now());
             rebuild_rows(ui);
-            ui.window().set_minimized(true);
+            if with_state(|s| s.minimize_on_launch).unwrap_or(true) {
+                ui.window().set_minimized(true);
+            }
         }
         "stopped" => {
             if secs > 2 {
@@ -2408,6 +2418,7 @@ fn main() -> Result<(), slint::PlatformError> {
         global_mangohud: flag(&sys, "globalMangohud"),
         global_gamemode: flag(&sys, "globalGamemode"),
         shader_async: flag(&ui_cfg, "shaderAsync"),
+        minimize_on_launch: flag(&ui_cfg, "minimizeOnLaunch"),
         tab: 0,
         emu_system: None,
         emu_return: 0,
@@ -2448,12 +2459,17 @@ fn main() -> Result<(), slint::PlatformError> {
             ..Default::default()
         },
         installs: HashMap::new(),
+        dl: installs::DlState { paused: installs::load_paused(), ..Default::default() },
         epic_dl: Arc::new(Default::default()),
         games_dir: dir_pref("gamesDir"),
         prefix_dir: dir_pref("prefixDir"),
         desk: desktop::DeskState::new(!start_bp, windowed),
     };
     ui.set_night_light(state.quick.night_light);
+    // Launcher Config: monitorul de resurse și limita de viteză a descărcărilor
+    ui.global::<Desk>().set_show_stats(flag(&ui_cfg, "resourceMonitor"));
+    let speed_mb = ui_cfg.get("speedLimitMb").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
+    nexusdeck_core::throttle::set_limit((speed_mb * 1024.0 * 1024.0).round() as u64);
     ui.set_fps_overlay(state.quick.fps_overlay);
     ui.set_rows(ModelRc::from(rows_model));
     rebuild_rows_in(&ui, &mut state, true, None);
@@ -2463,7 +2479,9 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         desktop::refresh(&ui);
         ui.invoke_focus_desktop();
+        desktop::startup(&ui);
     }
+    desktop::check_epic_updates(&ui);
     if demo {
         toast(&ui, "No NexusDeck library found: showing demo games");
     }

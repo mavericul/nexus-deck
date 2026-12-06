@@ -20,7 +20,12 @@ fn report_error(weak: &slint::Weak<AppWindow>, id: String, msg: String) {
     let weak = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak.upgrade() {
-            with_state(|s| s.installs.remove(&id));
+            let epic = with_state(|s| {
+                s.installs.remove(&id);
+                s.game(&id).is_some_and(is_epic)
+            })
+            .unwrap_or(false);
+            finished(&ui, epic, &id);
             refresh_game(&ui, &id);
             toast(&ui, &trv("toast.error_generic", &[("err", &msg)]));
         }
@@ -29,47 +34,199 @@ fn report_error(weak: &slint::Weak<AppWindow>, id: String, msg: String) {
 
 /// Pornește instalarea. Întoarce false dacă jocul nu e Epic / GOG.
 pub fn start(ui: &AppWindow, g: &Game) -> bool {
-    let epic = is_epic(g);
-    if !epic && !is_gog(g) {
+    start_with(ui, g, false)
+}
+
+/// Coada de descărcări (Epic + GOG, una câte una, cel mult 3 în total) și descărcarea Epic pusă
+/// pe pauză, ca în aplicație (nexus_paused_epic rămâne salvat și după repornire)
+#[derive(Default)]
+pub struct DlState {
+    /// Viteza / ETA-ul (Epic) sau mesajul instalatorului (GOG)
+    pub speed: String,
+    pub paused: Option<Paused>,
+    pub queue: Vec<Job>,
+    /// "" sau sidebar.pausing / sidebar.resuming / sidebar.cancelling
+    pub busy: &'static str,
+}
+
+/// Ca pausedEpicDownload din aplicație (gameId, title, installDir, percent, paused, update)
+#[derive(Clone)]
+pub struct Paused {
+    pub game_id: String,
+    pub title: String,
+    pub install_dir: String,
+    pub percent: f32,
+    pub paused: bool,
+    pub update: bool,
+}
+
+impl Paused {
+    fn from_json(v: &Value) -> Option<Self> {
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let game_id = s("gameId");
+        (!game_id.is_empty()).then(|| Paused {
+            game_id,
+            title: s("title"),
+            install_dir: s("installDir"),
+            percent: v["percent"].as_f64().unwrap_or(0.0) as f32,
+            paused: v["paused"].as_bool().unwrap_or(false),
+            update: v["update"].as_bool().unwrap_or(false),
+        })
+    }
+
+    fn to_json(&self) -> String {
+        json!({
+            "gameId": self.game_id,
+            "title": self.title,
+            "installDir": self.install_dir,
+            "percent": self.percent,
+            "paused": self.paused,
+            "update": self.update,
+        })
+        .to_string()
+    }
+}
+
+#[derive(Clone)]
+pub struct Job {
+    pub id: String,
+    pub title: String,
+    update: bool,
+    dir: Option<String>,
+}
+
+const QUEUE_MAX: usize = 3;
+const PAUSED_KEY: &str = "nexus_paused_epic";
+
+/// Descărcarea Epic pusă pe pauză în sesiunea trecută (aplicația o reia de unde a rămas)
+pub fn load_paused() -> Option<Paused> {
+    let mut p = Paused::from_json(&crate::ui_settings::load().json(PAUSED_KEY)?)?;
+    p.paused = true;
+    Some(p)
+}
+
+fn save_paused(p: Option<&Paused>) {
+    let v = p.map(Paused::to_json);
+    let _ = crate::ui_settings::set(PAUSED_KEY, v.as_deref());
+}
+
+/// Locul e ocupat de o descărcare în curs sau de una Epic pusă pe pauză
+fn slot_busy(s: &State) -> bool {
+    !s.installs.is_empty() || s.dl.paused.as_ref().is_some_and(|p| p.paused)
+}
+
+fn active_id(s: &State) -> Option<String> {
+    s.installs.keys().next().cloned().or_else(|| s.dl.paused.as_ref().filter(|p| p.paused).map(|p| p.game_id.clone()))
+}
+
+/// `update`: actualizarea unui joc deja instalat (startEpicUpdate / startGogInstall(game, true))
+pub fn start_with(ui: &AppWindow, g: &Game, update: bool) -> bool {
+    start_dir(ui, g, update, None)
+}
+
+/// enqueueOrRun: pornește acum dacă locul e liber, altfel intră în coadă
+pub fn start_dir(ui: &AppWindow, g: &Game, update: bool, dir: Option<String>) -> bool {
+    if !is_epic(g) && !is_gog(g) {
         return false;
     }
-    let ctx = with_state(|s| {
-        // Câte o instalare pe magazin, ca în aplicație
-        let busy = s.installs.keys().any(|id| s.game(id).is_some_and(|o| is_epic(o) == epic));
-        (busy, s.events.clone(), s.epic_dl.clone(), s.games_dir.clone(), s.prefix_dir.clone())
+    let job = Job { id: g.id.clone(), title: g.title.clone(), update, dir };
+    let verdict = with_state(|s| {
+        if !slot_busy(s) && s.dl.queue.is_empty() {
+            return Ok(true);
+        }
+        if active_id(s).as_deref() == Some(job.id.as_str()) || s.dl.queue.iter().any(|j| j.id == job.id) {
+            return Err(trv("queue.already", &[("title", &job.title)]));
+        }
+        if 1 + s.dl.queue.len() >= QUEUE_MAX {
+            return Err(trv("queue.full", &[("max", &QUEUE_MAX.to_string())]));
+        }
+        s.dl.queue.push(job.clone());
+        Ok(false)
     });
-    let Some((busy, events, dl, games_dir, prefix_dir)) = ctx else { return true };
-    if busy {
-        toast(ui, &if epic { "Another Epic download is already running.".to_string() } else { tr("gog.busy") });
-        return true;
+    match verdict {
+        Some(Ok(true)) => run(ui, job),
+        Some(Ok(false)) => {
+            let pos = with_state(|s| s.dl.queue.len()).unwrap_or(1);
+            toast(ui, &trv("queue.added", &[("title", &g.title), ("pos", &pos.to_string())]));
+            desktop::refresh(ui);
+            advance(ui);
+        }
+        Some(Err(msg)) => toast(ui, &msg),
+        None => {}
     }
-    with_state(|s| s.installs.insert(g.id.clone(), 0.0));
-    refresh_game(ui, &g.id);
-    toast(ui, &trv(if epic { "toast.epic_started" } else { "gog.install_started" }, &[("title", &g.title)]));
+    true
+}
+
+/// advanceDownloadQueue: după evenimentul de final, starea se actualizează întâi
+pub fn advance(ui: &AppWindow) {
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let next = with_state(|s| if slot_busy(s) || s.dl.queue.is_empty() { None } else { Some(s.dl.queue.remove(0)) }).flatten();
+        if let Some(job) = next {
+            run(&ui, job);
+        }
+        desktop::refresh(&ui);
+    });
+}
+
+pub fn unqueue(ui: &AppWindow, index: usize) {
+    with_state(|s| {
+        if index < s.dl.queue.len() {
+            s.dl.queue.remove(index);
+        }
+    });
+    desktop::refresh(ui);
+}
+
+fn run(ui: &AppWindow, job: Job) {
+    let Some(g) = with_state(|s| s.game(&job.id).cloned()).flatten() else { return };
+    let epic = is_epic(&g);
+    let update = job.update;
+    let Some((events, dl, games_dir, prefix_dir)) = with_state(|s| (s.events.clone(), s.epic_dl.clone(), s.games_dir.clone(), s.prefix_dir.clone())) else { return };
+    with_state(|s| {
+        s.installs.insert(g.id.clone(), 0.0);
+        s.dl.speed.clear();
+        s.dl.busy = "";
+    });
+    let key = if update { "epic.update_started" } else if epic { "toast.epic_started" } else { "gog.install_started" };
+    toast(ui, &trv(key, &[("title", &g.title)]));
 
     let weak = ui.as_weak();
     let (id, title) = (g.id.clone(), g.title.clone());
     if epic {
+        // Folderul ales în fereastra de instalare, altfel cel din setări sau ~/Games/Epic (legendary)
+        let default_dir = dirs::home_dir().map(|h| h.join("Games").join("Epic").to_string_lossy().to_string()).unwrap_or_default();
+        let dir = if update { String::new() } else { job.dir.clone().or(games_dir).unwrap_or(default_dir) };
+        let paused = Paused { game_id: id.clone(), title: title.clone(), install_dir: dir.clone(), percent: 0.0, paused: false, update };
+        save_paused(Some(&paused));
+        with_state(|s| s.dl.paused = Some(paused));
+        refresh_game(ui, &g.id);
         std::thread::spawn(move || {
-            let status = epic_install::legendary_status();
-            if !status.installed {
+            if !epic_install::legendary_status().installed {
                 return report_error(&weak, id, "legendary is not installed (NexusDeck › Settings › Dependencies)".into());
             }
-            let dir = games_dir.unwrap_or(status.default_dir);
-            if let Err(e) = epic_install::install(events, &dl, id.clone(), title, dir, None, prefix_dir) {
+            if let Err(e) = epic_install::install(events, &dl, id.clone(), title, dir, Some(update), prefix_dir) {
                 report_error(&weak, id, e);
             }
         });
     } else {
-        let product_id = extra_str(g, "gog_product_id").to_string();
+        refresh_game(ui, &g.id);
+        let product_id = extra_str(&g, "gog_product_id").to_string();
         let product_id = if product_id.is_empty() { g.id.trim_start_matches("gog_").to_string() } else { product_id };
+        let upd = |v: Option<String>| if update { v.filter(|x| !x.is_empty()) } else { None };
+        let update_path = upd(Some(extra_str(&g, "gog_install_path").to_string()));
+        let wine_prefix = upd(g.wine_prefix.clone());
+        let runner_path = upd(Some(g.runner_path.clone()));
         std::thread::spawn(move || {
             let params = gog::InstallParams {
                 product_id,
                 game_title: title,
                 install_dir: games_dir.map(|d| format!("{}/GOG", d.trim_end_matches(['/', '\\']))),
                 prefix_base: prefix_dir,
-                ..Default::default()
+                update_path,
+                wine_prefix,
+                runner_path,
             };
             // Progresul și rezultatul vin prin evenimentul gog-install-progress
             if let Err(e) = nexusdeck_core::events::block_on(gog::install_game(&events, params)) {
@@ -77,7 +234,74 @@ pub fn start(ui: &AppWindow, g: &Game) -> bool {
             }
         });
     }
-    true
+}
+
+/// Butonul de pauză din bara laterală: pune pe pauză descărcarea Epic sau o reia
+pub fn toggle_pause(ui: &AppWindow) {
+    let Some((paused, dl)) = with_state(|s| (s.dl.paused.clone(), s.epic_dl.clone())) else { return };
+    let Some(p) = paused else { return };
+    if p.paused {
+        with_state(|s| {
+            s.dl.busy = "sidebar.resuming";
+            if let Some(x) = s.dl.paused.as_mut() {
+                x.paused = false;
+            }
+        });
+        let job = Job { id: p.game_id.clone(), title: p.title.clone(), update: p.update, dir: Some(p.install_dir.clone()).filter(|d| !d.is_empty()) };
+        run(ui, job);
+        with_state(|s| s.dl.busy = "sidebar.resuming");
+    } else {
+        with_state(|s| s.dl.busy = "sidebar.pausing");
+        if let Err(e) = epic_install::pause(&dl) {
+            toast(ui, &trv("toast.error_generic", &[("err", &e)]));
+        }
+    }
+    desktop::refresh(ui);
+}
+
+/// Butonul X din bara laterală: oprește instalarea GOG sau anulează descărcarea Epic
+pub fn cancel_active(ui: &AppWindow) {
+    let Some((gog_active, paused, dl)) = with_state(|s| {
+        let gog = s.installs.keys().any(|id| s.game(id).is_some_and(|g| !is_epic(g)));
+        (gog, s.dl.paused.clone(), s.epic_dl.clone())
+    }) else {
+        return;
+    };
+    with_state(|s| s.dl.busy = "sidebar.cancelling");
+    desktop::refresh(ui);
+    if gog_active {
+        gog::request_cancel();
+        return;
+    }
+    let Some(p) = paused else { return };
+    let was_paused = p.paused;
+    // La o actualizare NU trimitem jocul / folderul: curățarea ar dezinstala jocul deja instalat
+    let app = (!p.update).then(|| p.game_id.clone());
+    let dir = (!p.update).then(|| p.install_dir.clone());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::events::block_on(epic_install::cancel(&dl, app, dir));
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            match res {
+                Ok(()) if was_paused => {
+                    with_state(|s| {
+                        s.dl.paused = None;
+                        s.dl.busy = "";
+                    });
+                    save_paused(None);
+                    toast(&ui, &tr("toast.epic_cancelled_paused"));
+                    advance(&ui);
+                }
+                Ok(()) => {}
+                Err(e) => {
+                    with_state(|s| s.dl.busy = "");
+                    toast(&ui, &trv("toast.error_generic", &[("err", &e)]));
+                }
+            }
+            desktop::refresh(&ui);
+        });
+    });
 }
 
 pub fn cancel(ui: &AppWindow, g: &Game) {
@@ -110,6 +334,22 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
     let percent = payload["percent"].as_f64().unwrap_or(0.0) as f32;
     match status {
         "starting" | "downloading" | "installing" => {
+            let speed = if epic {
+                let eta = payload["eta"].as_str().filter(|e| !e.is_empty() && *e != "--:--").map(|e| format!(" • ETA {e}")).unwrap_or_default();
+                format!("{}{eta}", payload["speed"].as_str().unwrap_or("0.0 MiB/s"))
+            } else if status == "installing" {
+                tr("gog.installing")
+            } else {
+                payload["message"].as_str().unwrap_or("").to_string()
+            };
+            with_state(|s| {
+                s.dl.speed = speed;
+                s.dl.busy = "";
+                if let Some(p) = s.dl.paused.as_mut().filter(|p| p.game_id == id) {
+                    p.percent = percent;
+                    p.paused = false;
+                }
+            });
             let changed = with_state(|s| {
                 let prev = s.installs.insert(id.clone(), percent);
                 // Cardul se redesenează doar la o schimbare vizibilă (1%)
@@ -121,7 +361,11 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
             }
         }
         "completed" => {
-            with_state(|s| s.installs.remove(&id));
+            let was_update = with_state(|s| {
+                s.installs.remove(&id);
+                s.desk.updates.remove(&id)
+            })
+            .unwrap_or(false);
             if epic {
                 let exe = payload["exe_path"].as_str().map(str::to_string);
                 let prefix = payload["wine_prefix"].as_str().map(str::to_string);
@@ -138,17 +382,35 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
                         g.runner_path = r.clone();
                     }
                 });
-                toast(ui, &trv("toast.epic_installed", &[("title", &title)]));
+                toast(ui, &trv(if was_update { "epic.updated" } else { "toast.epic_installed" }, &[("title", &title)]));
             } else {
                 let info = payload["game"].clone();
                 update_game(&id, move |g| apply_gog_fields(g, &info));
                 toast(ui, &trv("gog.installed", &[("title", &title)]));
             }
             play_sound("select");
+            finished(ui, epic, &id);
             rebuild_rows(ui);
         }
         "paused" | "cancelled" | "error" => {
             with_state(|s| s.installs.remove(&id));
+            if status == "paused" {
+                // Locul rămâne ocupat până la reluare sau anulare
+                let saved = with_state(|s| {
+                    s.dl.busy = "";
+                    s.dl.paused.as_mut().filter(|p| p.game_id == id).map(|p| {
+                        p.paused = true;
+                        if percent > 0.0 {
+                            p.percent = percent;
+                        }
+                        p.clone()
+                    })
+                })
+                .flatten();
+                save_paused(saved.as_ref());
+            } else {
+                finished(ui, epic, &id);
+            }
             refresh_game(ui, &id);
             let msg = payload["message"].as_str().unwrap_or("").to_string();
             match status {
@@ -160,6 +422,24 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
         }
         _ => {}
     }
+}
+
+/// Descărcarea s-a terminat (instalată, anulată sau eșuată): locul se eliberează
+fn finished(ui: &AppWindow, epic: bool, id: &str) {
+    let clear = with_state(|s| {
+        s.dl.busy = "";
+        s.dl.speed.clear();
+        let mine = epic && s.dl.paused.as_ref().is_some_and(|p| p.game_id == id);
+        if mine {
+            s.dl.paused = None;
+        }
+        mine
+    })
+    .unwrap_or(false);
+    if clear {
+        save_paused(None);
+    }
+    advance(ui);
 }
 
 /// gogInstallFields din aplicație

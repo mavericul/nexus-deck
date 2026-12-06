@@ -63,9 +63,55 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
   sesiunile, graficul pe zile; „Despre joc” de pe Steam / PCGamingWiki (ținut minte 30 de zile);
   backup-urile salvărilor, cu Creează și Restaurează (restaurarea cere a doua apăsare). Esc sau
   „Bibliotecă” te întorc.
-- Încă doar în aplicație (un toast spune asta): setările jocului, colecțiile, coperta automată,
-  actualizarea Epic, fereastra Add Game și instalatorul, scanarea ROM-urilor, Theme Centre,
-  Dashboard, Runner / Emulator Manager, Launcher Config, conectarea la magazine.
+- **Setările jocului** (Configurare din meniu, rotița de pe card / pagină, „Adaugă Joc” pentru un
+  joc nou): titlul, executabilul, runner-ul, prefixul, emularea (emulatorul și core-ul RetroArch),
+  backup-urile salvărilor (folder, Auto-Detectare, Creează / Restaurează / Șterge, backup automat),
+  argumentele, coperta, GameMode / MangoHud, salvările în cloud Epic / GOG și opțiunile avansate:
+  DXVK, VKD3D, Esync, Fsync, FSR, BattlEye, EAC, Gamescope, DLL override-uri, variabile de mediu,
+  scripturile la lansare, importul / exportul profilului. Confirmările folosesc fereastra
+  aplicației (Anulează / Da / Șterge).
+- **Etichetele** (meniul contextual → Etichete): câmpul cu virgule și presetările Backlog /
+  Completed / Multiplayer / Co-Op; apar la Colecții în bara laterală.
+- **Coperta automată** (meniul contextual): SteamGridDB (cu `STEAMGRIDDB_API_KEY`) sau Steam.
+- **Actualizările Epic**: la pornire, dacă legendary e instalat, jocurile Epic cu actualizări
+  primesc eticheta pe card și „Actualizează” în meniu, cu progresul pe card.
+- **Sursele din bara laterală**: Steam / Lutris re-scanează și adaugă jocurile noi; Epic și GOG
+  deschid fereastra de conectare (pagina de login, codul / adresa, Autentifică și Sincronizează),
+  iar GOG conectat re-sincronizează biblioteca.
+- **Instalatorul de .exe** (Adaugă Joc → Instalează Setup .exe): numele, fișierul (Răsfoiește
+  completează și numele), runner-ul; la final jocul e adăugat cu prefixul creat și coperta caută.
+- **Emulator Manager** (Administrare, „Setup” la Emulare, Adaugă Joc → Scanează folderele de
+  ROM-uri): folderul ROM-urilor, crearea folderelor lipsă, emulatoarele (instalarea Flatpak,
+  alegerea manuală a executabilului), sistemele (emulatorul ales, core-urile RetroArch, importul
+  BIOS-ului) și scanarea ROM-urilor în bibliotecă (cele dispărute sunt marcate neinstalate).
+- **Runner Manager**: runner-ele instalate (Proton / Wine, NexusDeck, implicit), runner-ul
+  implicit (salvat în setările aplicației), ștergerea celor din NexusDeck, descărcarea GE-Proton
+  de pe GitHub cu bannerul de progres.
+- **Dashboard**: statisticile de joc (săptămâna / luna, cu graficul pe zile, totalul, sesiunile,
+  cele mai jucate, luna aceasta, recente, biblioteca pe surse) și spațiul pe disc (jocuri,
+  prefixe, runneri, shader cache, compatdata Steam), cu ștergerea celor nefolosite.
+- **Configurare Launcher**: General (Big Picture la pornire, minimizare la pornirea jocului,
+  tray, limita de viteză, notificările GE-Proton, exportul / importul bibliotecii), Performanță
+  (GameMode / MangoHud global, compilarea shaderelor), Căi (folderele jocurilor, prefixelor și
+  backup-urilor), Interfață (limba, aplicată la repornire; monitorul de resurse, fontul, scala).
+  Se salvează în setările aplicației, deci cele două rămân sincronizate. Actualizările
+  aplicației rămân doar în aplicație.
+- **Theme Centre**: galeria (preseturile și temele salvate, cu personalizarea și ștergerea lor),
+  Studio-ul (previzualizarea live, numele, contrastul, culorile cu roata de culori, pattern-ul
+  de fundal și iconițele lui), importul / exportul .json (exportul ajunge în Descărcări). Tema se
+  aplică pe loc și se salvează în setările aplicației, la fel ca temele personalizate. Pentru
+  iconițele pattern-ului sunt doar sugestiile; căutarea în toate iconițele lucide rămâne în aplicație.
+- **Descărcările** (jos în bara laterală): progresul, viteza și ETA-ul, pauza / reluarea
+  descărcărilor Epic (pauza rămâne salvată și după repornire, ca în aplicație), anularea și coada
+  (Epic + GOG, una câte una, cel mult 3). La un joc Epic, Instalează deschide întâi fereastra cu
+  folderul, spațiul necesar / liber și verificarea lui legendary.
+- **Asistentul de dependențe** (Wine, Winetricks, GameMode, MangoHud, legendary): apare la pornire
+  dacă lipsește ceva (cu „Nu afișa automat la pornire”) și din Configurare Launcher; instalează
+  pachetele bifate prin managerul distribuției sau dă comanda pentru terminal.
+- **Tux Runner**: 5 clicuri rapide pe logo deschid mini-jocul (Space / săgeata sus / clic pentru
+  săritură); recordul se păstrează în setările aplicației, același ca în aplicație.
+- Toată vederea desktop e acum în prototip; din aplicație lipsesc doar actualizările aplicației
+  (un toast spune asta).
 
 ## Big Picture (ca în aplicație)
 
