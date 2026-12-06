@@ -1,6 +1,6 @@
 [package]
 name = "nexusdeck"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 edition = "2021"
 description = "NexusDeck: launcher de jocuri pentru Linux cu interfață nativă (Slint), fără WebView"
 license = "MIT"
