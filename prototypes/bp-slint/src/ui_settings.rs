@@ -1,8 +1,10 @@
-// Setările interfeței din aplicația 1.x (tema, limba). Aplicația le ține în localStorage-ul
-// WebView-ului (WebKitGTK), adică într-o bază SQLite din ~/.local/share/com.andrei.nexus-deck.
-// Prototipul o citește (dintr-o copie), ca să arate cu aceeași temă și în aceeași limbă ca
-// aplicația; paginile de administrare scriu înapoi doar cheile pe care le schimbă (`set`). În 2.0 setările vor sta într-un fișier JSON, iar codul ăsta devine importul
-// din 1.x.
+// Setările interfeței (tema, limba, Launcher Config, starea Big Picture-ului etc.).
+//
+// Stau în ~/.config/nexusdeck/settings.json, lângă games.json: un obiect cheie → text, cu aceleași
+// chei ca în localStorage-ul aplicației 1.x (nexusdeck_ui_config, nexus_language, ...). La prima
+// pornire, dacă fișierul lipsește, setările se importă o singură dată din localStorage-ul
+// WebView-ului aplicației Tauri (o bază SQLite din ~/.local/share/com.andrei.nexus-deck), ca tema,
+// limba și restul să rămână cele de până acum. După import, localStorage-ul nu mai e atins.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -22,6 +24,54 @@ impl UiSettings {
     pub fn json(&self, key: &str) -> Option<Value> {
         self.get(key).and_then(|s| serde_json::from_str(s).ok())
     }
+}
+
+/// ~/.config/nexusdeck/settings.json (NEXUSDECK_SETTINGS îl poate muta, pentru teste)
+pub fn settings_path() -> PathBuf {
+    if let Ok(p) = std::env::var("NEXUSDECK_SETTINGS") {
+        return PathBuf::from(p);
+    }
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("nexusdeck").join("settings.json")
+}
+
+fn read_file(path: &Path) -> Option<HashMap<String, String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let Value::Object(map) = serde_json::from_str::<Value>(&text).ok()? else { return None };
+    Some(
+        map.into_iter()
+            .map(|(k, v)| {
+                let v = match v {
+                    Value::String(s) => s,
+                    other => other.to_string(),
+                };
+                (k, v)
+            })
+            .collect(),
+    )
+}
+
+/// Scriere atomică (fișier temporar + rename), cu cheile sortate ca fișierul să fie ușor de citit
+fn write_file(path: &Path, values: &HashMap<String, String>) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let sorted: std::collections::BTreeMap<&String, &String> = values.iter().collect();
+    let text = serde_json::to_string_pretty(&sorted).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// Importul din aplicația 1.x: localStorage-ul WebView-ului, dacă există
+fn import_from_webview() -> Option<(PathBuf, HashMap<String, String>)> {
+    for path in candidates() {
+        if let Some(values) = read_db(&path) {
+            if values.keys().any(|k| k.starts_with("nexus")) {
+                return Some((path, values));
+            }
+        }
+    }
+    None
 }
 
 fn candidates() -> Vec<PathBuf> {
@@ -106,32 +156,45 @@ fn read_db(path: &Path) -> Option<HashMap<String, String>> {
     result
 }
 
-/// Scrie (sau șterge, cu `None`) o cheie în localStorage-ul aplicației, în formatul WebKit
-/// (UTF-16LE). Aplicația o vede la următoarea pornire.
+/// Scrie (sau șterge, cu `None`) o cheie în settings.json
 pub fn set(key: &str, value: Option<&str>) -> Result<(), String> {
-    let path = candidates().into_iter().next().ok_or("localStorage-ul aplicației nu a fost găsit")?;
-    let conn = rusqlite::Connection::open(&path).map_err(|e| e.to_string())?;
-    conn.busy_timeout(std::time::Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    let path = settings_path();
+    let mut values = if path.is_file() { read_file(&path).ok_or("settings.json nu poate fi citit")? } else { load().values };
     match value {
-        Some(v) => {
-            let blob: Vec<u8> = v.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            conn.execute("INSERT INTO ItemTable (key, value) VALUES (?1, ?2)", rusqlite::params![key, blob])
-        }
-        None => conn.execute("DELETE FROM ItemTable WHERE key = ?1", rusqlite::params![key]),
-    }
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+        Some(v) => values.insert(key.to_string(), v.to_string()),
+        None => values.remove(key),
+    };
+    write_file(&path, &values)
 }
 
+/// Setările din settings.json; la prima pornire le importă din aplicația 1.x și creează fișierul
 pub fn load() -> UiSettings {
-    for path in candidates() {
-        if let Some(values) = read_db(&path) {
-            if values.keys().any(|k| k.starts_with("nexus")) {
-                return UiSettings { source: Some(path), values };
+    let path = settings_path();
+    if path.is_file() {
+        return match read_file(&path) {
+            Some(values) => UiSettings { source: Some(path), values },
+            None => {
+                eprintln!("[nexusdeck] {} nu e un JSON valid; folosesc setările implicite", path.display());
+                UiSettings { source: None, values: HashMap::new() }
             }
-        }
+        };
     }
-    UiSettings { source: None, values: HashMap::new() }
+    match import_from_webview() {
+        Some((from, values)) => {
+            let source = match write_file(&path, &values) {
+                Ok(()) => {
+                    eprintln!("[nexusdeck] setările au fost importate din {} în {}", from.display(), path.display());
+                    path
+                }
+                Err(e) => {
+                    eprintln!("[nexusdeck] importul setărilor nu a putut fi salvat: {e}");
+                    from
+                }
+            };
+            UiSettings { source: Some(source), values }
+        }
+        None => UiSettings { source: None, values: HashMap::new() },
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -297,7 +360,7 @@ impl I18n {
     pub fn tv(&self, key: &str, vars: &[(&str, &str)]) -> String {
         let mut s = self.t(key);
         for (k, v) in vars {
-            s = s.replace(&format!("{{{k}}}"), v);
+            s = s.replace(&format!("{{{k}}}"), &crate::core_msgs::localize(v));
         }
         s
     }

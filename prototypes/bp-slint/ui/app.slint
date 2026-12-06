@@ -486,7 +486,8 @@ component SetItemView inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "NexusDeck (Slint prototype)";
+    title: "NexusDeck";
+    icon: @image-url("../assets/icons/128x128.png");
     background: Theme.bg;
     default-font-family: "Manrope";
     // ca în tauri.conf.json: 1440×860, minim 1380×800 (în pixeli reali, deci împărțit la scalarea interfeței)
@@ -779,7 +780,7 @@ export component AppWindow inherits Window {
                 horizontal-stretch: 0;
                 alignment: center;
                 Chip {
-                    h: 38px;
+                    h: 40px;
                     // Cu o căutare activă: textul căutat și ✕ (B îl șterge)
                     text: search-query != "" ? search-query + "   ✕" : search-label;
                     has-icon: true;
@@ -789,22 +790,23 @@ export component AppWindow inherits Window {
                     font-size: 13px;
                     weight: search-query != "" ? 700 : 500;
                     fill: Theme.bg2.with-alpha(0.9);
-                    border-radius: 19px;
+                    border-radius: 20px;
                     TouchArea { clicked => { root.search(); } }
                 }
             }
 
             Rectangle { horizontal-stretch: 1; }
 
-            // Rețea, bateria dispozitivului, bateria controller-ului, ceasul (ca în aplicație: insule separate)
+            // Rețea, bateria dispozitivului, bateria controller-ului, ceasul (ca în aplicație: insule separate),
+            // toate cu aceeași înălțime (40px) și aceeași formă de pastilă ca ceasul și Setări
             HorizontalLayout {
                 horizontal-stretch: 0;
                 spacing: 12px;
                 VerticalLayout {
                     alignment: center;
                     Chip {
-                        h: 34px;
-                        border-radius: 12px;
+                        h: 40px;
+                        border-radius: 20px;
                         text: net-name;
                         font-size: 12px;
                         has-icon: true;
@@ -818,8 +820,8 @@ export component AppWindow inherits Window {
                 if dev-battery >= 0: VerticalLayout {
                     alignment: center;
                     Chip {
-                        h: 34px;
-                        border-radius: 12px;
+                        h: 40px;
+                        border-radius: 20px;
                         text: dev-battery + "%";
                         family: Theme.mono-font;
                         font-size: 12px;
@@ -833,8 +835,8 @@ export component AppWindow inherits Window {
                 if pad-battery != "": VerticalLayout {
                     alignment: center;
                     Chip {
-                        h: 34px;
-                        border-radius: 12px;
+                        h: 40px;
+                        border-radius: 20px;
                         text: pad-battery;
                         font-size: 12px;
                         has-icon: true;
@@ -867,8 +869,8 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 alignment: center;
                 Chip {
-                    h: 42px;
-                    border-radius: 21px;
+                    h: 40px;
+                    border-radius: 20px;
                     text: settings-label;
                     has-icon: true;
                     icon: @image-url("icons/settings.svg");
@@ -881,8 +883,8 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 alignment: center;
                 Chip {
-                    h: 42px;
-                    border-radius: 21px;
+                    h: 40px;
+                    border-radius: 20px;
                     text: exit-label;
                     has-icon: true;
                     icon: @image-url("icons/monitor.svg");
@@ -1659,7 +1661,8 @@ export component AppWindow inherits Window {
                 if (event.text == Key.RightArrow) { root.nav(1, 0); return accept; }
                 if (event.text == Key.UpArrow) { root.nav(0, -1); return accept; }
                 if (event.text == Key.DownArrow) { root.nav(0, 1); return accept; }
-                if (event.text == Key.Return || event.text == Key.Escape) { root.osk-key("DONE"); return accept; }
+                if (event.text == Key.Return) { root.osk-key("DONE"); return accept; }
+                if (event.text == Key.Escape) { root.osk-key("CANCEL"); return accept; }
                 if (event.text == Key.Backspace) { root.osk-key("⌫"); return accept; }
                 if (event.text == Key.Tab) { return accept; }
                 root.osk-text(event.text);

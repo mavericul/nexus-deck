@@ -1,2 +1,2 @@
 target/
-Cargo.lock
+# Cargo.lock rămâne în git: e o aplicație (build reproductibil în PKGBUILD și în workflow)

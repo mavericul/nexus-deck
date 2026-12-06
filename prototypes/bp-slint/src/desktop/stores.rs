@@ -59,7 +59,7 @@ pub fn source_action(ui: &AppWindow, src: &str) {
         }
         "lutris" => scan_lutris(ui),
         "emulator" => emus::open(ui),
-        _ => later(ui),
+        _ => {}
     }
 }
 
@@ -329,4 +329,121 @@ fn scan_lutris(ui: &AppWindow) {
             dtoast(ui, &t("toast.lutris_none"), 0);
         }
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meniul contextual al surselor (#source-context-menu): Resync Library / Disconnect & Remove
+// ---------------------------------------------------------------------------------------------
+
+pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
+    match action {
+        "resync" => match src {
+            "emulator" => emus::scan(ui),
+            "gog" => resync_gog(ui),
+            "epic" => {
+                dtoast(ui, &t("toast.epic_resyncing"), 0);
+                bg(
+                    ui,
+                    || nexusdeck_core::events::block_on(epic_store::sync()),
+                    |ui, res| match res {
+                        Ok(r) => {
+                            let name = r.display_name.clone();
+                            let added = merge_epic(r.games);
+                            library_changed(ui);
+                            dtoast(ui, &tv("toast.epic_resynced", &[("name", &name), ("count", &added.to_string())]), 1);
+                            super::check_epic_updates(ui);
+                        }
+                        Err(e) => dtoast(ui, &e, 2),
+                    },
+                );
+            }
+            _ => sync_external(ui),
+        },
+        "disconnect" => {
+            let src = src.to_lowercase();
+            let name = src.to_uppercase();
+            let msg = tv("lib.disconnect_confirm", &[("source", &name)]);
+            gamecfg::confirm(ui, &msg, true, None, move |ui| {
+                let tag = src.clone();
+                mutate_library(move |games| games.retain(|g| source_tag(g).to_lowercase() != tag));
+                if src == "gog" {
+                    std::thread::spawn(gog::logout);
+                }
+                let reset = with_state(|s| s.desk.nav.to_lowercase() == src).unwrap_or(false);
+                if reset {
+                    with_state(|s| s.desk.nav = "installed".into());
+                }
+                library_changed(ui);
+                dtoast(ui, &tv("toast.source_disconnected", &[("source", &name)]), 0);
+            });
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Colecțiile din bara laterală: renameGlobalTag / deleteGlobalTag
+// ---------------------------------------------------------------------------------------------
+
+pub fn tag_action(ui: &AppWindow, action: &str, tag: &str) {
+    let old = tag.to_string();
+    match action {
+        "rename" => {
+            let d = ui.global::<Desk>();
+            d.set_confirm_text(old.as_str().into());
+            d.set_confirm_input(true);
+            let msg = tv("lib.rename_tag_prompt", &[("tag", &old)]);
+            gamecfg::confirm(ui, &msg, false, Some(t("modal.game.save")), move |ui| {
+                let new = ui.global::<Desk>().get_confirm_text().trim().to_string();
+                if new.is_empty() || new == old {
+                    return;
+                }
+                let (o, n) = (old.clone(), new.clone());
+                mutate_library(move |games| {
+                    for g in games.iter_mut() {
+                        if let Some(tags) = g.tags.as_mut() {
+                            let mut out: Vec<String> = Vec::new();
+                            for x in tags.iter() {
+                                let x = if *x == o { n.clone() } else { x.clone() };
+                                if !out.contains(&x) {
+                                    out.push(x);
+                                }
+                            }
+                            *tags = out;
+                        }
+                    }
+                });
+                with_state(|s| {
+                    if s.desk.nav == format!("tag:{old}") {
+                        s.desk.nav = format!("tag:{new}");
+                    }
+                });
+                library_changed(ui);
+                dtoast(ui, &tv("toast.tag_renamed", &[("oldTag", &old), ("newTag", &new)]), 1);
+            });
+            ui.global::<Desk>().set_confirm_title(t("lib.edit_tag_title").into());
+        }
+        "delete" => {
+            let msg = tv("lib.delete_tag_confirm", &[("tag", &old)]);
+            gamecfg::confirm(ui, &msg, true, None, move |ui| {
+                let o = old.clone();
+                mutate_library(move |games| {
+                    for g in games.iter_mut() {
+                        if let Some(tags) = g.tags.as_mut() {
+                            tags.retain(|x| *x != o);
+                        }
+                    }
+                });
+                with_state(|s| {
+                    if s.desk.nav == format!("tag:{old}") {
+                        s.desk.nav = "installed".into();
+                    }
+                });
+                library_changed(ui);
+                dtoast(ui, &tv("toast.tag_deleted", &[("tag", &old)]), 0);
+            });
+            ui.global::<Desk>().set_confirm_title(t("lib.delete_tag_title").into());
+        }
+        _ => {}
+    }
 }

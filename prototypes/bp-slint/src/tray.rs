@@ -52,7 +52,34 @@ pub fn start(ui: &AppWindow, start_hidden_allowed: bool) -> bool {
         }
     });
     std::mem::forget(timer);
-    start_hidden_allowed && settings().1
+    let asked = std::env::args().any(|a| a == "--background" || a == "--minimized");
+    start_hidden_allowed && (settings().1 || asked)
+}
+
+/// „Pornește în fundal” înseamnă și pornirea odată cu sesiunea: ~/.config/autostart/nexusdeck.desktop
+/// (XDG autostart, îl citesc KDE, GNOME etc.). Exec e binarul care rulează acum.
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    let Some(dir) = dirs::config_dir().map(|d| d.join("autostart")) else { return Ok(()) };
+    let path = dir.join("nexusdeck.desktop");
+    if !on {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe.to_string_lossy();
+    // Spațiile din cale trebuie puse între ghilimele în Exec
+    let exe = if exe.contains(' ') { format!("\"{exe}\"") } else { exe.into_owned() };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &path,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=NexusDeck\nComment=Game launcher\nExec={exe} --background\n\
+             Icon=nexusdeck\nTerminal=false\nX-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel\n"
+        ),
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Acțiunile din meniu ajung pe firul UI
@@ -104,7 +131,7 @@ mod imp {
     }
 
     fn icon() -> Option<tray_icon::Icon> {
-        let img = image::load_from_memory(include_bytes!("../../../src-tauri/icons/64x64.png")).ok()?.to_rgba8();
+        let img = image::load_from_memory(include_bytes!("../assets/icons/64x64.png")).ok()?.to_rgba8();
         let (w, h) = img.dimensions();
         tray_icon::Icon::from_rgba(img.into_raw(), w, h).ok()
     }
@@ -136,7 +163,7 @@ mod imp {
         }
         std::thread::spawn(move || {
             if gtk::init().is_err() {
-                eprintln!("[bp-slint] tray: GTK nu a pornit");
+                eprintln!("[nexusdeck] tray: GTK nu a pornit");
                 return;
             }
             let mut b = TrayIconBuilder::new().with_menu(Box::new(build_menu(&list))).with_tooltip("NexusDeck Game Launcher").with_menu_on_left_click(false);
@@ -147,7 +174,7 @@ mod imp {
                 Ok(t) => t,
                 Err(e) => {
                     // Ca în aplicație: fără tray, închiderea ferestrei oprește programul
-                    eprintln!("[bp-slint] tray indisponibil: {e}");
+                    eprintln!("[nexusdeck] tray indisponibil: {e}");
                     return;
                 }
             };

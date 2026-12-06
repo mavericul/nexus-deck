@@ -1,8 +1,9 @@
 [package]
-name = "nexusdeck-bp-slint"
-version = "0.1.0"
+name = "nexusdeck"
+version = "2.0.0-beta.1"
 edition = "2021"
-description = "Prototip: Big Picture din NexusDeck cu interfață nativă (Slint), fără WebView, peste nexusdeck-core"
+description = "NexusDeck: launcher de jocuri pentru Linux cu interfață nativă (Slint), fără WebView"
+license = "MIT"
 publish = false
 
 # Proiect separat de aplicație (nu face parte din build-ul Tauri)

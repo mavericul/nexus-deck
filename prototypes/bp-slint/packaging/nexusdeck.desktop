@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=NexusDeck
+GenericName=Game Launcher
+GenericName[ro]=Lansator de jocuri
+Comment=Steam, Epic, GOG, Proton/Wine and emulators in one native launcher
+Comment[ro]=Steam, Epic, GOG, Proton/Wine și emulatoare într-un singur launcher nativ
+Exec=nexusdeck
+Icon=nexusdeck
+Terminal=false
+Categories=Game;
+Keywords=games;launcher;steam;epic;gog;proton;wine;emulator;
+StartupNotify=true
+StartupWMClass=nexusdeck
+SingleMainWindow=true
+Actions=BigPicture;
+
+[Desktop Action BigPicture]
+Name=Big Picture
+Exec=nexusdeck --bp

@@ -8,6 +8,8 @@ use crate::*;
 fn request() -> String {
     match nexusdeck_core::shortcuts::launch_id_from_args(std::env::args()) {
         Some(id) => format!("launch {id}\n"),
+        // Acțiunea „Big Picture” din meniul aplicației (nexusdeck.desktop)
+        None if std::env::args().any(|a| a == "--bp") => "bp\n".into(),
         None => "show\n".into(),
     }
 }
@@ -56,6 +58,12 @@ pub fn listen(ui: &AppWindow) {
                 let Some(ui) = weak.upgrade() else { return };
                 match line.split_once(' ') {
                     Some(("launch", id)) => launch_by_id(&ui, id),
+                    _ if line == "bp" => {
+                        show_window(&ui);
+                        if ui.global::<Desk>().get_active() {
+                            crate::desktop::enter_big_picture(&ui);
+                        }
+                    }
                     _ => show_window(&ui),
                 }
             });

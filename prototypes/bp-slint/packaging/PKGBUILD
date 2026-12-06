@@ -1,0 +1,54 @@
+# Maintainer: mavericul
+#
+# NexusDeck (interfața nativă Slint). Se construiește din sursele etichetei native-v<versiune>
+# din GitHub. Versiunea din Cargo.toml (2.0.0-beta.1) devine aici 2.0.0beta.1, ca pacman să o
+# o vadă mai veche decât 2.0.0.
+
+pkgname=nexusdeck
+_ver=2.0.0-beta.1
+pkgver=${_ver//-/}
+pkgrel=1
+pkgdesc="Native game launcher for Linux: Steam, Epic, GOG, Proton/Wine and emulators, with Big Picture"
+arch=('x86_64')
+url="https://github.com/mavericul/nexus-deck"
+license=('MIT')
+depends=('gtk3' 'libayatana-appindicator' 'fontconfig' 'freetype2' 'libxkbcommon' 'wayland'
+         'libglvnd' 'systemd-libs' 'xdg-utils' 'gcc-libs' 'glibc')
+makedepends=('cargo' 'git')
+optdepends=('steam: Steam games'
+            'gamemode: GameMode'
+            'mangohud: MangoHud overlay'
+            'gamescope: Gamescope session'
+            'umu-launcher: Proton outside Steam'
+            'winetricks: Wine Tools'
+            'kdialog: file pickers on KDE'
+            'zenity: file pickers on GNOME and others')
+options=('!lto' '!debug')
+source=("$pkgname::git+$url.git#tag=native-v${_ver}")
+sha256sums=('SKIP')
+
+_proj=prototypes/bp-slint
+
+prepare() {
+  cd "$pkgname/$_proj"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname/$_proj"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+package() {
+  cd "$pkgname/$_proj"
+  install -Dm755 target/release/nexusdeck "$pkgdir/usr/bin/nexusdeck"
+  install -Dm644 packaging/nexusdeck.desktop "$pkgdir/usr/share/applications/nexusdeck.desktop"
+  for s in 32 64 128 256 512; do
+    install -Dm644 "assets/icons/${s}x${s}.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/nexusdeck.png"
+  done
+  install -Dm644 assets/icons/nexusdeck.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/nexusdeck.svg"
+  install -Dm644 "$srcdir/$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

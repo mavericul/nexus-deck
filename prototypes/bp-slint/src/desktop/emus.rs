@@ -29,7 +29,7 @@ fn kind_label(k: &InstallKind) -> &'static str {
 }
 
 fn status(ui: &AppWindow, text: &str) {
-    ui.global::<Desk>().set_emu_status(text.into());
+    ui.global::<Desk>().set_emu_status(crate::core_msgs::localize(text).into());
 }
 
 /// openEmulatorManager

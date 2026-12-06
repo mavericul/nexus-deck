@@ -11,11 +11,21 @@ După fiecare sesiune salvează timpul de joc și ultima rulare în `games.json`
 din nou înainte de scriere, ca să nu se piardă schimbările făcute între timp de aplicație).
 Istoricul din Steam completează rândul „Continue” (doar în memorie).
 
+## Setările: `~/.config/nexusdeck/settings.json`
+
+Prototipul nu mai depinde de aplicația Tauri: tema, limba, Launcher Config și setările rapide
+sunt în `~/.config/nexusdeck/settings.json` (un obiect JSON, aceleași chei ca în aplicație:
+`nexus_theme_config`, `nexus_language`, `nexusdeck_ui_config`, `nexus_bp_system_state_v1` etc.).
+La prima pornire, dacă fișierul nu există, setările sunt importate o singură dată din
+localStorage-ul aplicației (`~/.local/share/com.andrei.nexus-deck`), care rămâne neatins.
+Pentru a reface importul, șterge `settings.json`. Biblioteca (`games.json`) și
+`tray_settings.json` sunt comune cu aplicația. Variabila `NEXUSDECK_SETTINGS` schimbă calea
+(pentru teste).
+
 ## Aspectul: aceeași temă, aceleași fonturi, aceeași limbă
 
-- **Tema** aleasă în aplicație (preseturile și temele proprii din Theme Studio) e citită din
-  setările aplicației (localStorage-ul WebView-ului, în `~/.local/share/com.andrei.nexus-deck`).
-  Fără aplicație instalată se folosește Nexus Dark.
+- **Tema** (preseturile și temele proprii din Theme Studio) e în setările proprii (mai jos).
+  Fără setări se folosește Nexus Dark.
 - **Fonturile** sunt cele din aplicație: Chakra Petch pentru titluri, file și logo, Manrope pentru
   text (`ui/fonts`, licența OFL alături).
 - **Textele** sunt cele din aplicație (`ui/i18n.json`, generat din `src/i18n.js`), în limba aleasă
@@ -31,6 +41,10 @@ Istoricul din Steam completează rândul „Continue” (doar în memorie).
 - **Tooltip-urile** de pe graficele din Dashboard și de pe pagina jocului („28 nov: 1h 20m”)
   înlocuiesc atributul `title` al aplicației, pe care Slint nu îl are.
 - **Iconițele** sunt cele Lucide din aplicație (`ui/icons`).
+- **Mesajele din `nexusdeck-core`** (erori, progresul instalărilor) sunt scrise în română; cu
+  interfața în engleză sunt traduse după tipar în `src/core_msgs.rs`.
+- **Blur-ul** se reface și când se schimbă tema (Theme Centre), fontul, scalarea sau limba.
+- **Sunetele de navigare** se aud doar în Big Picture.
 - **Glifele** din bara de jos urmează controller-ul: Xbox (A B X Y), PlayStation (✕ ○ □ △),
   Nintendo.
 
@@ -47,7 +61,31 @@ cargo run --release -- --launch steam_570          # pornește un joc (ca scurt�
 
 `--theme` primește ID-ul unui preset (`nexus-default`, `cyber-crimson`, `emerald-matrix`,
 `nordic-frost`, `daylight-clean`, `sakura-blossom`, `mint-breeze`), `--lang` e `en` sau `ro`.
-Prima compilare durează câteva minute. Binarul final e în `target/release/nexusdeck-bp-slint`.
+Prima compilare durează câteva minute. Binarul final e în `target/release/nexusdeck`.
+`--background` pornește doar în tray; `--version` afișează versiunea.
+
+## Instalare și pachete
+
+Versiunea e cea din `Cargo.toml` (acum `2.0.0-beta.1`), afișată și în bara de sus.
+
+- **Local, fără pachet**: `bash prototypes/bp-slint/packaging/install-local.sh` (din rădăcina
+  repo-ului) pune binarul în `~/.local/bin`, intrarea din meniu și iconițele în `~/.local/share`.
+  `--remove` le șterge.
+- **Arch / CachyOS**: `packaging/PKGBUILD` construiește din tag-ul `native-v<versiune>`
+  (`makepkg -si`). Pachetul se numește `nexusdeck` și nu intră în conflict cu AppImage-ul
+  aplicației Tauri.
+- **Release pe GitHub**: un tag `native-v2.0.0-beta.1` pornește
+  `.github/workflows/release-native.yml`, care testează `nexusdeck-core`, construiește binarul
+  într-un container Arch și atașează la release arhiva (binar, `.desktop`, iconițe), suma
+  SHA-256 și PKGBUILD-ul. Release-urile aplicației Tauri (`v*`) rămân neschimbate.
+- **Intrarea din meniu** (`packaging/nexusdeck.desktop`) are acțiunea „Big Picture”; fereastra are
+  app_id-ul `nexusdeck`, deci KDE îi arată iconița în bara de activități.
+- **Pornește în fundal** (Launcher Config → General) scrie și
+  `~/.config/autostart/nexusdeck.desktop`, ca NexusDeck să pornească în tray la logare;
+  dezactivarea îl șterge.
+- **Resursele** sunt toate în prototip: iconițele în `assets/icons`, fonturile în `ui/fonts`,
+  traducerile în `ui/i18n.json` (generat încă din `src/i18n.js` al aplicației, cu
+  `tools/gen-i18n.mjs`).
 
 ## Vederea desktop
 
@@ -58,6 +96,9 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
   CPU / RAM, butonul Big Picture.
 - **Bara laterală**: Installed / Favorites / Hidden cu numărul de jocuri, sursele (Steam, Epic,
   GOG, Lutris, Emulation), colecțiile (etichetele), descărcarea în curs.
+- **Emulare**: câte o secțiune pe sistem, iar la final „Sisteme pregătite · fără ROM-uri” (sistemele
+  cu emulator instalat, cu folderul lor și „Deschide folderul”, care îl creează dacă lipsește).
+  Wine Tools și „Rulează .exe în prefix” nu apar la jocurile emulate.
 - **Biblioteca**: grilă sau listă, sortare (nume, sursă, ultima rulare, timp de joc), „Continue
   playing” pe Installed, secțiuni ca în aplicație (instalate / neinstalate la magazine, câte una
   pe sistem la Emulare). Coperțile jocurilor neinstalate sunt gri și își recapătă culoarea la
@@ -181,8 +222,6 @@ Cât rulează un joc, fereastra se minimizează și revine când jocul se închi
 
 ## Ce urmărim
 
-- **FPS** (dreapta sus): cadrele desenate pe secundă în timpul animațiilor. Pe un monitor de
-  144 Hz ar trebui să fie ~144. În repaus nu se desenează nimic.
 - **Dimensiunea**: binarul release are ~22 MB (cu fonturile și traducerile incluse), față de
   AppImage-ul cu WebKitGTK.
 

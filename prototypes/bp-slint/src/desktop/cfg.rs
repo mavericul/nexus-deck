@@ -1,6 +1,7 @@
 // Launcher Config (#config-modal): General, Performanță, Căi, Interfață. Setările se salvează
-// acolo unde le ține aplicația: nexusdeck_ui_config / nexus_bp_system_state_v1 / nexus_language
-// în localStorage, tray_settings.json și folderul backup-urilor în backend.
+// sub aceleași chei ca în aplicație (nexusdeck_ui_config / nexus_bp_system_state_v1 /
+// nexus_language) în ~/.config/nexusdeck/settings.json (ui_settings), plus tray_settings.json și
+// folderul backup-urilor. „Pornește în fundal” scrie și intrarea din ~/.config/autostart.
 
 use super::*;
 use crate::ui_settings;
@@ -96,10 +97,24 @@ pub fn action(ui: &AppWindow, action: &str) {
             obj.insert("close_to_tray".into(), json!(d.get_cfg_close_tray()));
             obj.insert("start_in_background".into(), json!(d.get_cfg_start_bg()));
             let _ = std::fs::create_dir_all(library::config_dir());
-            if let Err(e) = std::fs::write(tray_path(), Value::Object(obj).to_string()) {
-                dtoast(ui, &tv("toast.error_generic", &[("err", &e.to_string())]), 2);
+            let res = std::fs::write(tray_path(), Value::Object(obj).to_string())
+                .map_err(|e| e.to_string())
+                .and_then(|_| crate::tray::set_autostart(d.get_cfg_start_bg()));
+            if let Err(e) = res {
+                dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2);
             }
             d.set_modal(SharedString::new());
+        }
+        "updates" => check_updates(ui),
+        "update-open" => {
+            let url = d.get_cfg_upd_url().to_string();
+            if !url.is_empty() {
+                std::thread::spawn(move || {
+                    if let Ok(mut c) = std::process::Command::new("xdg-open").arg(&url).spawn() {
+                        let _ = c.wait();
+                    }
+                });
+            }
         }
         "startInBp" => save_key(ui, UI_KEY, "startInBp", json!(d.get_cfg_start_bp())),
         "minimizeOnLaunch" => {
@@ -184,8 +199,7 @@ pub fn action(ui: &AppWindow, action: &str) {
             ui.global::<Desk>().set_modal(SharedString::new());
             super::deps::open(ui, true);
         }
-        // Actualizările aplicației rămân în aplicație
-        _ => later(ui),
+        _ => {}
     }
 }
 
@@ -270,4 +284,142 @@ fn import(ui: &AppWindow) {
             Err(e) => dtoast(ui, &appdata_error(&e), 2),
         });
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Actualizări: cea mai nouă versiune native-v* din GitHub Releases față de versiunea curentă
+// ---------------------------------------------------------------------------------------------
+
+const RELEASES_API: &str = "https://api.github.com/repos/mavericul/nexus-deck/releases?per_page=40";
+
+/// „2.0.0-beta.1” → ([2,0,0], Some(["beta", "1"])); fără sufix e mai nou decât orice pre-release
+fn parse_version(v: &str) -> ([u64; 3], Option<Vec<String>>) {
+    let v = v.trim().trim_start_matches('v');
+    let (core, pre) = match v.split_once('-') {
+        Some((c, p)) => (c, Some(p.split('.').map(str::to_string).collect())),
+        None => (v, None),
+    };
+    let mut n = [0u64; 3];
+    for (i, part) in core.split('.').take(3).enumerate() {
+        n[i] = part.parse().unwrap_or(0);
+    }
+    (n, pre)
+}
+
+pub(crate) fn version_newer(a: &str, b: &str) -> bool {
+    use std::cmp::Ordering;
+    let (an, ap) = parse_version(a);
+    let (bn, bp) = parse_version(b);
+    match an.cmp(&bn) {
+        Ordering::Greater => return true,
+        Ordering::Less => return false,
+        Ordering::Equal => {}
+    }
+    match (ap, bp) {
+        (None, Some(_)) => true,
+        (Some(_), None) | (None, None) => false,
+        (Some(x), Some(y)) => {
+            for (p, q) in x.iter().zip(y.iter()) {
+                let o = match (p.parse::<u64>(), q.parse::<u64>()) {
+                    (Ok(i), Ok(j)) => i.cmp(&j),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    _ => p.cmp(q),
+                };
+                if o != Ordering::Equal {
+                    return o == Ordering::Greater;
+                }
+            }
+            x.len() > y.len()
+        }
+    }
+}
+
+/// (versiunea, pagina release-ului) celei mai noi versiuni native publicate
+fn latest_native_release() -> Result<Option<(String, String)>, String> {
+    let text = ureq::get(RELEASES_API)
+        .header("User-Agent", "NexusDeck-Launcher")
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| e.to_string())?
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
+    let list: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut best: Option<(String, String)> = None;
+    for r in list.as_array().into_iter().flatten() {
+        if r["draft"].as_bool() == Some(true) {
+            continue;
+        }
+        let Some(ver) = r["tag_name"].as_str().and_then(|t| t.strip_prefix("native-v")) else { continue };
+        let url = r["html_url"].as_str().unwrap_or("").to_string();
+        if best.as_ref().map_or(true, |(b, _)| version_newer(ver, b)) {
+            best = Some((ver.to_string(), url));
+        }
+    }
+    Ok(best)
+}
+
+fn check_updates(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    if d.get_cfg_upd_busy() {
+        return;
+    }
+    d.set_cfg_upd_busy(true);
+    d.set_cfg_upd_url(SharedString::new());
+    d.set_cfg_upd_state(0);
+    d.set_cfg_upd_status(t("modal.cfg.checking_github").into());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = latest_native_release();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let d = ui.global::<Desk>();
+            d.set_cfg_upd_busy(false);
+            let cur = env!("CARGO_PKG_VERSION");
+            match res {
+                Ok(Some((ver, url))) if version_newer(&ver, cur) => {
+                    // textul are un <span> pentru aplicația web; aici e text simplu
+                    let html = tv("modal.cfg.update_available_html", &[("version", &ver)]);
+                    let mut plain = String::new();
+                    let mut tag = false;
+                    for c in html.chars() {
+                        match c {
+                            '<' => tag = true,
+                            '>' => tag = false,
+                            c if !tag => plain.push(c),
+                            _ => {}
+                        }
+                    }
+                    d.set_cfg_upd_status(plain.into());
+                    d.set_cfg_upd_state(1);
+                    d.set_cfg_upd_url(url.into());
+                    dtoast(&ui, &tv("toast.update_available", &[("version", &ver)]), 0);
+                }
+                Ok(_) => {
+                    d.set_cfg_upd_status(t("modal.cfg.latest_version").into());
+                    d.set_cfg_upd_state(2);
+                }
+                Err(_) => {
+                    d.set_cfg_upd_status(t("modal.cfg.check_failed").into());
+                    d.set_cfg_upd_state(3);
+                }
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_newer;
+    #[test]
+    fn versions() {
+        assert!(version_newer("2.0.0", "2.0.0-beta.1"));
+        assert!(version_newer("2.0.0-beta.2", "2.0.0-beta.1"));
+        assert!(version_newer("2.0.0-beta.10", "2.0.0-beta.9"));
+        assert!(version_newer("2.0.0-rc.1", "2.0.0-beta.3"));
+        assert!(version_newer("2.1.0", "2.0.9"));
+        assert!(!version_newer("2.0.0-beta.1", "2.0.0-beta.1"));
+        assert!(!version_newer("1.9.9", "2.0.0-beta.1"));
+    }
 }

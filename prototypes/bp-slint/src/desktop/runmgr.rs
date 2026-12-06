@@ -213,7 +213,7 @@ pub fn on_progress(ui: &AppWindow, payload: &Value) {
     let d = ui.global::<Desk>();
     if let Some(msg) = payload["message"].as_str() {
         if !d.get_rm_banner().is_empty() {
-            d.set_rm_banner(msg.into());
+            d.set_rm_banner(crate::core_msgs::localize(msg).into());
         }
     }
 }

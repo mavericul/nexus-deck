@@ -13,7 +13,78 @@ pub fn is_epic(g: &Game) -> bool {
 }
 
 pub fn installing(state: &State, id: &str) -> Option<f32> {
-    state.installs.get(id).copied()
+    state.installs.get(id).or_else(|| state.steam_installs.get(id)).copied()
+}
+
+/// startSteamInstallTracking: la 3 s citim appmanifest-ul jocului. În descărcare: procentul pe
+/// card; instalat: exe_path devine steam://rungameid/<id> și se salvează. Dacă manifestul dispare
+/// după ce a apărut (instalare anulată) sau nu apare deloc în ~1 minut, urmărirea se oprește.
+pub fn watch_steam(ui: &AppWindow, id: &str, app_id: &str) {
+    let fresh = with_state(|s| {
+        if s.steam_installs.contains_key(id) {
+            return false;
+        }
+        s.steam_installs.insert(id.to_string(), 0.0);
+        true
+    })
+    .unwrap_or(false);
+    if !fresh {
+        return;
+    }
+    refresh_game(ui, id);
+    let weak = ui.as_weak();
+    let (id, app_id) = (id.to_string(), app_id.to_string());
+    std::thread::spawn(move || {
+        let (mut saw_manifest, mut misses) = (false, 0);
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let st = nexusdeck_core::steam::install_status(app_id.clone());
+            let done = match st.state.as_str() {
+                "installed" => true,
+                "downloading" => {
+                    saw_manifest = true;
+                    false
+                }
+                _ => {
+                    misses += 1;
+                    if saw_manifest || misses >= 20 {
+                        // Anulată sau nepornită: cardul revine la „Install”
+                        let (weak, id) = (weak.clone(), id.clone());
+                        let _ = slint::invoke_from_event_loop(move || {
+                            with_state(|s| s.steam_installs.remove(&id));
+                            if let Some(ui) = weak.upgrade() {
+                                refresh_game(&ui, &id);
+                            }
+                        });
+                        return;
+                    }
+                    false
+                }
+            };
+            let (weak2, id2, pct) = (weak.clone(), id.clone(), st.percent);
+            let alive = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak2.upgrade() else { return };
+                if done {
+                    with_state(|s| s.steam_installs.remove(&id2));
+                    let exe = format!("steam://rungameid/{}", id2.trim_start_matches("steam_"));
+                    update_game(&id2, move |g| {
+                        g.exe_path = exe.clone();
+                        g.extra.insert("is_installed".into(), json!(true));
+                    });
+                    let title = with_state(|s| s.game(&id2).map(|g| g.title.clone())).flatten().unwrap_or_default();
+                    refresh_game(&ui, &id2);
+                    rebuild_rows(&ui);
+                    toast(&ui, &trv("toast.steam_installed", &[("title", &title)]));
+                } else {
+                    with_state(|s| s.steam_installs.insert(id2.clone(), pct));
+                    refresh_game(&ui, &id2);
+                }
+            });
+            if done || alive.is_err() {
+                return;
+            }
+        }
+    });
 }
 
 fn report_error(weak: &slint::Weak<AppWindow>, id: String, msg: String) {
@@ -230,7 +301,7 @@ fn run(ui: &AppWindow, job: Job) {
             };
             // Progresul și rezultatul vin prin evenimentul gog-install-progress
             if let Err(e) = nexusdeck_core::events::block_on(gog::install_game(&events, params)) {
-                eprintln!("[bp-slint] instalarea GOG a eșuat: {e}");
+                eprintln!("[nexusdeck] instalarea GOG a eșuat: {e}");
             }
         });
     }
@@ -340,7 +411,7 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
             } else if status == "installing" {
                 tr("gog.installing")
             } else {
-                payload["message"].as_str().unwrap_or("").to_string()
+                crate::core_msgs::localize(payload["message"].as_str().unwrap_or(""))
             };
             with_state(|s| {
                 s.dl.speed = speed;

@@ -49,6 +49,8 @@ pub struct DeskState {
     confirm: Option<gamecfg::Pending>,
     /// Jocurile Epic instalate care au o actualizare (check_epic_updates)
     pub updates: HashSet<String>,
+    /// Filtrul pe sistem din Emulare (selectedEmuSystem)
+    pub emu_sys: String,
     /// Emulator Manager
     emus: emus::EmuUi,
     /// Runner Manager
@@ -86,6 +88,7 @@ impl DeskState {
             gm: Default::default(),
             confirm: None,
             updates: HashSet::new(),
+            emu_sys: "all".into(),
             emus: Default::default(),
             rm: Default::default(),
             dash: Default::default(),
@@ -118,10 +121,6 @@ fn ro(state: &State) -> bool {
 }
 
 /// Ce n-a fost încă mutat în prototip
-fn later(ui: &AppWindow) {
-    let ro = with_state(|s| ro(s)).unwrap_or(false);
-    toast(ui, if ro { "Vine într-o etapă următoare a prototipului" } else { "Coming in a later stage of the prototype" });
-}
 
 // ---------------------------------------------------------------------------------------------
 // Ajutoare (aceleași reguli ca aplicația)
@@ -232,7 +231,10 @@ fn source_color(tag: &str, accent: Color) -> Color {
         "STEAM" => hex(0xff38bdf8),
         "EMULATOR" => hex(0xfffb923c),
         "LUTRIS" => hex(0xfffbbf24),
-        "EPIC" | "HEROIC" | "" => accent,
+        // aceleași culori ca sursele din bara laterală
+        "EPIC" => hex(0xffc084fc),
+        "GOG" => hex(0xfff472b6),
+        "HEROIC" | "" => accent,
         _ => hex(0xff34d399),
     }
 }
@@ -274,6 +276,10 @@ fn card(state: &mut State, gi: usize, accent: Color) -> DCard {
     let inst = g.is_installed();
     let status = state.status.get(&g.id).cloned().unwrap_or_default();
     let installing = installs::installing(state, &g.id);
+    let list_label = match installing {
+        Some(p) if p > 0.0 => tv("game.status.installing_list_pct", &[("pct", &format!("{p:.0}"))]),
+        _ => t("game.status.installing"),
+    };
     let (status, status_label) = if status == "starting" {
         ("starting", t("game.status.starting"))
     } else if status == "playing" {
@@ -328,6 +334,7 @@ fn card(state: &mut State, gi: usize, accent: Color) -> DCard {
         fav: g.favorite == Some(true),
         status: status.into(),
         status_label: status_label.into(),
+        status_label_list: list_label.into(),
         progress: installing.map(|p| p / 100.0).unwrap_or(0.0),
         tags: ModelRc::new(VecModel::from(tags)),
     }
@@ -434,7 +441,52 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     d.set_empty(t("lib.no_games").into());
 
     // Secțiunile
+    let shown_systems: Vec<String> =
+        if nav == "emulator" { shown.iter().map(|&i| system_of(&state.games[i])).collect() } else { Vec::new() };
     let is_source = !matches!(nav.as_str(), "installed" | "favorites" | "hidden") && !nav.starts_with("tag:");
+    // renderEmuSystemChips: „Toate” + câte un filtru pe sistem, doar cu cel puțin două sisteme
+    let mut chip_rows: Vec<DSysChipRow> = Vec::new();
+    if q.is_empty() && nav == "emulator" {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for sys in &shown_systems {
+            match counts.iter_mut().find(|(s, _)| s == sys) {
+                Some(c) => c.1 += 1,
+                None => counts.push((sys.clone(), 1)),
+            }
+        }
+        counts.sort_by_key(|(s, _)| sys_short(s));
+        if state.desk.emu_sys != "all" && !counts.iter().any(|(s, _)| *s == state.desk.emu_sys) {
+            state.desk.emu_sys = "all".into();
+        }
+        if counts.len() >= 2 {
+            let sel = state.desk.emu_sys.clone();
+            let mut chips = vec![("all".to_string(), t("emu.all_systems"), shown_systems.len())];
+            chips.extend(counts.iter().map(|(s, c)| (s.clone(), sys_short(s), *c)));
+            // flex-wrap: lățimea zonei bibliotecii (fereastra − bara laterală − padding)
+            let size = ui.window().size();
+            let sf = ui.window().scale_factor().max(0.1);
+            let fs = ui.global::<Theme>().get_fs();
+            let max_w = (size.width as f32 / sf - 256.0 * fs - 64.0).max(200.0);
+            let fpx = ui.global::<Theme>().get_fpx();
+            let mut rows: Vec<Vec<DSysChip>> = vec![Vec::new()];
+            let mut used = 0.0;
+            for (id, label, count) in chips {
+                let n = count.to_string();
+                let w = (label.chars().count() + n.len()) as f32 * 7.5 * fpx + 29.0;
+                if used + w > max_w && !rows.last().is_some_and(Vec::is_empty) {
+                    rows.push(Vec::new());
+                    used = 0.0;
+                }
+                used += w + 8.0;
+                let on = id == sel;
+                rows.last_mut().unwrap().push(DSysChip { id: id.into(), label: label.into(), count: n.into(), on });
+            }
+            chip_rows = rows.into_iter().map(|c| DSysChipRow { chips: ModelRc::new(VecModel::from(c)) }).collect();
+        }
+    }
+    d.set_emu_chips(ModelRc::new(VecModel::from(chip_rows)));
+    let emu_sel = state.desk.emu_sys.clone();
+    let wanted = |sys: &str| emu_sel == "all" || sys == emu_sel;
     let mut groups: Vec<(String, i32, String, Vec<usize>)> = Vec::new();
     if q.is_empty() && nav == "emulator" {
         let mut systems: Vec<String> = Vec::new();
@@ -445,7 +497,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
             }
         }
         systems.sort_by_key(|s| sys_short(s));
-        for sys in systems {
+        for sys in systems.into_iter().filter(|s| wanted(s)) {
             let list: Vec<usize> = shown.iter().copied().filter(|&i| system_of(&state.games[i]) == sys).collect();
             let emu = state
                 .emu
@@ -488,6 +540,25 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
         });
     }
     d.set_sections(ModelRc::new(VecModel::from(secs)));
+
+    // Emulare: sistemele cu emulator instalat dar fără ROM-uri, la final (emuReadySystemIds)
+    let mut empty: Vec<DEmuSys> = Vec::new();
+    if q.is_empty() && nav == "emulator" {
+        if let Some(e) = state.emu.as_ref() {
+            for sys in e.systems.iter().filter(|x| x.emulator.is_some() && !shown_systems.contains(&x.id) && wanted(&x.id)) {
+                empty.push(DEmuSys {
+                    id: sys.id.clone().into(),
+                    short: sys_short(&sys.id).into(),
+                    name: sys_name(&sys.id).into(),
+                    emulator: sys.emulator.as_deref().map(emulator_name).unwrap_or_default().into(),
+                    folder: sys.folder.clone().into(),
+                });
+            }
+        }
+        empty.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
+    d.set_emu_empty_label(t("emu.empty_systems").to_uppercase().into());
+    d.set_emu_empty(ModelRc::new(VecModel::from(empty)));
 
     // „Continue playing”: doar pe „Installed”, fără căutare
     let mut recent: Vec<usize> = Vec::new();
@@ -897,8 +968,26 @@ fn open_folder(ui: &AppWindow) {
         Some(d) => {
             let _ = std::process::Command::new("xdg-open").arg(d).spawn();
         }
-        None => later(ui),
+        // Fără folder pe disc: aceeași căutare ca „Răsfoiește fișierele” (prefixul, folderul jocului)
+        None => browse_files(ui, &g),
     }
+}
+
+/// open_game_folder (ctx-browse-files)
+fn browse_files(ui: &AppWindow, g: &Game) {
+    let (exe, prefix, title) = (g.exe_path.clone(), g.wine_prefix.clone(), g.title.clone());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::wine_tools::open_game_folder(exe, prefix, Some(title.clone()));
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                match res {
+                    Ok(()) => dtoast(&ui, &tv("toast.folder_opened", &[("title", &title)]), 1),
+                    Err(e) => dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2),
+                }
+            }
+        });
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -969,10 +1058,9 @@ pub fn update_stats(ui: &AppWindow, prev: &mut CpuSample) {
     }
 }
 
-/// Versiunea aplicației, din tauri.conf.json
+/// Versiunea aplicației (din Cargo.toml)
 pub fn app_version() -> String {
-    let conf: Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap_or(Value::Null);
-    format!("v{}", conf["version"].as_str().unwrap_or("?"))
+    format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1049,6 +1137,14 @@ pub fn wire(ui: &AppWindow) {
             let _ = std::process::Command::new("xdg-open").arg(url).spawn();
         }
     });
+    on!(on_open_protondb, |_ui, id| {
+        let app = with_state(|s| s.game(&id).and_then(|g| g.steam_id())).flatten();
+        if let Some(app) = app {
+            if let Ok(mut c) = std::process::Command::new("xdg-open").arg(format!("https://www.protondb.com/app/{app}")).spawn() {
+                std::thread::spawn(move || c.wait());
+            }
+        }
+    });
     on!(on_backup_create, |ui| backup_create(&ui));
     on!(on_backup_restore, |ui, id| backup_restore(&ui, &id));
     on!(on_big_picture, |ui| enter_big_picture(&ui));
@@ -1062,6 +1158,21 @@ pub fn wire(ui: &AppWindow) {
     on!(on_context_menu, |ui, id, x, y| context_menu(&ui, &id, x, y));
     on!(on_ctx_action, |ui, action| ctx_action(&ui, &action));
     on!(on_capture_backdrop, |ui, kind| crate::backdrop::capture(&ui, &kind));
+    // open_rom_folder: creează folderul sistemului dacă lipsește și îl deschide
+    on!(on_open_rom_folder, |ui, id| {
+        let res = nexusdeck_core::emulation::ensure_system_folder(&id).and_then(|folder| {
+            std::process::Command::new("xdg-open")
+                .arg(&folder)
+                .spawn()
+                .map(|mut c| {
+                    std::thread::spawn(move || c.wait());
+                })
+                .map_err(|e| e.to_string())
+        });
+        if let Err(e) = res {
+            dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2);
+        }
+    });
     on!(on_modal_action, |ui, action| modal_action(&ui, &action));
     on!(on_theme_centre, |ui| themes::open(&ui));
     on!(on_about_app, |ui| open_about(&ui));
@@ -1070,7 +1181,7 @@ pub fn wire(ui: &AppWindow) {
         "runners" => runmgr::open(&ui),
         "dashboard" => dash::open(&ui),
         "config" => cfg::open(&ui),
-        _ => later(&ui),
+        _ => {}
     });
     on!(on_emu_action, |ui, a| emus::action(&ui, &a));
     on!(on_ge_action, |ui, a| runmgr::ge_action(&ui, &a));
@@ -1094,6 +1205,12 @@ pub fn wire(ui: &AppWindow) {
     on!(on_tc_wheel_pick, |ui, x, y| themes::wheel_pick(&ui, x, y));
     on!(on_tc_wheel_value, |ui, v| themes::wheel_value(&ui, v));
     on!(on_source_action, |ui, src| stores::source_action(&ui, &src));
+    on!(on_source_ctx_action, |ui, src, act| stores::source_ctx_action(&ui, &src, &act));
+    on!(on_tag_action, |ui, act, tag| stores::tag_action(&ui, &act, &tag));
+    on!(on_emu_chip, |ui, id| {
+        with_state(|s| s.desk.emu_sys = id.to_string());
+        refresh(&ui);
+    });
     on!(on_login_action, |ui, a| stores::login_action(&ui, &a));
 }
 
@@ -1106,6 +1223,7 @@ pub fn dtoast(ui: &AppWindow, text: &str, kind: i32) {
 }
 
 pub fn dtoast_for(ui: &AppWindow, text: &str, kind: i32, ms: u64) {
+    let text = &crate::core_msgs::localize(text);
     let d = ui.global::<Desk>();
     d.set_toast(text.into());
     d.set_toast_kind(kind);
@@ -1146,7 +1264,8 @@ fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
     d.set_ctx_epic_update(has_update && g.is_installed());
     d.set_ctx_shortcut(can_shortcut);
     d.set_ctx_steam(can_shortcut && !g.id.starts_with("steam_"));
-    d.set_ctx_wine(!cfg!(windows) && tag != "STEAM" && tag != "NATIVE");
+    // Jocurile emulate rulează nativ (emulatorul), fără prefix Wine
+    d.set_ctx_wine(!cfg!(windows) && tag != "STEAM" && tag != "NATIVE" && !is_emulated(&g));
     d.set_ctx_x(x);
     d.set_ctx_y(y);
     d.set_ctx_open(true);
@@ -1158,19 +1277,7 @@ fn ctx_action(ui: &AppWindow, action: &str) {
     let Some(g) = ctx_game() else { return };
     match action {
         "play" => launch(ui, &g.id),
-        "browse" => {
-            let (exe, prefix, title) = (g.exe_path.clone(), g.wine_prefix.clone(), g.title.clone());
-            let weak = ui.as_weak();
-            std::thread::spawn(move || {
-                if let Err(e) = nexusdeck_core::wine_tools::open_game_folder(exe, prefix, Some(title)) {
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = weak.upgrade() {
-                            dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2);
-                        }
-                    });
-                }
-            });
-        }
+        "browse" => browse_files(ui, &g),
         "log" => open_log(ui, &g),
         "prefix" => {
             d.set_prefix_path(SharedString::new());
@@ -1198,9 +1305,7 @@ fn ctx_action(ui: &AppWindow, action: &str) {
         }
         "art" => fetch_cover(ui, g),
         "epic-update" => {
-            if !installs::start_with(ui, &g, true) {
-                later(ui);
-            }
+            installs::start_with(ui, &g, true);
         }
         a if a.starts_with("wine:") => {
             let tool = a.trim_start_matches("wine:").to_string();
@@ -1217,8 +1322,7 @@ fn ctx_action(ui: &AppWindow, action: &str) {
                 }
             });
         }
-        // Actualizarea Epic, coperta, colecțiile și setările jocului vin în etapa următoare
-        _ => later(ui),
+        _ => {}
     }
 }
 

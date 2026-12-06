@@ -59,8 +59,43 @@ fn sync_osk(ui: &AppWindow) {
             ui.set_osk_row(r as i32);
             ui.set_osk_col(c as i32);
         }
-        ui.set_osk_query(s.search.clone().into());
+        ui.set_osk_query(s.osk_args.clone().unwrap_or_else(|| s.search.clone()).into());
     });
+}
+
+/// Textul pe care îl editează tastatura: argumentele de lansare sau căutarea
+fn current(s: &State) -> String {
+    s.osk_args.clone().unwrap_or_else(|| s.search.clone())
+}
+
+fn set_text(ui: &AppWindow, q: String) {
+    let args = with_state(|s| match s.osk_args.as_mut() {
+        Some(a) => {
+            *a = q.clone();
+            true
+        }
+        None => false,
+    })
+    .unwrap_or(false);
+    if args {
+        sync_osk(ui);
+    } else {
+        set_query(ui, q);
+    }
+}
+
+/// Închiderea tastaturii în modul argumente: DONE păstrează textul, B îl renunță (Cancel)
+fn finish_args(ui: &AppWindow, keep: bool) -> bool {
+    let Some(Some(text)) = with_state(|s| s.osk_args.take()) else { return false };
+    with_state(|s| {
+        if keep {
+            if let Some(p) = s.props.as_mut() {
+                p.draft.launch_args = text.trim().to_string();
+            }
+        }
+        ui.set_osk_placeholder(s.tr.t("bp.search.placeholder").into());
+    });
+    true
 }
 
 pub fn set_query(ui: &AppWindow, q: String) {
@@ -84,11 +119,19 @@ pub fn open(ui: &AppWindow) {
 }
 
 pub fn close(ui: &AppWindow) {
+    close_with(ui, false);
+}
+
+fn close_with(ui: &AppWindow, done: bool) {
     with_state(|s| {
         sound(s, "back");
         s.osk = None;
     });
+    let args = finish_args(ui, done);
     sync_osk(ui);
+    if args {
+        show_props(ui);
+    }
 }
 
 pub fn nav(ui: &AppWindow, dx: i32, dy: i32) {
@@ -108,18 +151,21 @@ pub fn nav(ui: &AppWindow, dx: i32, dy: i32) {
 }
 
 pub fn key(ui: &AppWindow, key: &str) {
-    let Some(mut q) = with_state(|s| s.search.clone()) else { return };
+    let Some(mut q) = with_state(|s| current(s)) else { return };
+    let args = with_state(|s| s.osk_args.is_some()).unwrap_or(false);
     match key {
         "⌫" => {
             q.pop();
         }
         "SPACE" => q.push(' '),
         "CLEAR" => q.clear(),
-        "DONE" => return close(ui),
+        "DONE" => return close_with(ui, true),
+        "CANCEL" => return close(ui),
+        k if args => q.push_str(k),
         k => q.push_str(&k.to_lowercase()),
     }
     play_sound("move");
-    set_query(ui, q);
+    set_text(ui, q);
 }
 
 /// A pe tasta selectată
@@ -141,7 +187,7 @@ pub fn typed(ui: &AppWindow, text: &str) {
     if chars.is_empty() {
         return;
     }
-    let Some(mut q) = with_state(|s| s.search.clone()) else { return };
+    let Some(mut q) = with_state(|s| current(s)) else { return };
     q.push_str(&chars);
-    set_query(ui, q);
+    set_text(ui, q);
 }

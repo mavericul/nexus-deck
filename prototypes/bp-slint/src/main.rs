@@ -10,6 +10,7 @@
 slint::include_modules!();
 
 mod backdrop;
+mod core_msgs;
 mod desktop;
 mod installs;
 mod lucide;
@@ -519,11 +520,15 @@ struct State {
     /// Căutarea (Y) și tasta selectată pe tastatura virtuală, când e deschisă
     search: String,
     osk: Option<(usize, usize)>,
+    /// Tastatura virtuală editează argumentele de lansare din Properties (prompt-ul din aplicație)
+    osk_args: Option<String>,
     /// Setările rapide (View / Select)
     drawer: Option<quick::Drawer>,
     quick: quick::QuickState,
     /// Instalările Epic / GOG în curs: ID-ul jocului → procentul
     installs: HashMap<String, f32>,
+    /// Instalările pornite în clientul Steam, urmărite după appmanifest (procentul)
+    steam_installs: HashMap<String, f32>,
     /// Coada de descărcări, pauza Epic, viteza
     dl: installs::DlState,
     epic_dl: Arc<nexusdeck_core::epic_install::DownloadState>,
@@ -543,7 +548,8 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 fn sound(state: &State, kind: &str) {
-    if state.sounds {
+    // Sunetele de navigare sunt doar pentru Big Picture, nu și pentru vederea desktop
+    if state.sounds && !state.desk.active {
         uisound::play(kind);
     }
 }
@@ -1079,6 +1085,7 @@ fn apply_bp_texts(ui: &AppWindow, tr: &I18n) {
 
 /// Launcher Config → Limba: se aplică pe loc, fără repornire
 pub fn set_language(ui: &AppWindow, lang: &str) {
+    core_msgs::set_language(lang);
     desktop::set_translations(lang);
     let tr = I18n::new(lang);
     apply_bp_texts(ui, &tr);
@@ -1182,6 +1189,7 @@ fn navigate(ui: &AppWindow, dx: i32, dy: i32) {
 }
 
 fn toast(ui: &AppWindow, text: &str) {
+    let text = &core_msgs::localize(text);
     // În vederea desktop, notificarea are stilul din aplicație (dreapta-jos)
     if desktop::is_active() {
         desktop::dtoast(ui, text, 0);
@@ -1252,7 +1260,8 @@ fn stop_game(ui: &AppWindow, id: &str) {
     let picked = with_state(|s| s.status.contains_key(id).then(|| (s.events.clone(), s.running.clone()))).flatten();
     let Some((events, running)) = picked else { return };
     play_sound("back");
-    toast(ui, "Stopping the game…");
+    let title = with_state(|s| s.game(id).map(|g| g.title.clone())).flatten().unwrap_or_default();
+    toast(ui, &trv("toast.force_stop", &[("title", &title)]));
     let id = id.to_string();
     std::thread::spawn(move || {
         let _ = launch::kill_game_process_blocking(events, id, running);
@@ -1267,11 +1276,15 @@ fn install(ui: &AppWindow, id: &str) {
         let app_id = g.steam_id().unwrap_or_else(|| g.id.trim_start_matches("steam_").to_string());
         let ok = std::process::Command::new("xdg-open").arg(format!("steam://install/{app_id}")).spawn().is_ok();
         toast(ui, &if ok { trv("toast.steam_installing", &[("title", &g.title)]) } else { trv("toast.error_generic", &[("err", "xdg-open")]) });
+        if ok {
+            installs::watch_steam(ui, &g.id, &app_id);
+        }
     } else if installs::is_epic(&g) && with_state(|s| s.desk.active).unwrap_or(false) {
         // În vederea desktop, ca în aplicație: întâi fereastra cu folderul și spațiul pe disc
         desktop::epic_install_open(ui, &g);
     } else if !installs::start(ui, &g) {
-        toast(ui, &format!("{}: install it from the NexusDeck app", g.title));
+        let ro = with_state(|s| s.lang == "ro").unwrap_or(false);
+        toast(ui, &if ro { format!("{}: jocul nu poate fi instalat din NexusDeck", g.title) } else { format!("{}: this game cannot be installed from NexusDeck", g.title) });
     }
 }
 
@@ -1394,8 +1407,13 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
                 ui.window().set_minimized(false);
             }
             if secs > 0 {
-                let pt = fmt_playtime((secs + 30) / 60);
-                toast(ui, &format!("{title} · {}", if pt.is_empty() { "<1m".to_string() } else { pt }));
+                if desktop::is_active() {
+                    // Ca în aplicație: „Jocul s-a închis. Durata sesiunii: …s.”
+                    toast(ui, &trv("toast.game_closed", &[("sec", &secs.to_string())]));
+                } else {
+                    let pt = fmt_playtime((secs + 30) / 60);
+                    toast(ui, &format!("{title} · {}", if pt.is_empty() { "<1m".to_string() } else { pt }));
+                }
             }
         }
         _ => refresh_game(ui, id),
@@ -1552,7 +1570,7 @@ fn main_items(s: &State, g: &Game) -> Vec<(&'static str, MenuItem)> {
     let item = |label: SharedString, icon: &str, danger: bool, submenu: bool| MenuItem { label, icon: icon.into(), danger, submenu };
     let mut v = Vec::new();
     if s.status.contains_key(&g.id) {
-        v.push(("stop", item("Stop game".into(), "■", true, false)));
+        v.push(("stop", item(t("game.btn.force_stop_title"), "■", true, false)));
     } else if s.installs.contains_key(&g.id) {
         let label = if s.lang == "ro" { "Anulează instalarea" } else { "Cancel install" };
         v.push(("cancel_install", item(label.into(), "■", true, false)));
@@ -1560,6 +1578,10 @@ fn main_items(s: &State, g: &Game) -> Vec<(&'static str, MenuItem)> {
         v.push(("play", item(t("bp.opt.play"), "▸", false, false)));
     } else {
         v.push(("play", item(t("bp.opt.install"), "↓", false, false)));
+    }
+    // hasEpicUpdate: Epic / GOG instalat cu o versiune nouă
+    if g.is_installed() && !s.installs.contains_key(&g.id) && s.desk.updates.contains(&g.id) {
+        v.push(("epic_update", item(t("epic.update_action"), "", false, false)));
     }
     v.push(("favorite", item(if g.favorite == Some(true) { t("bp.opt.rem_fav") } else { t("bp.opt.add_fav") }, "", false, false)));
     v.push(("manage", item(t("bp.opt.manage"), "", false, true)));
@@ -1730,6 +1752,10 @@ fn menu_activate(ui: &AppWindow) {
         "cancel_install" => {
             close_menu(ui);
             installs::cancel(ui, &g);
+        }
+        "epic_update" => {
+            close_menu(ui);
+            installs::start_with(ui, &g, true);
         }
         "favorite" => {
             let fav = g.favorite != Some(true);
@@ -2028,15 +2054,25 @@ fn props_activate(ui: &AppWindow) {
                 Some(false)
             }
             "action" => Some(true),
-            // Argumentele se editează din aplicație (fără tastatură virtuală încă)
-            _ => None,
+            // Argumentele de lansare: tastatura virtuală (bp.props.args_prompt)
+            _ => {
+                let p = s.props.as_ref()?;
+                let title = s.game(&p.game_id).map(|g| g.title.clone()).unwrap_or_default();
+                s.osk_args = Some(p.draft.launch_args.clone());
+                ui.set_osk_placeholder(s.tr.tv("bp.props.args_prompt", &[("title", &title)]).into());
+                None
+            }
         }
     })
     .flatten();
     match action {
         Some(true) => save_props(ui),
         Some(false) => show_props(ui),
-        None => {}
+        None => {
+            if with_state(|s| s.osk_args.is_some()).unwrap_or(false) {
+                search::open(ui);
+            }
+        }
     }
 }
 
@@ -2349,8 +2385,21 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             let pad = gilrs.gamepad(ev.id);
             rep.layout = apply_pad_layout(ui, pad.name(), pad.vendor_id());
         }
-        // În vederea desktop controller-ul nu navighează (ca în aplicație)
+        // gamepadconnected: „Controller conectat: <nume>”
+        if matches!(ev.event, EventType::Connected) {
+            let name = gilrs.gamepad(ev.id).name().to_string();
+            toast(ui, &trv("toast.controller_connected", &[("id", &name)]));
+        }
+        // În vederea desktop controller-ul nu navighează (ca în aplicație); doar Start / Options
+        // deschide Big Picture, cât timp fereastra e la vedere și nu rulează niciun joc
         if desktop::is_active() {
+            if let EventType::ButtonPressed(Button::Start, _) = ev.event {
+                let win = ui.window();
+                let idle = with_state(|s| s.status.is_empty()).unwrap_or(false);
+                if idle && win.is_visible() && !win.is_minimized() && ui.global::<Desk>().get_modal().is_empty() {
+                    desktop::enter_big_picture(ui);
+                }
+            }
             continue;
         }
         match ev.event {
@@ -2461,23 +2510,32 @@ fn update_device_status(weak: slint::Weak<AppWindow>) {
 
 fn main() -> Result<(), slint::PlatformError> {
     // Rulează deja: îi trimitem cererea (jocul din scurtătură sau „arată fereastra”) și ieșim
+    if std::env::args().any(|a| a == "--version" || a == "-V") {
+        println!("nexusdeck {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if instance::forward() {
         return Ok(());
     }
+    // app_id pe Wayland / WM_CLASS pe X11: leagă fereastra de nexusdeck.desktop (iconița din bara de activități)
+    let _ = slint::set_xdg_app_id("nexusdeck");
     let windowed = std::env::args().any(|a| a == "--windowed");
     // Pornește în vederea desktop, ca aplicația; --bp deschide direct Big Picture
-    let start_bp = std::env::args().any(|a| a == "--bp");
+    let arg_bp = std::env::args().any(|a| a == "--bp");
     let settings = ui_settings::load();
     match &settings.source {
-        Some(p) => eprintln!("[bp-slint] setările aplicației: {}", p.display()),
-        None => eprintln!("[bp-slint] setările aplicației nu au fost găsite: tema și limba implicite"),
+        Some(p) => eprintln!("[nexusdeck] setări: {}", p.display()),
+        None => eprintln!("[nexusdeck] nu există încă setări: tema și limba implicite"),
     }
     let lang = arg_value("--lang").or_else(|| settings.get("nexus_language").map(str::to_string)).unwrap_or_else(|| "en".into());
     let (theme_name, colors) = ui_settings::theme(&settings, arg_value("--theme").as_deref());
-    eprintln!("[bp-slint] tema: {theme_name} · limba: {lang}");
+    eprintln!("[nexusdeck] tema: {theme_name} · limba: {lang}");
+    core_msgs::set_language(&lang);
     let sys = settings.json("nexus_bp_system_state_v1").unwrap_or(Value::Null);
     let flag = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_bool()) != Some(false);
     let ui_cfg = settings.json("nexusdeck_ui_config").unwrap_or(Value::Null);
+    // „Pornește în Big Picture Mode” din Launcher Config, sau --bp
+    let start_bp = arg_bp || ui_cfg.get("startInBp").and_then(Value::as_bool) == Some(true);
 
     let (games, demo) = load_library();
     let tr = I18n::new(&lang);
@@ -2542,6 +2600,7 @@ fn main() -> Result<(), slint::PlatformError> {
         runners: Vec::new(),
         search: String::new(),
         osk: None,
+        osk_args: None,
         drawer: None,
         quick: quick::QuickState {
             volume: 75,
@@ -2555,6 +2614,7 @@ fn main() -> Result<(), slint::PlatformError> {
             ..Default::default()
         },
         installs: HashMap::new(),
+        steam_installs: HashMap::new(),
         dl: installs::DlState { paused: installs::load_paused(), ..Default::default() },
         epic_dl: Arc::new(Default::default()),
         games_dir: dir_pref("gamesDir"),
@@ -2597,7 +2657,8 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     if demo {
-        toast(&ui, "No NexusDeck library found: showing demo games");
+        let ro = with_state(|s| s.lang == "ro").unwrap_or(false);
+        toast(&ui, if ro { "Nu există încă o bibliotecă NexusDeck: se afișează jocuri demo" } else { "No NexusDeck library found: showing demo games" });
     }
 
     // Emulatoarele instalate (pentru etichete și Proprietăți): detecția durează, deci pe alt fir
@@ -2611,6 +2672,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     with_state(|s| {
                         s.hero_for.clear();
                         update_hero(&ui, s);
+                        // Emularea din desktop arată și sistemele pregătite fără ROM-uri
+                        desktop::refresh_in(&ui, s);
                     });
                 }
             });
@@ -2821,7 +2884,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         slint::CloseRequestResponse::HideWindow
     });
-    let hidden = tray::start(&ui, !start_bp);
+    // --bp cere fereastra; setarea din Launcher Config nu anulează „Pornește în fundal”
+    let hidden = tray::start(&ui, !arg_bp);
     if hidden {
         // Pornește în fundal doar dacă tray-ul chiar a apărut; altfel fereastra se arată
         let weak = ui.as_weak();

@@ -1,0 +1,87 @@
+name: Release NexusDeck (native)
+
+# NexusDeck cu interfața Slint (prototypes/bp-slint). Separat de release.yml (aplicația Tauri,
+# tag-uri v*): se pornește cu un tag native-v<versiunea din Cargo.toml>, de ex. native-v2.0.0-beta.1.
+on:
+  push:
+    tags:
+      - "native-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: prototypes/bp-slint
+
+    steps:
+      - name: Install build dependencies
+        working-directory: /
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rustup gtk3 libayatana-appindicator \
+            fontconfig freetype2 libxkbcommon wayland libglvnd systemd-libs
+          rustup default stable
+
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "native-v$VER" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag-ul $GITHUB_REF_NAME nu se potrivește cu versiunea $VER din Cargo.toml"
+            exit 1
+          fi
+
+      - name: Test nexusdeck-core
+        working-directory: crates/nexusdeck-core
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          NAME="nexusdeck-$VER-x86_64-linux"
+          mkdir -p "dist/$NAME/icons"
+          install -m755 target/release/nexusdeck "dist/$NAME/nexusdeck"
+          install -m644 packaging/nexusdeck.desktop "dist/$NAME/"
+          install -m644 assets/icons/* "dist/$NAME/icons/"
+          install -m644 ../../LICENSE "dist/$NAME/"
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+          (cd dist && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+          cp packaging/PKGBUILD dist/PKGBUILD
+          echo "PRERELEASE=$([[ $VER == *-* ]] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
+          name: "NexusDeck ${{ github.ref_name }} (native)"
+          body: |
+            NexusDeck with the native Slint interface (no WebView).
+            Arch / CachyOS: use the PKGBUILD (makepkg -si). Other distributions: extract the
+            archive and run ./nexusdeck.
+          prerelease: ${{ env.PRERELEASE }}
+          fail_on_unmatched_files: true
+          files: |
+            prototypes/bp-slint/dist/*.tar.gz
+            prototypes/bp-slint/dist/*.sha256
+            prototypes/bp-slint/dist/PKGBUILD
+
+      - name: Keep the build (manual run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexusdeck-linux
+          path: prototypes/bp-slint/dist/

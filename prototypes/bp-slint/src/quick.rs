@@ -2,9 +2,8 @@
 // Sistem, Temă, Alimentare. Volumul, luminozitatea, Wi-Fi-ul, Bluetooth-ul și alimentarea trec prin
 // nexusdeck-core (wpctl, brightnessctl, nmcli, rfkill, systemctl), ca în aplicație.
 //
-// Comutatoarele interfeței (MangoHud / GameMode global, sunete, lumina nocturnă, FPS, tema) se
-// aplică în prototip, dar nu se salvează: setările aplicației stau în localStorage-ul WebView-ului,
-// pe care prototipul doar îl citește.
+// Comutatoarele interfeței (MangoHud / GameMode global, sunete, lumina nocturnă, FPS) se salvează în
+// nexus_bp_system_state_v1, iar tema aleasă în nexus_theme_config (settings.json), ca în aplicație.
 
 use super::*;
 use nexusdeck_core::{quick_settings, sysdeps};
@@ -326,6 +325,10 @@ pub fn activate(ui: &AppWindow) {
         if let Some(c) = colors {
             apply_theme(ui, &c);
             with_state(|s| s.quick.theme_id = theme_id.to_string());
+            // Un preset se salvează ca în Theme Centre; tema proprie e deja cea salvată
+            if let Some(cfg) = ui_settings::preset_config(theme_id) {
+                let _ = ui_settings::set("nexus_theme_config", Some(&cfg.to_string()));
+            }
         }
         return render(ui);
     }
@@ -346,6 +349,7 @@ pub fn activate(ui: &AppWindow) {
             })
             .unwrap_or(false);
             ui.set_night_light(on);
+            save_flag("nightLight", on);
         }
         "fps_overlay" => {
             let on = with_state(|s| {
@@ -354,18 +358,32 @@ pub fn activate(ui: &AppWindow) {
             })
             .unwrap_or(false);
             ui.set_fps_overlay(on);
+            save_flag("fpsOverlay", on);
         }
         "global_mangohud" => {
-            with_state(|s| s.global_mangohud = !s.global_mangohud);
+            if let Some(on) = with_state(|s| {
+                s.global_mangohud = !s.global_mangohud;
+                s.global_mangohud
+            }) {
+                save_flag("globalMangohud", on);
+            }
         }
         "global_gamemode" => {
-            with_state(|s| s.global_gamemode = !s.global_gamemode);
+            if let Some(on) = with_state(|s| {
+                s.global_gamemode = !s.global_gamemode;
+                s.global_gamemode
+            }) {
+                save_flag("globalGamemode", on);
+            }
         }
         "nav_sounds" => {
-            with_state(|s| {
+            if let Some(on) = with_state(|s| {
                 s.sounds = !s.sounds;
                 sound(s, "select");
-            });
+                s.sounds
+            }) {
+                save_flag("navSounds", on);
+            }
         }
         "wifi_toggle" | "bt_toggle" => {
             let wifi = id == "wifi_toggle";
@@ -451,4 +469,17 @@ pub fn activate(ui: &AppWindow) {
         _ => {}
     }
     render(ui);
+}
+
+/// Un comutator din nexus_bp_system_state_v1 (aceeași cheie ca în Big Picture-ul aplicației)
+fn save_flag(key: &str, on: bool) {
+    const SYS_KEY: &str = "nexus_bp_system_state_v1";
+    let mut state = match ui_settings::load().json(SYS_KEY) {
+        Some(Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    state.insert(key.to_string(), Value::Bool(on));
+    if let Err(e) = ui_settings::set(SYS_KEY, Some(&Value::Object(state).to_string())) {
+        eprintln!("[nexusdeck] {SYS_KEY}: {e}");
+    }
 }

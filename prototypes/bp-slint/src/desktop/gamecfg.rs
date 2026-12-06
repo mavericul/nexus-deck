@@ -595,6 +595,11 @@ fn save(ui: &AppWindow) {
     match gm_id {
         Some(id) => {
             let title2 = title.clone();
+            // O copertă nouă: imaginea veche (sau lipsa ei) nu mai rămâne în cache
+            let cover_changed = with_state(|s| s.game(&id).map(|g| g.cover_url.as_deref().unwrap_or("").trim() != cover)).flatten().unwrap_or(false);
+            if cover_changed {
+                with_state(|s| super::forget_art(s, &id));
+            }
             update_game(&id, move |g| {
                 g.title = title2.clone();
                 g.exe_path = exe.clone();
@@ -741,6 +746,15 @@ pub fn confirm(ui: &AppWindow, msg: &str, danger: bool, ok: Option<String>, then
 
 pub fn confirm_done(ui: &AppWindow, ok: bool) {
     ui.global::<Desk>().set_confirm_open(false);
+    // câmpul de text e doar pentru prompt-ul care l-a cerut; îl ascundem după ce citim valoarea
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
+        if let Some(ui) = weak.upgrade() {
+            if !ui.global::<Desk>().get_confirm_open() {
+                ui.global::<Desk>().set_confirm_input(false);
+            }
+        }
+    });
     let then = with_state(|s| s.desk.confirm.take()).flatten();
     if let (true, Some(f)) = (ok, then) {
         f(ui);
