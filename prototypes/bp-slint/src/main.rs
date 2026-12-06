@@ -1188,6 +1188,30 @@ fn navigate(ui: &AppWindow, dx: i32, dy: i32) {
     });
 }
 
+/// Repornirea aplicației (setările rapide, după o actualizare): procesul nou așteaptă să se
+/// închidă cel vechi (NEXUSDECK_WAIT_PID), altfel i-ar trimite doar cererea prin socket și ar ieși
+fn restart_app(ui: &AppWindow) {
+    if let Ok(exe) = nexusdeck_core::shortcuts::launcher_exe() {
+        let _ = std::process::Command::new(exe)
+            .args(std::env::args().skip(1))
+            .env("NEXUSDECK_WAIT_PID", std::process::id().to_string())
+            .spawn();
+    }
+    let _ = ui.hide();
+    let _ = slint::quit_event_loop();
+}
+
+/// Pornit de restart_app: așteaptă (cel mult 15 s) să se închidă instanța veche
+fn wait_for_previous_instance() {
+    let Some(pid) = std::env::var("NEXUSDECK_WAIT_PID").ok().and_then(|p| p.parse::<u32>().ok()) else { return };
+    std::env::remove_var("NEXUSDECK_WAIT_PID");
+    let proc_dir = std::path::PathBuf::from(format!("/proc/{pid}"));
+    let start = Instant::now();
+    while proc_dir.exists() && start.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn toast(ui: &AppWindow, text: &str) {
     let text = &core_msgs::localize(text);
     // În vederea desktop, notificarea are stilul din aplicație (dreapta-jos)
@@ -2347,6 +2371,8 @@ struct PadRepeat {
     dir: (i32, i32),
     next_at: Instant,
     layout: &'static str,
+    /// controller-ele pentru care s-a arătat deja „Controller conectat”
+    announced: Vec<gilrs::GamepadId>,
 }
 
 /// Glifele butoanelor după controller (detectPadLayout din aplicație)
@@ -2385,10 +2411,16 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             let pad = gilrs.gamepad(ev.id);
             rep.layout = apply_pad_layout(ui, pad.name(), pad.vendor_id());
         }
-        // gamepadconnected: „Controller conectat: <nume>”
-        if matches!(ev.event, EventType::Connected) {
-            let name = gilrs.gamepad(ev.id).name().to_string();
-            toast(ui, &trv("toast.controller_connected", &[("id", &name)]));
+        // gamepadconnected: „Controller conectat: <nume>”. Ca în browser, și pentru un controller
+        // conectat deja la pornire: la primul lui eveniment (gilrs anunță Connected doar la conectare)
+        match ev.event {
+            EventType::Disconnected => rep.announced.retain(|id| *id != ev.id),
+            _ if !rep.announced.contains(&ev.id) => {
+                rep.announced.push(ev.id);
+                let name = gilrs.gamepad(ev.id).name().to_string();
+                toast(ui, &trv("toast.controller_connected", &[("id", &name)]));
+            }
+            _ => {}
         }
         // În vederea desktop controller-ul nu navighează (ca în aplicație); doar Start / Options
         // deschide Big Picture, cât timp fereastra e la vedere și nu rulează niciun joc
@@ -2525,6 +2557,7 @@ fn main() -> Result<(), slint::PlatformError> {
         println!("nexusdeck {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    wait_for_previous_instance();
     if instance::forward() {
         return Ok(());
     }
@@ -2880,7 +2913,7 @@ fn main() -> Result<(), slint::PlatformError> {
             apply_pad_layout(&ui, pad.name(), pad.vendor_id());
         }
         let w = ui.as_weak();
-        let mut rep = PadRepeat { dir: (0, 0), next_at: Instant::now(), layout: "" };
+        let mut rep = PadRepeat { dir: (0, 0), next_at: Instant::now(), layout: "", announced: Vec::new() };
         pad_timer.start(TimerMode::Repeated, Duration::from_millis(8), move || {
             if let Some(ui) = w.upgrade() {
                 poll_gamepad(&mut gilrs, &mut rep, &ui);
@@ -2909,6 +2942,15 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     } else {
         ui.show()?;
+    }
+    // Verificarea actualizărilor, la 4 s după pornire (checkForAppUpdates(true))
+    {
+        let weak = ui.as_weak();
+        Timer::single_shot(Duration::from_secs(4), move || {
+            if let Some(ui) = weak.upgrade() {
+                desktop::appupdate::check(&ui, desktop::appupdate::Origin::Startup);
+            }
+        });
     }
     let res = slint::run_event_loop_until_quit();
     instance::cleanup();

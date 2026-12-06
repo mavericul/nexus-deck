@@ -1469,12 +1469,26 @@ export component AppWindow inherits Window {
                         height: 36px;
                         vertical-alignment: bottom;
                     }
+                    // spațiu între etichetă și rândurile derulate
+                    Rectangle { height: 8px; }
                     set-flick := Flickable {
                         vertical-stretch: 1;
-                        // Rândul selectat rămâne în vedere
-                        content-y: min(0px, max(self.height - set-list.preferred-height, -(settings-sel * 86px - self.height / 2 + 43px)));
+                        content-height: set-list.preferred-height;
+                        // Rândul selectat rămâne în vedere. Poziția se setează la schimbarea selecției
+                        // (nu printr-o legătură, pe care derularea cu rotița o rupea) și se reface
+                        // când se schimbă fila sau mărimea zonei vizibile.
+                        property <int> sel: settings-sel;
+                        property <int> tab: settings-tab;
+                        property <length> view-h: self.height;
+                        function follow() {
+                            self.content-y = min(0px, max(self.height - set-list.preferred-height, -(settings-sel * 86px - self.height / 2 + 43px)));
+                        }
+                        changed sel => { self.follow(); }
+                        changed tab => { self.content-y = 0px; self.follow(); }
+                        changed view-h => { self.follow(); }
+                        init => { self.follow(); }
                         set-list := VerticalLayout {
-                            padding-top: 18px;
+                            padding-top: 10px;
                             padding-bottom: 18px;
                             spacing: 12px;
                             alignment: start;

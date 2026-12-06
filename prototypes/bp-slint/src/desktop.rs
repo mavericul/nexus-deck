@@ -7,6 +7,7 @@ use nexusdeck_core::backup::{self, BackupEntry};
 use nexusdeck_core::gameinfo::GameInfo;
 use nexusdeck_core::metadata;
 
+pub mod appupdate;
 mod cfg;
 mod dash;
 mod deps;

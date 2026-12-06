@@ -101,6 +101,25 @@ fn items(s: &State) -> Vec<(String, SetItem)> {
             vec![wifi, bt]
         }
         "system" => vec![
+            // Actualizarea aplicației: verificare sau, dacă există o versiune nouă, Download & Restart
+            {
+                use crate::desktop::appupdate;
+                match appupdate::pending() {
+                    Some(rel) => {
+                        let sub = match appupdate::progress() {
+                            Some(p) => format!("{} {p}%", t("modal.cfg.downloading_update")),
+                            None => s.tr.tv("bp.settings.update_ready_sub", &[("version", &rel.version)]),
+                        };
+                        action("app_update", "bp.settings.download_and_restart", sub, "warn")
+                    }
+                    None => action(
+                        "check_updates",
+                        "bp.settings.check_updates",
+                        format!("{}: v{}", t("bp.settings.current_version"), env!("CARGO_PKG_VERSION")),
+                        "",
+                    ),
+                }
+            },
             action("check_dependencies", "bp.settings.check_dependencies", q.deps.clone().unwrap_or_else(|| t("bp.settings.check_deps_sub")), ""),
             action("reload_ui", "bp.settings.reload_ui", t("bp.settings.reload_ui_sub"), ""),
         ],
@@ -140,6 +159,13 @@ fn items(s: &State) -> Vec<(String, SetItem)> {
             action("restart_app", "bp.settings.restart_app", t("bp.settings.restart_app_sub"), "warn"),
             action("quit_app", "bp.settings.quit_app", t("bp.settings.quit_app_sub"), "danger"),
         ],
+    }
+}
+
+/// Reface lista dacă setările rapide sunt deschise (progresul unei actualizări, rezultatul verificării)
+pub fn refresh(ui: &AppWindow) {
+    if with_state(|s| s.drawer.is_some()).unwrap_or(false) {
+        render(ui);
     }
 }
 
@@ -412,6 +438,12 @@ pub fn activate(ui: &AppWindow) {
             refresh_system(ui.as_weak(), 2500);
             update_device_status(ui.as_weak());
         }
+        "check_updates" => crate::desktop::appupdate::check(ui, crate::desktop::appupdate::Origin::Quick),
+        "app_update" => {
+            if crate::desktop::appupdate::progress().is_none() {
+                crate::desktop::appupdate::install(ui);
+            }
+        }
         "check_dependencies" => {
             let weak = ui.as_weak();
             with_state(|s| s.quick.deps = Some("…".into()));
@@ -473,11 +505,7 @@ pub fn activate(ui: &AppWindow) {
             return;
         }
         "restart_app" => {
-            if let Ok(exe) = nexusdeck_core::shortcuts::launcher_exe() {
-                let _ = std::process::Command::new(exe).args(std::env::args().skip(1)).spawn();
-            }
-            let _ = ui.hide();
-            let _ = slint::quit_event_loop();
+            crate::restart_app(ui);
             return;
         }
         _ => {}
