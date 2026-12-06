@@ -171,7 +171,10 @@ pub fn action(ui: &AppWindow, action: &str) {
         "lang" => {
             let lang = if d.get_cfg_lang_index() == 1 { "ro" } else { "en" };
             match ui_settings::set("nexus_language", Some(lang)) {
-                Ok(()) => dtoast(ui, &t("toast.lang_changed"), 1),
+                Ok(()) => {
+                    crate::set_language(ui, lang);
+                    dtoast(ui, &t("toast.lang_changed"), 1);
+                }
                 Err(e) => dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2),
             }
         }

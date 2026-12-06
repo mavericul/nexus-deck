@@ -103,7 +103,7 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
 - **Configurare Launcher**: General (Big Picture la pornire, minimizare la pornirea jocului,
   tray, limita de viteză, notificările GE-Proton, exportul / importul bibliotecii), Performanță
   (GameMode / MangoHud global, compilarea shaderelor), Căi (folderele jocurilor, prefixelor și
-  backup-urilor), Interfață (limba, aplicată la repornire; monitorul de resurse, fontul, scala).
+  backup-urilor), Interfață (monitorul de resurse, fontul, scala); limba din General se aplică pe loc.
   Se salvează în setările aplicației, deci cele două rămân sincronizate. Actualizările
   aplicației rămân doar în aplicație.
 - **Theme Centre**: galeria (preseturile și temele salvate, cu personalizarea și ștergerea lor),

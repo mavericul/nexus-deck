@@ -981,7 +981,7 @@ pub fn app_version() -> String {
 
 pub fn wire(ui: &AppWindow) {
     let d = ui.global::<Desk>();
-    d.on_t(|k| t(&k).into());
+    d.on_tx(|k| t(&k).into());
     d.set_version(app_version().into());
 
     macro_rules! on {

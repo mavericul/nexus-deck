@@ -1051,6 +1051,47 @@ fn image_arrived(ui: &slint::Weak<AppWindow>, key: String, kind: Kind, pixels: O
 
 /// Rândurile din nou. Focusul rămâne pe aceeași intrare, în același rând, chiar dacă și-a schimbat
 /// poziția (ex. jocul pornit urcă primul în „Continue”). Cu `reset`, focusul trece pe primul card.
+/// Textele fixe din Big Picture (la pornire și la schimbarea limbii)
+fn apply_bp_texts(ui: &AppWindow, tr: &I18n) {
+    ui.set_search_label(tr.t("bp.search.trigger").into());
+    ui.set_settings_label(tr.t("bp.settings.btn").into());
+    ui.set_exit_label(tr.t("bp.exit").into());
+    ui.set_hint_launch(tr.t("bp.hint.launch").into());
+    ui.set_hint_back(tr.t("bp.hint.back").into());
+    ui.set_hint_details(tr.t("bp.hint.details").into());
+    ui.set_hint_search(tr.t("bp.hint.search").into());
+    ui.set_hint_nav(tr.t("bp.hint.nav").into());
+    ui.set_hint_select(tr.t("bp.hint.select").into());
+    ui.set_hint_back_only(tr.t("bp.hint.back").into());
+    ui.set_hint_change(tr.t("bp.hint.change_runner").into());
+    ui.set_hint_toggle(tr.t("bp.hint.toggle_apply").into());
+    ui.set_keyboard_help(tr.t("bp.keyboard_help").into());
+    ui.set_osk_placeholder(tr.t("bp.search.placeholder").into());
+    ui.set_osk_clear_label(tr.t("bp.search.clear").into());
+    ui.set_osk_done_label(tr.t("bp.search.done").into());
+    ui.set_osk_hint_type(tr.t("bp.osk.type").into());
+    ui.set_osk_hint_backspace(tr.t("bp.osk.backspace").into());
+    ui.set_osk_hint_space(tr.t("bp.osk.space").into());
+    ui.set_osk_hint_close(tr.t("bp.osk.close").into());
+    ui.set_osk_help(tr.t("bp.osk.help").into());
+    ui.set_hint_adjust(tr.t("bp.hint.adjust").into());
+}
+
+/// Launcher Config → Limba: se aplică pe loc, fără repornire
+pub fn set_language(ui: &AppWindow, lang: &str) {
+    desktop::set_translations(lang);
+    let tr = I18n::new(lang);
+    apply_bp_texts(ui, &tr);
+    let d = ui.global::<Desk>();
+    d.set_lang_gen(d.get_lang_gen() + 1);
+    with_state(|state| {
+        state.tr = tr;
+        state.lang = lang.to_string();
+        rebuild_rows_in(ui, state, false, None);
+        desktop::refresh_in(ui, state);
+    });
+}
+
 fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Option<usize>) {
     let focused = selected_entry(state).filter(|_| !reset).map(|e| match e {
         Entry::Game(gi) => format!("g:{}", state.games[gi].id),
@@ -2456,28 +2497,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Some(mono) = system_mono_font() {
         ui.global::<Theme>().set_mono_font(mono.into());
     }
-    ui.set_search_label(tr.t("bp.search.trigger").into());
-    ui.set_settings_label(tr.t("bp.settings.btn").into());
-    ui.set_exit_label(tr.t("bp.exit").into());
-    ui.set_hint_launch(tr.t("bp.hint.launch").into());
-    ui.set_hint_back(tr.t("bp.hint.back").into());
-    ui.set_hint_details(tr.t("bp.hint.details").into());
-    ui.set_hint_search(tr.t("bp.hint.search").into());
-    ui.set_hint_nav(tr.t("bp.hint.nav").into());
-    ui.set_hint_select(tr.t("bp.hint.select").into());
-    ui.set_hint_back_only(tr.t("bp.hint.back").into());
-    ui.set_hint_change(tr.t("bp.hint.change_runner").into());
-    ui.set_hint_toggle(tr.t("bp.hint.toggle_apply").into());
-    ui.set_keyboard_help(tr.t("bp.keyboard_help").into());
-    ui.set_osk_placeholder(tr.t("bp.search.placeholder").into());
-    ui.set_osk_clear_label(tr.t("bp.search.clear").into());
-    ui.set_osk_done_label(tr.t("bp.search.done").into());
-    ui.set_osk_hint_type(tr.t("bp.osk.type").into());
-    ui.set_osk_hint_backspace(tr.t("bp.osk.backspace").into());
-    ui.set_osk_hint_space(tr.t("bp.osk.space").into());
-    ui.set_osk_hint_close(tr.t("bp.osk.close").into());
-    ui.set_osk_help(tr.t("bp.osk.help").into());
-    ui.set_hint_adjust(tr.t("bp.hint.adjust").into());
+    apply_bp_texts(&ui, &tr);
     ui.set_net_name("…".into());
 
     let (cover_tx, cover_rx) = mpsc::channel::<Job>();

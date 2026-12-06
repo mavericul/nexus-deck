@@ -261,7 +261,12 @@ export struct DChip {
 
 export global Desk {
     in-out property <bool> active: true;
-    pure callback t(string) -> string;
+    pure callback tx(string) -> string;
+    // crește la schimbarea limbii: textele care trec prin t() se reevaluează pe loc
+    in-out property <int> lang-gen;
+    public pure function t(key: string) -> string {
+        return lang-gen >= 0 ? tx(key) : key;
+    }
 
     // Bara de sus
     in property <string> version: "v1.7.3";
