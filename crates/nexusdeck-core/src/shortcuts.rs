@@ -28,7 +28,7 @@ pub fn valid_game_id(id: &str) -> bool {
 }
 
 /// Executabilul care trebuie pornit: AppImage-ul (dacă rulăm din unul), altfel binarul curent.
-fn launcher_exe() -> Result<PathBuf, String> {
+pub fn launcher_exe() -> Result<PathBuf, String> {
     if let Ok(appimage) = std::env::var("APPIMAGE") {
         let p = PathBuf::from(appimage);
         if p.is_file() {

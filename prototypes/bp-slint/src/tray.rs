@@ -67,7 +67,8 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
             _ => Ok(()),
         };
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Din AppImage: calea AppImage-ului, nu a binarului din montarea temporară
+    let exe = nexusdeck_core::shortcuts::launcher_exe()?;
     let exe = exe.to_string_lossy();
     // Spațiile din cale trebuie puse între ghilimele în Exec
     let exe = if exe.contains(' ') { format!("\"{exe}\"") } else { exe.into_owned() };

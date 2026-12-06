@@ -27,7 +27,7 @@ jobs:
         working-directory: /
         run: |
           pacman -Syu --noconfirm --needed base-devel git rustup gtk3 libayatana-appindicator \
-            fontconfig freetype2 libxkbcommon wayland libglvnd systemd-libs
+            fontconfig freetype2 libxkbcommon wayland libglvnd systemd-libs alsa-lib
           rustup default stable
 
       - uses: actions/checkout@v4
@@ -70,8 +70,8 @@ jobs:
           name: "NexusDeck ${{ github.ref_name }} (native)"
           body: |
             NexusDeck with the native Slint interface (no WebView).
-            Arch / CachyOS: use the PKGBUILD (makepkg -si). Other distributions: extract the
-            archive and run ./nexusdeck.
+            Any distribution: download the AppImage, make it executable (chmod +x) and run it.
+            Arch / CachyOS: use the PKGBUILD (makepkg -si). Or extract the archive and run ./nexusdeck.
           prerelease: ${{ env.PRERELEASE }}
           fail_on_unmatched_files: true
           files: |
@@ -84,4 +84,81 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nexusdeck-linux
+          path: prototypes/bp-slint/dist/
+
+  # AppImage: construit pe Ubuntu 22.04 (glibc 2.35), ca să ruleze și pe distribuțiile mai vechi
+  appimage:
+    runs-on: ubuntu-22.04
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: prototypes/bp-slint
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        working-directory: /
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config file libasound2-dev libudev-dev \
+            libgtk-3-dev libayatana-appindicator3-dev libxkbcommon-dev libwayland-dev \
+            libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev libegl1-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check the tag against Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "native-v$VER" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag-ul $GITHUB_REF_NAME nu se potrivește cu versiunea $VER din Cargo.toml"
+            exit 1
+          fi
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package AppImage
+        env:
+          # linuxdeploy rulează fără FUSE în runner
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          curl -fsSL -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          mkdir -p icons dist
+          cp assets/icons/256x256.png icons/nexusdeck.png
+          # Tray-ul încarcă libayatana-appindicator la rulare (dlopen): o includem explicit
+          APPIND=$(find /usr/lib -name 'libayatana-appindicator3.so.1' | head -n1)
+          export LINUXDEPLOY_OUTPUT_VERSION="$VER"
+          ./linuxdeploy --appdir AppDir \
+            --executable target/release/nexusdeck \
+            --desktop-file packaging/nexusdeck.desktop \
+            --icon-file icons/nexusdeck.png \
+            --icon-file assets/icons/nexusdeck.svg \
+            --library "$APPIND" \
+            --output appimage
+          mv NexusDeck-*.AppImage "dist/NexusDeck-$VER-x86_64.AppImage"
+          (cd dist && sha256sum "NexusDeck-$VER-x86_64.AppImage" > "NexusDeck-$VER-x86_64.AppImage.sha256")
+          echo "PRERELEASE=$([[ $VER == *-* ]] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
+          name: "NexusDeck ${{ github.ref_name }} (native)"
+          prerelease: ${{ env.PRERELEASE }}
+          fail_on_unmatched_files: true
+          files: |
+            prototypes/bp-slint/dist/*.AppImage
+            prototypes/bp-slint/dist/*.AppImage.sha256
+
+      - name: Keep the build (manual run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexusdeck-appimage
           path: prototypes/bp-slint/dist/

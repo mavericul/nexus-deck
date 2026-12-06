@@ -459,7 +459,7 @@ pub fn activate(ui: &AppWindow) {
             return;
         }
         "restart_app" => {
-            if let Ok(exe) = std::env::current_exe() {
+            if let Ok(exe) = nexusdeck_core::shortcuts::launcher_exe() {
                 let _ = std::process::Command::new(exe).args(std::env::args().skip(1)).spawn();
             }
             let _ = ui.hide();
