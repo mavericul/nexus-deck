@@ -1,0 +1,186 @@
+// Iconița din tray, ca în aplicație (create_tray din src-tauri): Deschide NexusDeck, Lansare rapidă
+// (primele 6 jocuri instalate după timpul de joc) și Ieșire. Cu „Închide în tray” fereastra doar se
+// ascunde; cu „Pornește în fundal” nici nu apare la pornire. Pe Linux, prin libayatana-appindicator
+// (aceeași ca aplicația), pe un fir GTK separat.
+
+use crate::*;
+
+/// Setările din tray_settings.json (get_tray_settings)
+fn settings() -> (bool, bool) {
+    let v: Value = std::fs::read_to_string(library::config_dir().join("tray_settings.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(Value::Null);
+    (v["close_to_tray"].as_bool().unwrap_or(true), v["start_in_background"].as_bool().unwrap_or(false))
+}
+
+/// tray_quick_launch_entries: (id, titlu)
+fn entries(games: &[Game]) -> Vec<(String, String)> {
+    let mut v: Vec<&Game> = games
+        .iter()
+        .filter(|g| {
+            let exe = g.exe_path.trim();
+            g.hidden != Some(true) && !exe.is_empty() && !exe.starts_with("steam://install/")
+                && g.extra.get("is_installed").and_then(Value::as_bool) != Some(false)
+        })
+        .collect();
+    v.sort_by_cached_key(|g| (std::cmp::Reverse(g.playtime_minutes.unwrap_or(0)), g.title.to_lowercase()));
+    v.into_iter().take(6).map(|g| (g.id.clone(), g.title.clone())).collect()
+}
+
+pub fn available() -> bool {
+    imp::available()
+}
+
+/// La închiderea ferestrei: true = doar se ascunde (rămâne în tray)
+pub fn keep_running() -> bool {
+    imp::available() && settings().0
+}
+
+/// Pornește tray-ul; fereastra apare dacă nu s-a cerut pornirea în fundal (sau tray-ul lipsește)
+pub fn start(ui: &AppWindow, start_hidden_allowed: bool) -> bool {
+    let list = with_state(|s| entries(&s.games)).unwrap_or_default();
+    imp::start(ui, list);
+    // Meniul urmează biblioteca (timpul de joc, jocuri noi / șterse)
+    let weak = ui.as_weak();
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
+        if weak.upgrade().is_some() {
+            if let Some(list) = with_state(|s| entries(&s.games)) {
+                imp::update(list);
+            }
+        }
+    });
+    std::mem::forget(timer);
+    start_hidden_allowed && settings().1
+}
+
+/// Acțiunile din meniu ajung pe firul UI
+fn handle(ui: &AppWindow, id: &str) {
+    match id {
+        "tray_show" => instance::show_window(ui),
+        "tray_quit" => {
+            let _ = ui.hide();
+            let _ = slint::quit_event_loop();
+        }
+        _ => {
+            if let Some(game) = id.strip_prefix("quick_launch:") {
+                instance::launch_by_id(ui, game);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    static AVAILABLE: AtomicBool = AtomicBool::new(false);
+    static LAST: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    static PENDING: Mutex<Option<Vec<(String, String)>>> = Mutex::new(None);
+
+    pub fn available() -> bool {
+        AVAILABLE.load(Ordering::Relaxed)
+    }
+
+    fn build_menu(list: &[(String, String)]) -> Menu {
+        let menu = Menu::new();
+        let quick = Submenu::new("Quick Launch", true);
+        if list.is_empty() {
+            let _ = quick.append(&MenuItem::with_id("tray_empty", "No installed games", false, None));
+        }
+        for (id, title) in list {
+            let _ = quick.append(&MenuItem::with_id(format!("quick_launch:{id}"), title, true, None));
+        }
+        let _ = menu.append(&MenuItem::with_id("tray_show", "Open NexusDeck", true, None));
+        let _ = menu.append(&quick);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&MenuItem::with_id("tray_quit", "Quit NexusDeck", true, None));
+        menu
+    }
+
+    fn icon() -> Option<tray_icon::Icon> {
+        let img = image::load_from_memory(include_bytes!("../../../src-tauri/icons/64x64.png")).ok()?.to_rgba8();
+        let (w, h) = img.dimensions();
+        tray_icon::Icon::from_rgba(img.into_raw(), w, h).ok()
+    }
+
+    pub fn start(ui: &AppWindow, list: Vec<(String, String)>) {
+        let weak = ui.as_weak();
+        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+            let id = e.id().0.clone();
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    handle(&ui, &id);
+                }
+            });
+        }));
+        let weak = ui.as_weak();
+        TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        instance::show_window(&ui);
+                    }
+                });
+            }
+        }));
+        if let Ok(mut l) = LAST.lock() {
+            *l = list.clone();
+        }
+        std::thread::spawn(move || {
+            if gtk::init().is_err() {
+                eprintln!("[bp-slint] tray: GTK nu a pornit");
+                return;
+            }
+            let mut b = TrayIconBuilder::new().with_menu(Box::new(build_menu(&list))).with_tooltip("NexusDeck Game Launcher").with_menu_on_left_click(false);
+            if let Some(i) = icon() {
+                b = b.with_icon(i);
+            }
+            let tray = match b.build() {
+                Ok(t) => t,
+                Err(e) => {
+                    // Ca în aplicație: fără tray, închiderea ferestrei oprește programul
+                    eprintln!("[bp-slint] tray indisponibil: {e}");
+                    return;
+                }
+            };
+            AVAILABLE.store(true, Ordering::Relaxed);
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(1000), move || {
+                if let Some(list) = PENDING.lock().ok().and_then(|mut p| p.take()) {
+                    tray.set_menu(Some(Box::new(build_menu(&list))));
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+            gtk::main();
+        });
+    }
+
+    /// Meniul se reface doar dacă intrările s-au schimbat (apply_tray_entries)
+    pub fn update(list: Vec<(String, String)>) {
+        let Ok(mut last) = LAST.lock() else { return };
+        if *last == list {
+            return;
+        }
+        *last = list.clone();
+        if let Ok(mut p) = PENDING.lock() {
+            *p = Some(list);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod imp {
+    use super::*;
+    pub fn available() -> bool {
+        false
+    }
+    pub fn start(_ui: &AppWindow, _list: Vec<(String, String)>) {}
+    pub fn update(_list: Vec<(String, String)>) {}
+}

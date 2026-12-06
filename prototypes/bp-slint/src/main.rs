@@ -11,9 +11,12 @@ slint::include_modules!();
 
 mod desktop;
 mod installs;
+mod lucide;
+mod instance;
 mod pattern;
 mod quick;
 mod search;
+mod tray;
 mod ui_settings;
 
 use nexusdeck_core::emulation::{self, EmulationOverview};
@@ -1244,6 +1247,7 @@ fn core_events(ui: slint::Weak<AppWindow>) -> Events {
                 }
                 "epic-install-progress" | "gog-install-progress" => installs::on_progress(&ui, &name, &payload),
                 "runner-install-progress" => desktop::runner_progress(&ui, &payload),
+                "gog-cloud-sync" | "epic-cloud-sync" => cloud_sync_toast(&ui, &name, &id, &payload),
                 "game-launch-failed" => {
                     with_state(|s| s.status.remove(&id));
                     refresh_game(&ui, &id);
@@ -1254,6 +1258,31 @@ fn core_events(ui: slint::Weak<AppWindow>) -> Events {
             }
         });
     })
+}
+
+/// gog-cloud-sync / epic-cloud-sync: salvările descărcate la pornire și urcate la închidere
+fn cloud_sync_toast(ui: &AppWindow, name: &str, id: &str, payload: &Value) {
+    let store = if name.starts_with("gog") { "gog" } else { "epic" };
+    let title = with_state(|s| s.game(id).map(|g| g.title.clone())).flatten().unwrap_or_else(|| id.to_string());
+    let upload = payload["direction"].as_str() == Some("upload");
+    let outcome = &payload["outcome"];
+    let (msg, kind, ms) = match outcome.as_str() {
+        Some("downloaded") => (trv(&format!("{store}.saves_downloaded"), &[("title", &title)]), 1, 4000),
+        Some("uploaded") => (trv(&format!("{store}.saves_uploaded"), &[("title", &title)]), 1, 4000),
+        _ => match outcome.get("failed") {
+            Some(err) => {
+                let err = err.as_str().map(str::to_string).unwrap_or_else(|| err.to_string());
+                let key = format!("{store}.saves_{}_failed", if upload { "upload" } else { "download" });
+                (trv(&key, &[("title", &title), ("err", &err)]), 3, 8000)
+            }
+            None => return,
+        },
+    };
+    if desktop::is_active() {
+        desktop::dtoast_for(ui, &msg, kind, ms);
+    } else {
+        toast(ui, &msg);
+    }
 }
 
 fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
@@ -2347,6 +2376,10 @@ fn update_device_status(weak: slint::Weak<AppWindow>) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Rulează deja: îi trimitem cererea (jocul din scurtătură sau „arată fereastra”) și ieșim
+    if instance::forward() {
+        return Ok(());
+    }
     let windowed = std::env::args().any(|a| a == "--windowed");
     // Pornește în vederea desktop, ca aplicația; --bp deschide direct Big Picture
     let start_bp = std::env::args().any(|a| a == "--bp");
@@ -2482,6 +2515,23 @@ fn main() -> Result<(), slint::PlatformError> {
         desktop::startup(&ui);
     }
     desktop::check_epic_updates(&ui);
+    instance::listen(&ui);
+    instance::pending_launch(&ui);
+    {
+        // Ca în aplicație: actualizările GOG la 10 s după pornire
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_secs(10), move || {
+            if let Some(ui) = weak.upgrade() {
+                desktop::check_gog_updates(&ui);
+            }
+        });
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
+            if let Some(ui) = weak.upgrade() {
+                desktop::enrich(&ui);
+            }
+        });
+    }
     if demo {
         toast(&ui, "No NexusDeck library found: showing demo games");
     }
@@ -2700,5 +2750,28 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    ui.run()
+    // Tray-ul: la închidere fereastra doar se ascunde dacă „Închide în tray” e activ
+    ui.window().on_close_requested(|| {
+        if !tray::keep_running() {
+            let _ = slint::quit_event_loop();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+    let hidden = tray::start(&ui, !start_bp);
+    if hidden {
+        // Pornește în fundal doar dacă tray-ul chiar a apărut; altfel fereastra se arată
+        let weak = ui.as_weak();
+        Timer::single_shot(Duration::from_millis(1500), move || {
+            if let Some(ui) = weak.upgrade() {
+                if !tray::available() {
+                    instance::show_window(&ui);
+                }
+            }
+        });
+    } else {
+        ui.show()?;
+    }
+    let res = slint::run_event_loop_until_quit();
+    instance::cleanup();
+    res
 }

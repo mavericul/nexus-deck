@@ -3,6 +3,7 @@
 // Datele vin din Rust prin globalul Desk; textele prin Desk.t(cheie), din aceleași traduceri.
 
 import { Theme, Icon, Logo } from "common.slint";
+import { ListView } from "std-widgets.slint";
 
 export struct DCard {
     id: string,
@@ -374,7 +375,6 @@ export global Desk {
     callback page-back();
     callback page-range(int);
     callback page-folder();
-    callback page-more();
     callback about-open();
     callback backup-create();
     callback backup-restore(string);
@@ -521,6 +521,13 @@ export global Desk {
     in property <bool> tc-custom-pattern;
     in property <[TcIcon]> tc-slots;
     in property <[[TcIcon]]> tc-sugg;
+    // Browserul de iconițe: categoria, căutarea și câte iconițe s-au găsit
+    in property <[string]> tc-icon-cats;
+    in-out property <int> tc-icon-cat-index;
+    in-out property <string> tc-icon-query;
+    in property <string> tc-icon-count;
+    // Crește la fiecare categorie / căutare nouă: grila revine sus
+    in property <int> tc-browser-gen;
     in property <bool> tc-dirty;
     in-out property <bool> tc-wheel-open;
     in property <int> tc-wheel-index;
@@ -585,6 +592,13 @@ export global Desk {
     in property <string> confirm-ok;
     in property <bool> confirm-danger;
     callback confirm-done(bool);
+
+    // Cardul pentru o versiune nouă GE-Proton (#ge-update-card)
+    in property <bool> ge-open;
+    in property <string> ge-title;
+    in property <string> ge-desc;
+    in-out property <bool> ge-make-default: true;
+    callback ge-action(string);
 
     // Notificările (showToast): 0 info, 1 succes, 2 eroare, 3 avertisment
     in property <string> toast;
@@ -4800,14 +4814,32 @@ export component DesktopView inherits Rectangle {
                                                     padding-right: 6px;
                                                     spacing: 8px;
                                                     if sl.on: VerticalLayout { alignment: center; Icon { source: sl.img; tint: Theme.accent2; size: 16px; } }
-                                                    Text {
-                                                        text: sl.on ? sl.name : Desk.t("theme.icons_optional");
-                                                        color: sl.on ? tcm.strong : tcm.muted;
-                                                        font-family: sl.on ? Theme.mono-font : "";
-                                                        font-size: 11px;
-                                                        vertical-alignment: center;
+                                                    Rectangle {
                                                         horizontal-stretch: 1;
-                                                        overflow: elide;
+                                                        clip: true;
+                                                        if sit.text == "": Text {
+                                                            x: 0;
+                                                            width: parent.width;
+                                                            text: k == 0 ? "gamepad-2" : Desk.t("theme.icons_optional");
+                                                            color: tcm.muted;
+                                                            font-size: 11px;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                        sit := TextInput {
+                                                            x: 0;
+                                                            width: max(parent.width, self.preferred-width + 2px);
+                                                            text: sl.name;
+                                                            color: tcm.strong;
+                                                            font-family: Theme.mono-font;
+                                                            font-size: 11px;
+                                                            vertical-alignment: center;
+                                                            single-line: true;
+                                                            accepted => { Desk.tc-action("icon-set:" + k + ":" + self.text); }
+                                                            changed has-focus => {
+                                                                if (!self.has-focus && self.text != sl.name) { Desk.tc-action("icon-set:" + k + ":" + self.text); }
+                                                            }
+                                                        }
                                                     }
                                                     if sl.removable: VerticalLayout {
                                                         alignment: center;
@@ -4824,22 +4856,62 @@ export component DesktopView inherits Rectangle {
                                                 }
                                             }
                                         }
-                                        Text { text: Desk.t("theme.icons_suggestions"); color: tcm.muted; font-size: 11px; font-weight: 600; }
-                                        for srow in Desk.tc-sugg: HorizontalLayout {
-                                            spacing: 6px;
-                                            alignment: start;
-                                            for ic in srow: Rectangle {
-                                                width: 34px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Rectangle {
+                                                preferred-width: 0px;
+                                                horizontal-stretch: 1;
                                                 height: 34px;
-                                                border-radius: 8px;
-                                                visible: ic.name != "";
-                                                background: ic.on ? Theme.accent.with-alpha(0.2) : sga.has-hover ? Theme.bg2 : Theme.bg.with-alpha(0.5);
-                                                border-width: 1px;
-                                                border-color: ic.on ? Theme.accent : Theme.border;
-                                                Icon { source: ic.img; tint: ic.on ? Theme.accent : Theme.text2; size: 16px; }
-                                                sga := TouchArea { mouse-cursor: pointer; clicked => { Desk.tc-action("icon:" + ic.name); } }
+                                                DSelect {
+                                                    height: 34px;
+                                                    options: Desk.tc-icon-cats;
+                                                    index <=> Desk.tc-icon-cat-index;
+                                                    picked(i) => { Desk.tc-action("icon-cat:" + i); }
+                                                }
+                                            }
+                                            Rectangle {
+                                                preferred-width: 0px;
+                                                horizontal-stretch: 1;
+                                                height: 34px;
+                                                Field {
+                                                    height: 34px;
+                                                    mono: false;
+                                                    text <=> Desk.tc-icon-query;
+                                                    placeholder: Desk.t("theme.icons_search");
+                                                    edited => { tib-timer.running = false; tib-timer.running = true; }
+                                                    accepted => { Desk.tc-action("icon-search"); }
+                                                }
                                             }
                                         }
+                                        // Căutarea pornește la 120 ms după ultima tastă, ca în aplicație
+                                        tib-timer := Timer {
+                                            interval: 120ms;
+                                            running: false;
+                                            triggered => { self.running = false; Desk.tc-action("icon-search"); }
+                                        }
+                                        tib := ListView {
+                                            property <int> gen: Desk.tc-browser-gen;
+                                            changed gen => { self.content-y = 0; }
+                                            height: min(228px, Desk.tc-sugg.length * 38px);
+                                            for srow in Desk.tc-sugg: HorizontalLayout {
+                                                height: 38px;
+                                                padding-bottom: 6px;
+                                                spacing: 6px;
+                                                alignment: start;
+                                                for ic in srow: Rectangle {
+                                                    width: 32px;
+                                                    height: 32px;
+                                                    border-radius: 8px;
+                                                    visible: ic.name != "";
+                                                    background: ic.on ? Theme.accent.with-alpha(0.2) : sga.has-hover ? Theme.bg2 : Theme.bg.with-alpha(0.5);
+                                                    border-width: ic.on ? 2px : 1px;
+                                                    border-color: ic.on ? Theme.accent : sga.has-hover ? Theme.text2.with-alpha(0.5) : Theme.border;
+                                                    Icon { source: ic.img; tint: ic.on ? Theme.accent : Theme.text2; size: 16px; }
+                                                    sga := TouchArea { mouse-cursor: pointer; clicked => { Desk.tc-action("icon:" + ic.name); } }
+                                                }
+                                            }
+                                        }
+                                        Text { text: Desk.tc-icon-count; color: tcm.muted; font-size: 10px; }
                                     }
                                 }
                             }
@@ -6004,6 +6076,75 @@ export component DesktopView inherits Rectangle {
                         text: Desk.confirm-ok;
                         clicked => { Desk.confirm-done(true); }
                     }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ GE-Proton nou (dreapta-jos)
+    if Desk.ge-open: Rectangle {
+        width: 320px;
+        height: gel.preferred-height;
+        x: root.width - 20px - self.width;
+        y: root.height - 20px - self.height;
+        border-radius: 16px;
+        background: Theme.bg2.with-alpha(0.97);
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.45);
+        drop-shadow-offset-y: 25px;
+        drop-shadow-blur: 50px;
+        drop-shadow-color: #00000059;
+        TouchArea { }
+        gel := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 36px; height: 36px; border-radius: 12px;
+                        background: Theme.accent.with-alpha(0.16);
+                        Icon { source: @image-url("icons/cpu.svg"); tint: Theme.accent; size: 18px; }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { text: Desk.ge-title; color: #ffffff; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                    Text { text: Desk.ge-desc; color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 16px; height: 16px;
+                        Icon { source: @image-url("icons/x.svg"); tint: gex.has-hover ? #ffffff : #64748b; size: 16px; }
+                        gex := TouchArea { mouse-cursor: pointer; clicked => { Desk.ge-action("close"); } }
+                    }
+                }
+            }
+            Rectangle {
+                height: gemd.preferred-height;
+                gemd := HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: start;
+                        padding-top: 2px;
+                        Rectangle { width: 16px; height: 16px; CheckBox { checked: Desk.ge-make-default; on-color: Theme.accent; } }
+                    }
+                    Text { text: Desk.t("ge.make_default"); color: #cbd5e1; font-size: 11px; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { Desk.ge-make-default = !Desk.ge-make-default; } }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ModalButton { h: 30px; radius: 8px; pad-x: 12px; text: Desk.t("ge.later"); clicked => { Desk.ge-action("skip"); } }
+                ModalButton {
+                    h: 30px; radius: 8px; pad-x: 14px; kind: 1;
+                    has-icon: true; icon: @image-url("icons/download.svg");
+                    text: Desk.t("ge.install");
+                    clicked => { Desk.ge-action("install"); }
                 }
             }
         }

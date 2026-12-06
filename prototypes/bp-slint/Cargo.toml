@@ -19,6 +19,11 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 nexusdeck-core = { path = "../../crates/nexusdeck-core" }
 
+# Iconița din tray, ca în aplicație (aceeași bibliotecă pe care o folosește Tauri)
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.25", default-features = false, features = ["libappindicator"] }
+gtk = "0.18"
+
 [build-dependencies]
 slint-build = "1.19"
 

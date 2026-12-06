@@ -33,6 +33,7 @@ cargo run --release                           # vederea desktop, în fereastră
 cargo run --release -- --bp                   # direct în Big Picture (ecran complet)
 cargo run --release -- --bp --windowed        # Big Picture în fereastră
 cargo run --release -- --theme emerald-matrix --lang ro
+cargo run --release -- --launch steam_570          # pornește un joc (ca scurtăturile aplicației)
 ```
 
 `--theme` primește ID-ul unui preset (`nexus-default`, `cyber-crimson`, `emerald-matrix`,
@@ -99,8 +100,9 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
 - **Theme Centre**: galeria (preseturile și temele salvate, cu personalizarea și ștergerea lor),
   Studio-ul (previzualizarea live, numele, contrastul, culorile cu roata de culori, pattern-ul
   de fundal și iconițele lui), importul / exportul .json (exportul ajunge în Descărcări). Tema se
-  aplică pe loc și se salvează în setările aplicației, la fel ca temele personalizate. Pentru
-  iconițele pattern-ului sunt doar sugestiile; căutarea în toate iconițele lucide rămâne în aplicație.
+  aplică pe loc și se salvează în setările aplicației, la fel ca temele personalizate. Iconițele
+  pattern-ului se aleg din toate iconițele lucide (categorii, căutare după nume sau etichete) sau
+  se tastează în cele 3 sloturi; datele sunt în `ui/lucide.txt`, generat din fișierele aplicației.
 - **Descărcările** (jos în bara laterală): progresul, viteza și ETA-ul, pauza / reluarea
   descărcărilor Epic (pauza rămâne salvată și după repornire, ca în aplicație), anularea și coada
   (Epic + GOG, una câte una, cel mult 3). La un joc Epic, Instalează deschide întâi fereastra cu
@@ -110,6 +112,16 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
   pachetele bifate prin managerul distribuției sau dă comanda pentru terminal.
 - **Tux Runner**: 5 clicuri rapide pe logo deschid mini-jocul (Space / săgeata sus / clic pentru
   săritură); recordul se păstrează în setările aplicației, același ca în aplicație.
+- **Cardul GE-Proton** (dreapta-jos): la 15 s după pornire, cel mult o dată la 6 ore, anunță o
+  versiune nouă; „Sari peste versiune” sau Instalează (opțional devine runner-ul implicit și mută pe
+  el jocurile care foloseau runner-ul implicit vechi). Se oprește din Configurare Launcher.
+- **La pornire, ca în aplicație**: actualizările GOG (la 10 s), numele jocurilor Steam rămase
+  „Steam Game 123” și ratingurile ProtonDB; mesajele de sincronizare cloud GOG / Epic ale salvărilor.
+- **O singură instanță și scurtăturile**: `--launch <id>` pornește jocul; dacă prototipul rulează
+  deja, a doua pornire îi trimite doar cererea (sau îi aduce fereastra în față).
+- **Tray-ul** (Linux, libayatana-appindicator, ca aplicația): Deschide NexusDeck, Lansare rapidă
+  (primele 6 jocuri după timpul de joc), Ieșire; „Închide în tray” și „Pornește în fundal” din
+  Configurare Launcher sunt respectate.
 - Toată vederea desktop e acum în prototip; din aplicație lipsesc doar actualizările aplicației
   (un toast spune asta).
 

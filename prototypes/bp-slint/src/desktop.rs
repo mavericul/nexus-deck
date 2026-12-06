@@ -1034,10 +1034,8 @@ pub fn wire(ui: &AppWindow) {
     on!(on_backup_create, |ui| backup_create(&ui));
     on!(on_backup_restore, |ui, id| backup_restore(&ui, &id));
     on!(on_big_picture, |ui| enter_big_picture(&ui));
-    // Încă în aplicație: setările jocului, ștergerea, meniul „…”, Add Game, Theme Centre, paginile de administrare
     on!(on_game_settings, |ui, id| gamecfg::open(&ui, Some(&id)));
     on!(on_remove, |ui, id| open_remove(&ui, &id));
-    on!(on_page_more, |ui| later(&ui));
     on!(on_add_game, |ui, install| if install { gamecfg::wizard_open(&ui) } else { gamecfg::open(&ui, None) });
     on!(on_gm_action, |ui, a| gamecfg::action(&ui, &a));
     on!(on_gm_row_remove, |ui, kind, i| gamecfg::row_remove(&ui, &kind, i));
@@ -1056,6 +1054,7 @@ pub fn wire(ui: &AppWindow) {
         _ => later(&ui),
     });
     on!(on_emu_action, |ui, a| emus::action(&ui, &a));
+    on!(on_ge_action, |ui, a| runmgr::ge_action(&ui, &a));
     on!(on_rm_action, |ui, a| runmgr::action(&ui, &a));
     on!(on_dash_action, |ui, a| dash::action(&ui, &a));
     on!(on_cfg_action, |ui, a| cfg::action(&ui, &a));
@@ -1087,7 +1086,7 @@ pub fn dtoast(ui: &AppWindow, text: &str, kind: i32) {
     dtoast_for(ui, text, kind, 4000);
 }
 
-fn dtoast_for(ui: &AppWindow, text: &str, kind: i32, ms: u64) {
+pub fn dtoast_for(ui: &AppWindow, text: &str, kind: i32, ms: u64) {
     let d = ui.global::<Desk>();
     d.set_toast(text.into());
     d.set_toast_kind(kind);
@@ -1250,6 +1249,7 @@ fn make_shortcut(ui: &AppWindow, g: Game, steam: bool) {
 /// La pornirea în vederea desktop (asistentul de dependențe, ca în aplicație)
 pub fn startup(ui: &AppWindow) {
     deps::startup(ui);
+    runmgr::ge_startup(ui);
 }
 
 /// #sidebar-download-box: descărcarea în curs (sau cea Epic pusă pe pauză) și coada
@@ -1706,6 +1706,173 @@ fn fetch_cover(ui: &AppWindow, g: Game) {
 /// runner-install-progress (Runner Manager)
 pub fn runner_progress(ui: &AppWindow, payload: &Value) {
     runmgr::on_progress(ui, payload);
+}
+
+/// checkGogUpdates: versiunea instalatorului de acum față de cea instalată prin NexusDeck.
+/// La primul control versiunea doar se notează (jocurile instalate înainte n-o aveau).
+pub fn check_gog_updates(ui: &AppWindow) {
+    let Some((candidates, demo)) = with_state(|s| {
+        let c: Vec<(String, String, String, String)> = s
+            .games
+            .iter()
+            .filter(|g| {
+                g.id.starts_with("gog_") && g.is_installed() && g.extra.get("gog_heroic").and_then(Value::as_bool) != Some(true)
+                    && !crate::extra_str(g, "gog_install_path").is_empty()
+            })
+            .map(|g| {
+                let pid = Some(crate::extra_str(g, "gog_product_id")).filter(|p| !p.is_empty()).map(str::to_string).unwrap_or_else(|| g.id.trim_start_matches("gog_").to_string());
+                let platform = Some(crate::extra_str(g, "gog_platform")).filter(|p| !p.is_empty()).unwrap_or("windows").to_string();
+                (g.id.clone(), pid, platform, crate::extra_str(g, "gog_version").to_string())
+            })
+            .collect();
+        (c, s.demo)
+    }) else {
+        return;
+    };
+    if candidates.is_empty() || demo {
+        return;
+    }
+    let query: Vec<(String, String)> = candidates.iter().map(|c| (c.1.clone(), c.2.clone())).collect();
+    stores::bg(
+        ui,
+        move || nexusdeck_core::events::block_on(nexusdeck_core::gog::installer_versions(&nexusdeck_core::http::api_client(), query)),
+        move |ui, res| {
+            let Ok(versions) = res else { return };
+            let mut found = 0;
+            let mut first_seen: Vec<(String, String)> = Vec::new();
+            with_state(|s| {
+                for (id, pid, _, installed) in &candidates {
+                    let Some(available) = versions.get(pid) else { continue };
+                    if installed.is_empty() {
+                        first_seen.push((id.clone(), available.clone()));
+                    } else if installed != available {
+                        s.desk.updates.insert(id.clone());
+                        found += 1;
+                    } else {
+                        s.desk.updates.remove(id);
+                    }
+                }
+            });
+            if !first_seen.is_empty() {
+                stores::mutate_library(move |games| {
+                    for (id, v) in &first_seen {
+                        if let Some(g) = games.iter_mut().find(|g| &g.id == id) {
+                            g.extra.insert("gog_version".into(), json!(v));
+                        }
+                    }
+                });
+            }
+            refresh(ui);
+            if found > 0 {
+                dtoast(ui, &tv("gog.updates_found", &[("count", &found.to_string())]), 0);
+            }
+        },
+    );
+}
+
+/// isToolOrRuntime din aplicație (lista completă, pentru ProtonDB)
+fn tool_or_runtime(title: &str) -> bool {
+    let lower = title.to_lowercase();
+    lower.is_empty()
+        || lower.starts_with("steam game ")
+        || [
+            "steamworks", "source sdk", "spacewar", "steam community", "steamvr", "proton", "steam linux runtime",
+            "dedicated server", "soundtrack", "bonus content", "benchmark", "editor", "redistributables", "steam client",
+        ]
+        .iter()
+        .any(|k| lower.contains(k))
+}
+
+/// enrichSteamTitles + enrichProtonDbRatings: la 1,5 s după pornire
+pub fn enrich(ui: &AppWindow) {
+    if with_state(|s| s.demo).unwrap_or(true) {
+        return;
+    }
+    enrich_steam_titles(ui);
+}
+
+fn steam_game_placeholder(title: &str) -> bool {
+    title.strip_prefix("Steam Game ").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn enrich_steam_titles(ui: &AppWindow) {
+    let ids: Vec<String> = with_state(|s| s.games.iter().filter(|g| steam_game_placeholder(&g.title)).map(|g| g.id.trim_start_matches("steam_").to_string()).collect()).unwrap_or_default();
+    if ids.is_empty() {
+        return enrich_protondb(ui);
+    }
+    dtoast(ui, &tv("toast.steam_fetching_titles", &[("count", &ids.len().to_string())]), 0);
+    stores::bg(ui, move || nexusdeck_core::events::block_on(metadata::resolve_steam_titles(ids)), |ui, res| {
+        if let Ok(map) = res {
+            let map = std::sync::Arc::new(map);
+            let n = stores::mutate_library(move |games| {
+                let mut n = 0;
+                for g in games.iter_mut().filter(|g| steam_game_placeholder(&g.title)) {
+                    let Some(info) = map.get(g.id.trim_start_matches("steam_")) else { continue };
+                    g.title = info.name.clone();
+                    if g.cover_url.as_deref().unwrap_or("").is_empty() {
+                        if let Some(c) = &info.cover_url {
+                            g.cover_url = Some(c.clone());
+                        }
+                    }
+                    n += 1;
+                }
+                n
+            })
+            .unwrap_or(0);
+            if n > 0 {
+                refresh(ui);
+                dtoast(ui, &tv("toast.steam_updated_titles", &[("count", &n.to_string())]), 1);
+            }
+        }
+        enrich_protondb(ui);
+    });
+}
+
+fn enrich_protondb(ui: &AppWindow) {
+    if cfg!(windows) {
+        return;
+    }
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    const RECHECK: u64 = 7 * 24 * 3600;
+    let req: Vec<metadata::ProtonDbRatingRequest> = with_state(|s| {
+        s.games
+            .iter()
+            .filter(|g| {
+                let tier = g.protondb_tier.as_deref().unwrap_or("");
+                (tier.is_empty() || (tier == "none" && now.saturating_sub(g.protondb_updated_at.unwrap_or(0)) > RECHECK))
+                    && !tool_or_runtime(&g.title)
+                    && (g.id.starts_with("steam_") || matches!(crate::source_tag(g), "STEAM" | "EPIC" | "GOG" | "LUTRIS"))
+            })
+            .map(|g| metadata::ProtonDbRatingRequest {
+                id: g.id.clone(),
+                title: g.title.clone(),
+                app_id: if g.id.starts_with("steam_") { Some(g.id.trim_start_matches("steam_").to_string()) } else { g.steam_app_id.clone() },
+            })
+            .collect()
+    })
+    .unwrap_or_default();
+    if req.is_empty() {
+        return;
+    }
+    stores::bg(ui, move || nexusdeck_core::events::block_on(metadata::fetch_protondb_ratings(req)), move |ui, res| {
+        let Ok(map) = res else { return };
+        if map.is_empty() {
+            return;
+        }
+        let map = std::sync::Arc::new(map);
+        stores::mutate_library(move |games| {
+            for g in games.iter_mut() {
+                let Some(info) = map.get(&g.id) else { continue };
+                if let Some(a) = &info.app_id {
+                    g.steam_app_id = Some(a.clone());
+                }
+                // Fără date: "none" (fără badge), reîncercat după 7 zile
+                g.protondb_tier = Some(info.tier.clone().unwrap_or_else(|| "none".into()));
+                g.protondb_updated_at = Some(now);
+            }
+        });
+        refresh(ui);
+    });
 }
 
 pub fn check_epic_updates(ui: &AppWindow) {

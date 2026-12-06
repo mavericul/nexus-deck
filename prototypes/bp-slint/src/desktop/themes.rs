@@ -45,6 +45,11 @@ pub struct TcUi {
     /// Câmpul de culoare deschis în roata de culori și valoarea ei HSV
     wheel: Option<usize>,
     hsv: (f32, f32, f32),
+    /// Browserul de iconițe: categoria ("popular", "all" sau un id) și căutarea
+    icon_cat: String,
+    icon_query: String,
+    /// Grila desenată ultima dată (categorie|căutare), ca s-o refacem doar la nevoie
+    icon_key: String,
 }
 
 fn default_cfg() -> Value {
@@ -94,7 +99,7 @@ fn sanitize_icons(v: Option<&Value>) -> Vec<String> {
     for x in v.and_then(|v| v.as_array()).into_iter().flatten() {
         let Some(n) = x.as_str() else { continue };
         let n = n.trim().to_lowercase();
-        if !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !out.contains(&n) {
+        if !n.is_empty() && crate::lucide::exists(&n) && !out.contains(&n) {
             out.push(n);
         }
         if out.len() == MAX_ICONS {
@@ -209,8 +214,49 @@ fn wheel_image() -> Image {
 }
 
 fn icon_image(name: &str) -> Image {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/icons").join(format!("{name}.svg"));
-    Image::load_from_path(&path).unwrap_or_default()
+    crate::lucide::image(name)
+}
+
+/// Câte iconițe pe rând în browser (flex-wrap din aplicație, pe lățimea panoului)
+const BROWSER_COLS: usize = 15;
+
+/// renderIconBrowser: lista de categorii, grila (rânduri) și numărul de iconițe
+fn render_browser(ui: &AppWindow, force: bool) {
+    let d = ui.global::<Desk>();
+    let Some((cat, query, icons, last)) = with_state(|st| {
+        let t = &mut st.desk.tc;
+        if t.icon_cat.is_empty() {
+            t.icon_cat = "popular".into();
+        }
+        (t.icon_cat.clone(), t.icon_query.clone(), t.icons.clone(), t.icon_key.clone())
+    }) else {
+        return;
+    };
+    let cats = crate::lucide::categories();
+    if d.get_tc_icon_cats().row_count() == 0 {
+        let mut opts = vec![t("theme.icons_popular"), t("theme.icons_all")];
+        opts.extend(cats.iter().map(|c| format!("{} ({})", c.1, c.2)));
+        d.set_tc_icon_cats(strings(opts));
+    }
+    let idx = match cat.as_str() {
+        "popular" => 0,
+        "all" => 1,
+        id => cats.iter().position(|c| c.0 == id).map(|i| i as i32 + 2).unwrap_or(0),
+    };
+    d.set_tc_icon_cat_index(idx);
+    let key = format!("{cat}|{}", query.trim().to_lowercase());
+    let names = crate::lucide::browse(&cat, &query, &SUGGESTIONS);
+    let items: Vec<TcIcon> = names
+        .iter()
+        .map(|n| TcIcon { name: (*n).into(), img: icon_image(n), on: icons.iter().any(|i| i == n), removable: false })
+        .collect();
+    d.set_tc_icon_count(if names.is_empty() { t("theme.icons_none_found") } else { tv("theme.icons_count", &[("count", &names.len().to_string())]) }.into());
+    let grid: Vec<ModelRc<TcIcon>> = rows(items, BROWSER_COLS, TcIcon::default()).into_iter().map(|r| ModelRc::new(VecModel::from(r))).collect();
+    d.set_tc_sugg(ModelRc::new(VecModel::from(grid)));
+    if force || key != last {
+        d.set_tc_browser_gen(d.get_tc_browser_gen() + 1);
+    }
+    with_state(|st| st.desk.tc.icon_key = key);
 }
 
 fn color(hex: &str) -> slint::Color {
@@ -414,13 +460,9 @@ fn push_studio(ui: &AppWindow) {
         })
         .collect();
     d.set_tc_slots(ModelRc::new(VecModel::from(slots)));
-    let sugg: Vec<TcIcon> = SUGGESTIONS
-        .iter()
-        .map(|n| TcIcon { name: (*n).into(), img: icon_image(n), on: icons.iter().any(|i| i == n), removable: false })
-        .collect();
-    d.set_tc_sugg(ModelRc::new(VecModel::from(
-        rows(sugg, 14, TcIcon::default()).into_iter().map(|r| ModelRc::new(VecModel::from(r))).collect::<Vec<_>>(),
-    )));
+    if pattern == CUSTOM_KEY {
+        render_browser(ui, false);
+    }
     d.set_tc_dirty(dirty);
     d.set_tc_wheel_open(wheel.is_some());
     if let Some(i) = wheel {
@@ -586,6 +628,48 @@ pub fn action(ui: &AppWindow, action: &str) {
                     icons.push(arg.to_string());
                 } else {
                     icons[MAX_ICONS - 1] = arg.to_string();
+                }
+            });
+            changed(ui);
+        }
+        // Categoria și căutarea din browserul de iconițe
+        "icon-cat" => {
+            let i: usize = arg.parse().unwrap_or(0);
+            let id = match i {
+                0 => "popular".to_string(),
+                1 => "all".to_string(),
+                n => crate::lucide::categories().get(n - 2).map(|c| c.0.to_string()).unwrap_or_else(|| "popular".into()),
+            };
+            with_state(|st| st.desk.tc.icon_cat = id);
+            render_browser(ui, true);
+        }
+        "icon-search" => {
+            let q = d.get_tc_icon_query().to_string();
+            with_state(|st| st.desk.tc.icon_query = q);
+            render_browser(ui, true);
+        }
+        // Numele tastat într-un slot (iconițele de pe lucide.dev)
+        "icon-set" => {
+            let (i, name) = arg.split_once(':').unwrap_or((arg, ""));
+            let i: usize = i.parse().unwrap_or(99);
+            let name = name.trim().to_lowercase();
+            if !name.is_empty() && !crate::lucide::exists(&name) {
+                dtoast(ui, &tv("toast.icon_not_found", &[("name", &name)]), 3);
+                push_studio(ui);
+                return;
+            }
+            with_state(|st| {
+                let icons = &mut st.desk.tc.icons;
+                if name.is_empty() {
+                    if i < icons.len() && icons.len() > 1 {
+                        icons.remove(i);
+                    }
+                } else if let Some(p) = icons.iter().position(|x| *x == name) {
+                    let _ = p;
+                } else if i < icons.len() {
+                    icons[i] = name.clone();
+                } else if icons.len() < MAX_ICONS {
+                    icons.push(name.clone());
                 }
             });
             changed(ui);

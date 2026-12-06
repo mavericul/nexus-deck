@@ -10,6 +10,10 @@ pub struct RunMgr {
     installing: Option<String>,
     /// Căile runner-elor din lista „Implicit” (după „Auto”)
     paths: Vec<String>,
+    /// Release-ul din cardul GE-Proton (geUpdateRelease)
+    ge: Option<AvailableRunnerRelease>,
+    /// După instalarea din card: (tag, asset, vechiul runner implicit), ca să devină implicit
+    ge_default: Option<(String, String, String)>,
 }
 
 const DEFAULT_KEY: &str = "nexus_default_runner";
@@ -181,6 +185,10 @@ fn install(ui: &AppWindow, tag: String) {
             match res {
                 Ok(msg) => {
                     dtoast(ui, &msg, 1);
+                    let pending = with_state(|s| s.desk.rm.ge_default.take().filter(|p| p.0 == tag)).flatten();
+                    if let Some((tag, asset, old)) = pending {
+                        make_default(ui, tag, asset, old);
+                    }
                     with_state(|s| {
                         if let Some(r) = s.desk.rm.online.iter_mut().find(|r| r.tag_name == tag) {
                             r.installed = true;
@@ -208,4 +216,147 @@ pub fn on_progress(ui: &AppWindow, payload: &Value) {
             d.set_rm_banner(msg.into());
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cardul pentru o versiune nouă GE-Proton (checkGeProtonUpdate din main.js)
+// ---------------------------------------------------------------------------------------------
+
+const GE_LAST: &str = "nexus_ge_last_check";
+const GE_PENDING: &str = "nexus_ge_pending";
+const GE_SKIPPED: &str = "nexus_ge_skipped";
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn rel_to_json(r: &AvailableRunnerRelease) -> Value {
+    json!({
+        "tag_name": r.tag_name, "published_at": r.published_at, "download_url": r.download_url,
+        "asset_name": r.asset_name, "size_mb": r.size_mb, "installed": r.installed,
+    })
+}
+
+fn rel_from_json(v: &Value) -> Option<AvailableRunnerRelease> {
+    Some(AvailableRunnerRelease {
+        tag_name: v["tag_name"].as_str()?.to_string(),
+        published_at: v["published_at"].as_str().unwrap_or("").to_string(),
+        download_url: v["download_url"].as_str()?.to_string(),
+        asset_name: v["asset_name"].as_str()?.to_string(),
+        size_mb: v["size_mb"].as_u64().unwrap_or(0),
+        installed: v["installed"].as_bool().unwrap_or(false),
+    })
+}
+
+/// La 15 s după pornire; cel mult o dată la 6 ore (limita API-ului GitHub)
+pub fn ge_startup(ui: &AppWindow) {
+    if cfg!(windows) {
+        return;
+    }
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_secs(15), move || {
+        if let Some(ui) = weak.upgrade() {
+            ge_check(&ui);
+        }
+    });
+}
+
+fn ge_check(ui: &AppWindow) {
+    let settings = crate::ui_settings::load();
+    let notify = settings.json("nexusdeck_ui_config").and_then(|c| c["geNotify"].as_bool()).unwrap_or(true);
+    if !notify || with_state(|s| s.demo).unwrap_or(true) {
+        return;
+    }
+    let last: u64 = settings.get(GE_LAST).and_then(|v| v.parse().ok()).unwrap_or(0);
+    if now_ms().saturating_sub(last) < 6 * 3600 * 1000 {
+        if let Some(rel) = settings.json(GE_PENDING).as_ref().and_then(rel_from_json) {
+            ge_show(ui, rel);
+        }
+        return;
+    }
+    stores::bg(ui, || nexusdeck_core::events::block_on(runner_install::fetch_available()), |ui, res| {
+        let Ok(list) = res else { return };
+        let _ = crate::ui_settings::set(GE_LAST, Some(&now_ms().to_string()));
+        with_state(|s| s.desk.rm.online = list.clone());
+        let skipped = crate::ui_settings::load().get(GE_SKIPPED).map(str::to_string);
+        match list.into_iter().next() {
+            Some(latest) if !latest.installed && skipped.as_deref() != Some(latest.tag_name.as_str()) => {
+                let _ = crate::ui_settings::set(GE_PENDING, Some(&rel_to_json(&latest).to_string()));
+                ge_show(ui, latest);
+            }
+            _ => {
+                let _ = crate::ui_settings::set(GE_PENDING, None);
+            }
+        }
+    });
+}
+
+fn ge_show(ui: &AppWindow, rel: AvailableRunnerRelease) {
+    if crate::ui_settings::load().get(GE_SKIPPED) == Some(rel.tag_name.as_str()) {
+        return;
+    }
+    let d = ui.global::<Desk>();
+    d.set_ge_title(tv("ge.available", &[("tag", &rel.tag_name)]).into());
+    d.set_ge_desc(tv("ge.desc", &[("date", &rel.published_at), ("size", &rel.size_mb.to_string())]).into());
+    d.set_ge_make_default(true);
+    d.set_ge_open(true);
+    with_state(|s| s.desk.rm.ge = Some(rel));
+}
+
+pub fn ge_action(ui: &AppWindow, action: &str) {
+    let d = ui.global::<Desk>();
+    let rel = with_state(|s| s.desk.rm.ge.clone()).flatten();
+    d.set_ge_open(false);
+    match action {
+        "skip" => {
+            if let Some(r) = &rel {
+                let _ = crate::ui_settings::set(GE_SKIPPED, Some(&r.tag_name));
+            }
+            let _ = crate::ui_settings::set(GE_PENDING, None);
+        }
+        "install" => {
+            let Some(rel) = rel else { return };
+            let _ = crate::ui_settings::set(GE_PENDING, None);
+            let make_default = d.get_ge_make_default();
+            let tag = rel.tag_name.clone();
+            with_state(|s| {
+                if !s.desk.rm.online.iter().any(|r| r.tag_name == rel.tag_name) {
+                    s.desk.rm.online.insert(0, rel.clone());
+                }
+                s.desk.rm.ge_default = make_default.then(|| (rel.tag_name.clone(), rel.asset_name.clone(), default_runner()));
+            });
+            dtoast(ui, &tv("modal.runners.downloading_tag", &[("tag", &tag)]), 0);
+            install(ui, tag);
+        }
+        _ => {}
+    }
+}
+
+/// Runner-ul nou devine implicit; jocurile care foloseau explicit vechiul implicit trec pe el
+fn make_default(ui: &AppWindow, tag: String, asset: String, old: String) {
+    let folder = asset.trim_end_matches(".tar.gz").to_string();
+    stores::bg(ui, move || runners::collect_available_runners(), move |ui, list| {
+        let needle = format!("/.nexusdeck/runners/{folder}/");
+        let Some(fresh) = list.iter().find(|r| r.path.contains(&needle)).map(|r| r.path.clone()) else { return };
+        let _ = crate::ui_settings::set(DEFAULT_KEY, Some(&fresh));
+        let moved = if old.is_empty() {
+            0
+        } else {
+            let (old, new) = (old.clone(), fresh.clone());
+            stores::mutate_library(move |games| {
+                let mut n = 0;
+                for g in games.iter_mut().filter(|g| g.runner_path == old) {
+                    g.runner_path = new.clone();
+                    n += 1;
+                }
+                n
+            })
+            .unwrap_or(0)
+        };
+        with_state(|s| s.runners = list);
+        dtoast(ui, &tv("ge.default_set", &[("tag", &tag), ("count", &moved.to_string())]), 1);
+        if ui.global::<Desk>().get_modal() == "runners" {
+            load_installed(ui);
+        }
+    });
 }

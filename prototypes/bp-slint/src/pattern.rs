@@ -99,6 +99,9 @@ fn lucide_grid(icons: &[String], c2: &str) -> Option<String> {
 
 /// Conținutul (fără eticheta <svg>) unei iconițe din ui/icons, dacă există
 fn icon_body(name: &str) -> Option<String> {
+    if let Some(b) = crate::lucide::body(name) {
+        return Some(b.to_string());
+    }
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
