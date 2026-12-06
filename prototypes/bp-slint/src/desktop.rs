@@ -387,6 +387,11 @@ fn sort_games(state: &State, v: &mut [usize]) {
 }
 
 /// Bara laterală, biblioteca și pagina jocului, din starea curentă
+/// Setările rapide din Big Picture: aplică o temă proprie din Theme Centre
+pub fn apply_custom_theme(ui: &AppWindow, id: &str) -> bool {
+    themes::apply_custom(ui, id)
+}
+
 pub fn refresh(ui: &AppWindow) {
     with_state(|s| refresh_in(ui, s));
 }
@@ -1087,6 +1092,7 @@ pub fn app_version() -> String {
 pub fn wire(ui: &AppWindow) {
     let d = ui.global::<Desk>();
     d.on_tx(|k| t(&k).into());
+    d.on_tx1(|k, n, v| tv(&k, &[(&n, &v)]).into());
     d.set_version(app_version().into());
 
     macro_rules! on {

@@ -290,6 +290,15 @@ export global Desk {
     public pure function t(key: string) -> string {
         return lang-gen >= 0 ? tx(key) : key;
     }
+    // t() cu o variabilă: t1("game.protondb_title", "tier", "GOLD")
+    pure callback tx1(string, string, string) -> string;
+    public pure function t1(key: string, name: string, value: string) -> string {
+        return lang-gen >= 0 ? tx1(key, name, value) : key;
+    }
+    // Tooltip-ul comun (atributul title din aplicație): textul și centrul de jos al ancorei, absolut
+    in-out property <string> tip-text;
+    in-out property <length> tip-x;
+    in-out property <length> tip-y;
 
     // Bara de sus
     in property <string> version: "v1.7.3";
@@ -918,6 +927,8 @@ component TinyBadge inherits Rectangle {
     in property <color> bg: Theme.bg.with-alpha(0.85);
     in property <color> stroke: fg.with-alpha(0.4);
     in property <bool> clickable: false;
+    // tooltip la hover (doar pentru badge-urile clickabile)
+    in property <string> tip;
     callback clicked();
     // py-0.5 + înălțimea rândului moștenită din body (24px) + chenarul
     height: 24 * Theme.fpx + 6px;
@@ -935,7 +946,19 @@ component TinyBadge inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if clickable: TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if clickable: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Desk.tip-text = ""; root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover && root.tip != "") {
+                Desk.tip-x = root.absolute-position.x + root.width / 2;
+                Desk.tip-y = root.absolute-position.y + root.height;
+                Desk.tip-text = root.tip;
+            } else if (Desk.tip-text == root.tip) {
+                Desk.tip-text = "";
+            }
+        }
+    }
 }
 
 // Imaginea decupată ca object-cover, cu poziția verticală dată (object-position: center 30%)
@@ -1087,32 +1110,6 @@ component GridCard inherits Rectangle {
                 Text { text: card.progress > 0 ? round(card.progress * 100) + "%" : "..."; color: Theme.accent; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
             }
         }
-        // Steaua (favorit)
-        Rectangle {
-            x: parent.width - 10px - self.width;
-            y: 10px;
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
-            background: Theme.bg.with-alpha(0.85);
-            opacity: card.fav || hover ? 1 : 0;
-            animate opacity { duration: 150ms; }
-            Icon {
-                source: card.fav ? @image-url("icons/star-fill.svg") : @image-url("icons/star-line.svg");
-                tint: #fbbf24;
-                size: 16px;
-            }
-            TouchArea {
-                enabled: card.fav || hover;
-                mouse-cursor: pointer;
-                clicked => { Desk.toggle-fav(card.id); }
-                pointer-event(e) => {
-                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
-                        Desk.context-menu(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                    }
-                }
-            }
-        }
         // Voalul de la hover, cu Play și butoanele mici (apare în 200 ms, ca în aplicație)
         Rectangle {
             background: Theme.bg.with-alpha(0.7);
@@ -1206,6 +1203,38 @@ component GridCard inherits Rectangle {
                 }
             }
         }
+        // Steaua (favorit)
+        Rectangle {
+            x: parent.width - 10px - self.width;
+            y: 10px;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            // pe temele deschise: fundal alb, chenar și o nuanță mai închisă de galben (contrast)
+            background: Theme.light ? #ffffffeb : Theme.bg.with-alpha(0.85);
+            border-width: Theme.light ? 1px : 0px;
+            border-color: Theme.border;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: Theme.light ? #0f172a26 : #00000040;
+            opacity: card.fav || hover ? 1 : 0;
+            animate opacity { duration: 150ms; }
+            Icon {
+                source: card.fav ? @image-url("icons/star-fill.svg") : @image-url("icons/star-line.svg");
+                tint: Theme.light ? #d97706 : #fbbf24;
+                size: 16px;
+            }
+            TouchArea {
+                enabled: card.fav || hover;
+                mouse-cursor: pointer;
+                clicked => { Desk.toggle-fav(card.id); }
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                        Desk.context-menu(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+        }
     }
 
     // Titlul și când ai jucat (bg-slate-900/90 = bg-card plin, rounded-b-2xl)
@@ -1241,19 +1270,24 @@ component GridCard inherits Rectangle {
             vertical-alignment: top;
         }
         // mt-1, rândul de 24px, text-slate-400 (necolorat de temă și în aplicație)
-        Text { text: card.meta; color: #94a3b8; font-size: 11 * Theme.fpx; overflow: elide; height: 24 * Theme.fpx + 4px; vertical-alignment: bottom; }
-        if card.tags.length > 0: HorizontalLayout {
-            padding-top: 8px;
+        // Colecțiile stau pe același rând, la dreapta: cardul are aceeași înălțime cu sau fără ele
+        HorizontalLayout {
+            height: 24 * Theme.fpx + 4px;
             spacing: 4px;
-            alignment: start;
-            for tag in card.tags: Rectangle {
+            Text { text: card.meta; color: #94a3b8; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; min-width: 40px; }
+            for tag[ti] in card.tags: VerticalLayout {
+              alignment: end;
+              // cel mult două, restul ca „+N”
+              if ti < 2: Rectangle {
                 height: 16 * Theme.fpx + 6px;
-                width: min(tt.preferred-width + 14px, 120px);
+                width: min(tt.preferred-width + 14px, 96px);
                 border-radius: 4px;
                 background: (Theme.light ? #fce7f3 : #500724cc);
                 border-width: 1px;
                 border-color: #be185d80;
                 tt := Text { text: tag; color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+              }
+              if ti == 2: Text { text: "+" + (card.tags.length - 2); color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; font-weight: 700; height: 16 * Theme.fpx + 6px; vertical-alignment: center; }
             }
         }
     }
@@ -1300,12 +1334,42 @@ component ListRow inherits Rectangle {
                 alignment: start;
                 Text { text: card.runner; color: Theme.accent2; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; vertical-alignment: center; }
                 Text { text: card.played; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; }
-                if card.tier != "": VerticalLayout { alignment: center; TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; clickable: true; clicked => { Desk.open-protondb(card.id); } } }
+                if card.badge != "": VerticalLayout { alignment: center; TinyBadge { text: card.badge; fg: card.badge-fg; } }
+                if card.tier != "": VerticalLayout { alignment: center; TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; clickable: true; tip: Desk.t1("game.protondb_title", "tier", card.tier); clicked => { Desk.open-protondb(card.id); } } }
+                // Colecțiile (cel mult trei, restul ca „+N”), ca pe carduri
+                for tag[ti] in card.tags: VerticalLayout {
+                    alignment: center;
+                    if ti < 3: Rectangle {
+                        height: 16 * Theme.fpx + 6px;
+                        width: min(ltt.preferred-width + 14px, 120px);
+                        border-radius: 4px;
+                        background: (Theme.light ? #fce7f3 : #500724cc);
+                        border-width: 1px;
+                        border-color: #be185d80;
+                        ltt := Text { text: tag; color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                    }
+                    if ti == 3: Text { text: "+" + (card.tags.length - 3); color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
+                }
             }
         }
         HorizontalLayout {
             spacing: 12px;
             alignment: end;
+            // Favorit (adaugă / scoate)
+            VerticalLayout {
+                alignment: center;
+                DButton {
+                    icon: card.fav ? @image-url("icons/star-fill.svg") : @image-url("icons/star-line.svg");
+                    pad-x: 8px;
+                    h: 32px;
+                    radius: 8px;
+                    fill: Theme.border.with-alpha(0.5);
+                    stroke: transparent;
+                    icon-tint: card.fav ? (Theme.light ? #d97706 : #fbbf24) : Theme.text2;
+                    clicked => { Desk.toggle-fav(card.id); }
+                    right-click(x, y) => { Desk.context-menu(card.id, x, y); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 if card.status == "installing": Rectangle {
@@ -1341,6 +1405,23 @@ component ListRow inherits Rectangle {
                         else if (!card.installed) { Desk.install(card.id); }
                         else { Desk.play(card.id); }
                     }
+                }
+            }
+            // Detalii (pagina jocului)
+            VerticalLayout {
+                alignment: center;
+                DButton {
+                    text: Desk.t("game.btn.details");
+                    has-icon: false;
+                    pad-x: 12px;
+                    h: 32px;
+                    radius: 8px;
+                    weight: 700;
+                    fill: Theme.border.with-alpha(0.5);
+                    stroke: transparent;
+                    fg: Theme.text;
+                    clicked => { Desk.open-game(card.id); }
+                    right-click(x, y) => { Desk.context-menu(card.id, x, y); }
                 }
             }
             if card.installed: VerticalLayout {
@@ -3113,7 +3194,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 4px;
                             if sec.kind != 0: SectionHeader { sec: sec; }
                             g := Rectangle {
-                                property <length> item-h: Desk.grid ? main.cover-h + 2px + 28px + 68 * Theme.fpx + (sec.has-tags ? 14px + 16 * Theme.fpx : 0px) : 88px;
+                                property <length> item-h: Desk.grid ? main.cover-h + 2px + 28px + 68 * Theme.fpx : 88px;
                                 property <length> row-gap: Desk.grid ? main.gap : 10px;
                                 property <int> per-row: Desk.grid ? cols : 1;
                                 height: sec.cards.length == 0 ? 0px : ceil(sec.cards.length / per-row) * (item-h + row-gap) - row-gap + (sec.kind != 0 ? 8px : 0px);
@@ -3131,7 +3212,7 @@ export component DesktopView inherits Rectangle {
                                     changed in-view => {
                                         if (self.in-view && !c.has-cover) { Desk.need-cover(c.id); }
                                     }
-                                    if Desk.grid: GridCard { card: c; cover-h: main.cover-h; height: g.item-h - (sec.has-tags && c.tags.length == 0 ? 14px + 16 * Theme.fpx : 0px); y: 0; }
+                                    if Desk.grid: GridCard { card: c; cover-h: main.cover-h; height: g.item-h; y: 0; }
                                     if !Desk.grid: ListRow { card: c; }
                                 }
                             }
@@ -3296,7 +3377,20 @@ export component DesktopView inherits Rectangle {
                                             vertical-alignment: center;
                                         }
                                     }
-                                    if chip.kind == 2: TouchArea { mouse-cursor: pointer; clicked => { Desk.open-protondb(Desk.p-id); } }
+                                    if chip.kind == 2: TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { Desk.tip-text = ""; Desk.open-protondb(Desk.p-id); }
+                                        property <string> tip: Desk.t1("game.protondb_title", "tier", chip.text);
+                                        changed has-hover => {
+                                            if (self.has-hover) {
+                                                Desk.tip-x = parent.absolute-position.x + parent.width / 2;
+                                                Desk.tip-y = parent.absolute-position.y + parent.height;
+                                                Desk.tip-text = self.tip;
+                                            } else if (Desk.tip-text == self.tip) {
+                                                Desk.tip-text = "";
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -6661,6 +6755,34 @@ export component DesktopView inherits Rectangle {
             }
             Text { text: Desk.toast; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 600; wrap: word-wrap; vertical-alignment: center; max-width: 380px; }
         }
+    }
+
+    // Tooltip-ul comun, după o scurtă pauză, ca title-ul nativ
+    property <string> tip-req: Desk.tip-text;
+    property <bool> tip-shown;
+    changed tip-req => {
+        tip-shown = false;
+        tip-delay.running = false;
+        if (tip-req != "") { tip-delay.running = true; }
+    }
+    tip-delay := Timer {
+        interval: 450ms;
+        running: false;
+        triggered => { self.running = false; tip-shown = true; }
+    }
+    if tip-shown && Desk.tip-text != "": Rectangle {
+        width: tipl.preferred-width + 16px;
+        height: tipl.preferred-height + 10px;
+        x: max(4px, min(root.width - self.width - 4px, Desk.tip-x - root.absolute-position.x - self.width / 2));
+        y: Desk.tip-y - root.absolute-position.y + 6px;
+        border-radius: 6px;
+        background: Theme.bg2;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000066;
+        tipl := Text { text: Desk.tip-text; color: Theme.text; font-size: 11 * Theme.fpx; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
     }
 
     public function reset-scroll() {

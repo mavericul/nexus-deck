@@ -117,7 +117,17 @@ fn items(s: &State) -> Vec<(String, SetItem)> {
             for (id, name) in ui_settings::PRESETS {
                 push(id.to_string(), name.to_string(), "bp.settings.theme.presets", &ui_settings::preset_theme(id));
             }
-            if let Some((id, name, c)) = &q.saved_theme {
+            // Toate temele proprii din Theme Centre (nexus_custom_themes), ca în galeria din desktop
+            let customs = ui_settings::load().json("nexus_custom_themes").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            let mut seen = Vec::new();
+            for cfg in &customs {
+                let Some(id) = cfg.get("id").and_then(Value::as_str).filter(|i| !i.is_empty()) else { continue };
+                let name = cfg.get("name").and_then(Value::as_str).unwrap_or(id);
+                push(id.to_string(), name.to_string(), "bp.settings.theme.custom", &ui_settings::colors_from_config(cfg));
+                seen.push(id.to_string());
+            }
+            // Tema activă care nu e nici preset, nici salvată în listă (ex. una importată)
+            if let Some((id, name, c)) = q.saved_theme.as_ref().filter(|(id, _, _)| !seen.contains(id)) {
                 push(id.clone(), name.clone(), "bp.settings.theme.custom", c);
             }
             v
@@ -318,6 +328,10 @@ pub fn activate(ui: &AppWindow) {
     play_sound("select");
 
     if let Some(theme_id) = id.strip_prefix("theme:") {
+        // O temă proprie din Theme Centre: se aplică și se salvează ca acolo
+        if crate::desktop::apply_custom_theme(ui, theme_id) {
+            return render(ui);
+        }
         let colors = with_state(|s| match &s.quick.saved_theme {
             Some((sid, _, c)) if sid == theme_id => c.clone(),
             _ => ui_settings::preset_theme(theme_id),

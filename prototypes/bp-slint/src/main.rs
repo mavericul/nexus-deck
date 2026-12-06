@@ -2472,6 +2472,7 @@ fn system_mono_font() -> Option<String> {
 
 fn apply_theme(ui: &AppWindow, c: &ui_settings::ThemeColors) {
     let th = ui.global::<Theme>();
+    let mode_changed = th.get_light() != c.light;
     th.set_light(c.light);
     th.set_bg(parse_color(&c.bg_primary));
     th.set_bg2(parse_color(&c.bg_secondary));
@@ -2491,6 +2492,16 @@ fn apply_theme(ui: &AppWindow, c: &ui_settings::ThemeColors) {
             th.set_has_pattern(true);
         }
         None => th.set_has_pattern(false),
+    }
+    // Culorile badge-urilor (sursă, ProtonDB) depind de temă deschisă / închisă: lista se reface
+    // după apelul curent, ca să nu se suprapună cu un with_state deja deschis
+    if mode_changed {
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(ui) = weak.upgrade() {
+                desktop::refresh(&ui);
+            }
+        });
     }
 }
 

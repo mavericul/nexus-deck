@@ -334,6 +334,13 @@ fn apply(ui: &AppWindow, cfg: &Value) -> Value {
     theme
 }
 
+/// O temă proprie aleasă din setările rapide (Big Picture); false dacă nu e în listă
+pub fn apply_custom(ui: &AppWindow, id: &str) -> bool {
+    let Some(cfg) = custom_list().into_iter().find(|c| s(c, "id") == id) else { return false };
+    apply(ui, &cfg);
+    true
+}
+
 /// syncStudioInputs
 fn sync_studio(ui: &AppWindow, cfg: &Value, preset_source: bool) {
     with_state(|st| {
