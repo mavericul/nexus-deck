@@ -21,6 +21,15 @@ Istoricul din Steam completează rândul „Continue” (doar în memorie).
 - **Textele** sunt cele din aplicație (`ui/i18n.json`, generat din `src/i18n.js`), în limba aleasă
   acolo (engleză sau română). După ce schimbi textele din aplicație:
   `node prototypes/bp-slint/tools/gen-i18n.mjs`.
+- **Blur-ul** (Glassmorphism): Slint nu are `backdrop-filter`, așa că la deschiderea unei ferestre
+  sau a meniului contextual prototipul face o captură a ferestrei fără stratul nou, o estompează în
+  Rust (echivalentul lui `blur(16px)`) și o pune sub overlay (`src/backdrop.rs`). Captura se reface
+  când redimensionezi fereastra sau comuți setarea. Fără Glassmorphism, fundalurile sunt opace.
+- **Dimensiunea fontului** și **Scalarea interfeței** din Launcher Config se aplică pe loc.
+- **Ferestrele** se deschid și se închid cu fade (deschiderea ca în aplicație: scale 0.95 → 1,
+  250 ms; închiderea 150 ms). Tux Runner nu se închide la click pe fundal.
+- **Tooltip-urile** de pe graficele din Dashboard și de pe pagina jocului („28 nov: 1h 20m”)
+  înlocuiesc atributul `title` al aplicației, pe care Slint nu îl are.
 - **Iconițele** sunt cele Lucide din aplicație (`ui/icons`).
 - **Glifele** din bara de jos urmează controller-ul: Xbox (A B X Y), PlayStation (✕ ○ □ △),
   Nintendo.

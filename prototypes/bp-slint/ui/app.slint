@@ -94,15 +94,40 @@ component Glyph inherits Rectangle {
     }
 }
 
-component Hint inherits HorizontalLayout {
+// Legenda de jos: se poate apăsa și cu mouse-ul (#bp-btn-a/b/x/y din aplicație)
+component Hint inherits Rectangle {
     in property <string> letter;
     in property <color> tint;
     in property <string> label;
-    spacing: 9px;
-    alignment: start;
+    callback clicked();
     horizontal-stretch: 0;
-    VerticalLayout { alignment: center; Glyph { letter: root.letter; tint: root.tint; } }
-    Text { text: root.label; color: Theme.text2; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+    width: hl.preferred-width;
+    hl := HorizontalLayout {
+        spacing: 9px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                letter: root.letter;
+                tint: root.tint;
+                // group-hover:scale-110
+                transform-scale: ta.has-hover ? 1.1 : 1;
+                animate transform-scale { duration: 150ms; }
+            }
+        }
+        Text {
+            text: root.label;
+            color: ta.has-hover ? Theme.text : Theme.text2;
+            animate color { duration: 150ms; }
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
 }
 
 // Bara de jos a ecranelor de deasupra (opțiuni, proprietăți, jurnal)
@@ -149,8 +174,8 @@ component GameCard inherits Rectangle {
         background: Theme.card;
         border-width: 2px;
         border-color: selected ? Theme.glow : Theme.border;
-        drop-shadow-blur: 30px * lift;
-        drop-shadow-color: Theme.glow.with-alpha(0.82 * lift);
+        drop-shadow-blur: 18px * lift;
+        drop-shadow-color: Theme.glow.with-alpha(0.72 * lift);
         opacity: 0.6 + 0.4 * lift;
 
         property <length> cover-h: self.height - root.info-h * (1 + 0.05 * lift);
@@ -816,8 +841,6 @@ export component AppWindow inherits Window {
                         fill: Theme.bg2.with-alpha(0.9);
                     }
                 }
-                // FPS-ul prototipului, discret
-                Text { text: fps; color: Theme.text2.with-alpha(0.6); font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
@@ -1090,13 +1113,16 @@ export component AppWindow inherits Window {
                 x: side;
                 width: root.width - side * 2;
                 spacing: 32px;
-                Hint { letter: Theme.pad-a; tint: Theme.pad-a-color; label: hint-launch; }
-                Hint { letter: Theme.pad-b; tint: Theme.pad-b-color; label: hint-back; }
-                Hint { letter: Theme.pad-x; tint: Theme.pad-x-color; label: hint-details; }
-                Hint { letter: Theme.pad-y; tint: Theme.pad-y-color; label: hint-search; }
-                HorizontalLayout {
+                Hint { letter: Theme.pad-a; tint: Theme.pad-a-color; label: hint-launch; clicked => { root.activate(); } }
+                Hint { letter: Theme.pad-b; tint: Theme.pad-b-color; label: hint-back; clicked => { root.back(); } }
+                Hint { letter: Theme.pad-x; tint: Theme.pad-x-color; label: hint-details; clicked => { root.options(); } }
+                Hint { letter: Theme.pad-y; tint: Theme.pad-y-color; label: hint-search; clicked => { root.search(); } }
+                Rectangle {
+                  horizontal-stretch: 0;
+                  width: sel-l.preferred-width;
+                  sel-ta := TouchArea { mouse-cursor: pointer; clicked => { root.settings(); } }
+                  sel-l := HorizontalLayout {
                     spacing: 9px;
-                    horizontal-stretch: 0;
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
@@ -1109,7 +1135,8 @@ export component AppWindow inherits Window {
                             sel-t := Text { text: Theme.pad-select; color: Theme.text; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
-                    Text { text: settings-label; color: Theme.text2; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: settings-label; color: sel-ta.has-hover ? Theme.text : Theme.text2; animate color { duration: 150ms; } font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                  }
                 }
                 Text { text: keyboard-help; color: Theme.text2; font-family: Theme.mono-font; font-size: 12px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }

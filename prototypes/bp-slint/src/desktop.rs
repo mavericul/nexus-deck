@@ -256,8 +256,9 @@ fn proton_badge(g: &Game) -> Option<(String, Color, Color, Color)> {
 }
 
 /// Bannerul, apoi eroul Steam, apoi coperta (ca fundalul din Big Picture, dar clar)
+/// `game.banner_url || game.cover_url`, ca în Continue playing și pe pagina jocului din aplicație
 fn banner_of(g: &Game) -> Option<String> {
-    hero_of(g)
+    g.banner_url.clone().filter(|u| usable_art(u)).or_else(|| cover_of(g))
 }
 
 fn sort_key(s: &str) -> String {
@@ -515,13 +516,26 @@ fn recent_card(state: &mut State, gi: usize) -> DRecent {
         _ => when,
     };
     let art = banner(state, &g);
-    DRecent { id: g.id.clone().into(), title: g.title.clone().into(), meta: meta.into(), has_art: art.is_some(), art: art.unwrap_or_default(), playing }
+    let on_cover = matches!(state.desk.banners.get(&g.id), Some(None)) || !g.banner_url.as_deref().is_some_and(usable_art);
+    DRecent { id: g.id.clone().into(), title: g.title.clone().into(), meta: meta.into(), has_art: art.is_some(), art: art.unwrap_or_default(), focus: if on_cover { 0.2 } else { 0.35 }, playing }
 }
 
 /// Bannerul (clar, mare) pentru „Continue” și pagina jocului; se cere o singură dată
 fn banner(state: &mut State, g: &Game) -> Option<Image> {
     if let Some(img) = state.desk.banners.get(&g.id) {
-        return img.clone();
+        if img.is_some() {
+            return img.clone();
+        }
+        // bannerul (sau eroul Steam) n-a putut fi încărcat: coperta, ca `banner_url || cover_url`
+        if let Some(buf) = state.covers.get(&g.id) {
+            return Some(Image::from_rgba8(buf.clone()));
+        }
+        if let Some(url) = cover_of(g) {
+            if state.requested.insert((g.id.clone(), Kind::Cover)) {
+                let _ = state.cover_tx.send(Job { key: g.id.clone(), url, kind: Kind::Cover });
+            }
+        }
+        return None;
     }
     if let Some(url) = banner_of(g) {
         if state.requested.insert((g.id.clone(), Kind::Banner)) {
@@ -541,6 +555,9 @@ pub fn banner_arrived(ui: &AppWindow, state: &mut State, key: &str, img: Option<
 
 /// O copertă sosită: cardurile care o folosesc
 pub fn cover_arrived(ui: &AppWindow, state: &mut State, key: &str) {
+    if state.desk.recent.iter().any(|id| id == key) && matches!(state.desk.banners.get(key), Some(None)) {
+        refresh_in(ui, state);
+    }
     let Some(places) = state.desk.index.get(key).cloned() else { return };
     let Some(gi) = state.games.iter().position(|g| g.id == key) else { return };
     let accent = ui.global::<Theme>().get_accent();
@@ -660,6 +677,7 @@ fn update_page(ui: &AppWindow, state: &mut State) {
             label: if (n - 1 - i) % every == 0 { short_date(*ts, ro).into() } else { "".into() },
             frac: *sec as f32 / max,
             today: false,
+            tip: format!("{}: {}", short_date(*ts, ro), if *sec > 0 { fmt_hours(*sec) } else { "—".into() }).into(),
         })
         .collect();
     d.set_p_chart_title(t(if range == 30 { "dash.this_month" } else { "dash.this_week" }).into());
@@ -1043,6 +1061,7 @@ pub fn wire(ui: &AppWindow) {
     on!(on_confirm_done, |ui, ok| gamecfg::confirm_done(&ui, ok));
     on!(on_context_menu, |ui, id, x, y| context_menu(&ui, &id, x, y));
     on!(on_ctx_action, |ui, action| ctx_action(&ui, &action));
+    on!(on_capture_backdrop, |ui, kind| crate::backdrop::capture(&ui, &kind));
     on!(on_modal_action, |ui, action| modal_action(&ui, &action));
     on!(on_theme_centre, |ui| themes::open(&ui));
     on!(on_about_app, |ui| open_about(&ui));

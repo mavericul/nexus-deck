@@ -188,6 +188,7 @@ fn render_stats(ui: &AppWindow) {
             label: if (n - 1 - i) % every == 0 { short_date(*ts, ro).into() } else { "".into() },
             frac: *sec as f32 / max,
             today: i == n - 1,
+            tip: format!("{}: {}", short_date(*ts, ro), if *sec > 0 { fmt_dur(*sec) } else { "—".into() }).into(),
         })
         .collect();
     d.set_dash_bars(ModelRc::new(VecModel::from(bars)));
@@ -514,4 +515,18 @@ fn delete(ui: &AppWindow, kind: String, path: String) {
             Err(e) => dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2),
         });
     });
+}
+
+/// fmtDuration din dashboard.js (tooltip-ul graficului)
+fn fmt_dur(sec: u64) -> String {
+    let m = (sec as f64 / 60.0).round() as u64;
+    if m < 60 {
+        return tv("dash.minutes", &[("n", &m.to_string())]);
+    }
+    let (h, rest) = (m / 60, m % 60);
+    if rest > 0 {
+        tv("dash.hours_minutes", &[("h", &h.to_string()), ("m", &rest.to_string())])
+    } else {
+        tv("dash.hours", &[("h", &h.to_string())])
+    }
 }

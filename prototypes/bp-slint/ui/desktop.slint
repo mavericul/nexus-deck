@@ -47,6 +47,8 @@ export struct DRecent {
     meta: string,
     art: image,
     has-art: bool,
+    // object-position: 35% pentru banner, 20% pentru copertă
+    focus: float,
     playing: bool,
 }
 
@@ -68,6 +70,8 @@ export struct DBar {
     frac: float,
     // Dashboard: bara de azi (dash-bar-today)
     today: bool,
+    // title-ul coloanei: „28 nov: 1h 20m”
+    tip: string,
 }
 
 // Dashboard
@@ -400,6 +404,19 @@ export global Desk {
 
     // Ferestrele: "" / "remove" / "log" / "prefix"
     in-out property <string> modal;
+    // fereastra afișată: rămâne câteva clipe după închidere, cât se estompează
+    in-out property <string> shown-modal;
+    in-out property <bool> modal-fading;
+    in-out property <bool> confirm-shown;
+    in-out property <bool> confirm-fading;
+    // backdrop-filter: blur(16px) — Rust face o captură a ferestrei fără stratul de deasupra și o estompează
+    in-out property <bool> snap-modal;
+    in-out property <bool> snap-top;
+    in-out property <image> bd-modal;
+    in-out property <image> bd-top;
+    in-out property <length> bd-w;
+    in-out property <length> bd-h;
+    callback capture-backdrop(string);
     in property <string> m-title;
     in-out property <bool> m-uninstall;
     in property <string> log-text;
@@ -618,15 +635,23 @@ component DButton inherits Rectangle {
     in property <length> pad-x: 12px;
     in property <length> h: 34px;
     in property <length> icon-size: 16px;
-    in property <length> font-size: 12px;
+    in property <length> font-size: 12 * Theme.fpx;
     in property <int> weight: 600;
     in property <length> radius: 12px;
+    // Butonul despărțit (Adaugă Joc | ▾): colțurile din stânga / dreapta
+    in property <length> radius-left: radius;
+    in property <length> radius-right: radius;
     in property <bool> mono: false;
     callback clicked();
     callback right-click(length, length);
     height: h;
     width: lay.preferred-width;
-    border-radius: radius;
+    // Toate colțurile explicit: cu raze diferite pe colțuri în unele instanțe, randatorul OpenGL
+    // ignora `border-radius` simplu (colțuri drepte)
+    border-top-left-radius: radius-left;
+    border-bottom-left-radius: radius-left;
+    border-top-right-radius: radius-right;
+    border-bottom-right-radius: radius-right;
     background: ta.has-hover ? fill-hover : fill;
     border-width: stroke == transparent ? 0px : 1px;
     border-color: stroke;
@@ -693,7 +718,7 @@ component SideItem inherits Rectangle {
         Text {
             text: root.text;
             color: active ? Theme.accent : ta.has-hover ? Theme.text : Theme.text2;
-            font-size: 12px;
+            font-size: 12 * Theme.fpx;
             font-weight: 700;
             vertical-alignment: center;
             horizontal-stretch: 1;
@@ -712,7 +737,7 @@ component SideItem inherits Rectangle {
                     text: root.count;
                     color: active ? Theme.accent : Theme.text2;
                     font-family: Theme.mono-font;
-                    font-size: 11px;
+                    font-size: 11 * Theme.fpx;
                     font-weight: 700;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -753,7 +778,7 @@ component SourceItem inherits Rectangle {
         Text {
             text: root.text;
             color: Theme.text;
-            font-size: 12px;
+            font-size: 12 * Theme.fpx;
             font-weight: 700;
             vertical-alignment: center;
             horizontal-stretch: 1;
@@ -770,7 +795,7 @@ component SourceItem inherits Rectangle {
                     text: root.count;
                     color: Theme.text;
                     font-family: Theme.mono-font;
-                    font-size: 10px;
+                    font-size: 10 * Theme.fpx;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -789,7 +814,7 @@ component SourceItem inherits Rectangle {
                     padding-right: 8px;
                     spacing: 4px;
                     VerticalLayout { alignment: center; Icon { source: action-icon; tint: ata.has-hover ? #ffffff : action-fg; size: 10px; } }
-                    Text { text: root.action; color: ata.has-hover ? #ffffff : action-fg; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: root.action; color: ata.has-hover ? #ffffff : action-fg; font-size: 10 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                 }
             }
         }
@@ -811,7 +836,7 @@ component ManageItem inherits Rectangle {
         padding-left: 14px;
         spacing: 12px;
         VerticalLayout { alignment: center; Icon { source: icon; tint: #94a3b8; size: 16px; } }
-        Text { text: root.text; color: Theme.text; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+        Text { text: root.text; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; vertical-alignment: center; }
     }
 }
 
@@ -823,7 +848,7 @@ component GroupLabel inherits Rectangle {
         y: 0;
         text: root.text;
         color: Theme.text2;
-        font-size: 12px;
+        font-size: 12 * Theme.fpx;
         font-weight: 700;
         letter-spacing: 0.6px;
     }
@@ -835,8 +860,9 @@ component TinyBadge inherits Rectangle {
     in property <color> fg;
     in property <color> bg: Theme.bg.with-alpha(0.85);
     in property <color> stroke: fg.with-alpha(0.4);
-    height: 17px;
-    width: tb.preferred-width + 12px;
+    // py-0.5 + înălțimea rândului moștenită din body (24px) + chenarul
+    height: 24 * Theme.fpx + 6px;
+    width: tb.preferred-width + 14px;
     border-radius: 6px;
     background: bg;
     border-width: 1px;
@@ -844,9 +870,9 @@ component TinyBadge inherits Rectangle {
     tb := Text {
         text: root.text;
         color: fg;
-        font-size: 9px;
-        font-weight: 800;
-        letter-spacing: 0.5px;
+        font-size: 9 * Theme.fpx;
+        font-weight: 900;
+        letter-spacing: 0.45 * Theme.fpx;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -888,11 +914,14 @@ component GridCard inherits Rectangle {
     in property <DCard> card;
     in property <length> cover-h;
     border-radius: 16px;
-    background: Theme.bg2.with-alpha(0.9);
+    // .glass-card: rgba(bg-card, 0.78), fără glass bg-card
+    background: Theme.glass ? Theme.card.with-alpha(0.78) : Theme.card;
     border-width: 1px;
-    border-color: ta.has-hover ? Theme.accent.with-alpha(0.55) : Theme.border;
-    drop-shadow-blur: ta.has-hover ? 22px : 0px;
-    drop-shadow-color: Theme.glow.with-alpha(0.25);
+    // .glass-card:hover + .card-glow-hover:hover: chenarul glow și box-shadow 0 0 26px glow/72%
+    border-color: ta.has-hover ? Theme.glow.with-alpha(0.65) : Theme.border;
+    drop-shadow-blur: 26px;
+    drop-shadow-color: ta.has-hover ? Theme.glow.with-alpha(0.72) : Theme.glow.with-alpha(0);
+    animate border-color, drop-shadow-color { duration: 200ms; easing: ease; }
     clip: true;
     property <bool> dim: !card.installed && card.status != "installing";
     property <bool> hover: ta.has-hover;
@@ -910,10 +939,14 @@ component GridCard inherits Rectangle {
 
     // Coperta
     Rectangle {
-        y: 0;
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
         height: cover-h;
         clip: true;
-        background: Theme.bg2;
+        border-top-left-radius: 15px;
+        border-top-right-radius: 15px;
+        background: Theme.card;
         if card.has-cover: CoverImage {
             source: dim && hover ? card.cover-hover : card.cover;
             zoom: hover ? 1.05 : 1;
@@ -923,8 +956,8 @@ component GridCard inherits Rectangle {
             alignment: center;
             padding: 16px;
             spacing: 8px;
-            HorizontalLayout { alignment: center; Icon { source: @image-url("icons/gamepad-2.svg"); tint: Theme.border; size: 40px; } }
-            Text { text: card.title; color: Theme.text2; font-size: 12px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+            HorizontalLayout { alignment: center; Icon { source: @image-url("icons/gamepad-2.svg"); tint: #334155; size: 40px; } }
+            Text { text: card.title; color: #94a3b8; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
         }
         // .nd-cover-fade
         Rectangle {
@@ -934,9 +967,9 @@ component GridCard inherits Rectangle {
         }
         if card.status != "installing": HorizontalLayout {
             x: 10px;
-            y: parent.height - 10px - 17px;
+            y: parent.height - 10px - self.height;
             width: parent.width - 20px;
-            height: 17px;
+            height: 24 * Theme.fpx + 6px;
             spacing: 6px;
             alignment: start;
             opacity: hover ? 0 : 1;
@@ -948,13 +981,17 @@ component GridCard inherits Rectangle {
         if card.status != "" && card.status != "installing": Rectangle {
             x: 10px;
             y: 10px;
-            height: 24px;
+            height: 24 * Theme.fpx + 10px;
             width: sl.preferred-width;
             border-radius: 8px;
             background: Theme.bg.with-alpha(0.85);
             border-width: 1px;
             border-color: #ffffff1a;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #0000001a;
             opacity: hover ? 0 : 1;
+            animate opacity { duration: 150ms; }
             property <color> c: card.status == "playing" ? #34d399 : card.status == "starting" || card.status == "update" ? #fbbf24 : #94a3b8;
             sl := HorizontalLayout {
                 padding-left: 8px;
@@ -968,7 +1005,7 @@ component GridCard inherits Rectangle {
                         source: card.status == "playing" ? @image-url("icons/play.svg") : card.status == "update" ? @image-url("icons/arrow-up-circle.svg") : card.status == "starting" ? @image-url("icons/loader.svg") : @image-url("icons/download-cloud.svg");
                     }
                 }
-                Text { text: card.status-label; color: c; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                Text { text: card.status-label; color: c; font-size: 11 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
             }
         }
         // Instalarea în curs
@@ -991,9 +1028,9 @@ component GridCard inherits Rectangle {
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 6px;
-                VerticalLayout { alignment: center; Spinner { size: 14px; tint: #22d3ee; } }
-                Text { text: Desk.t("game.status.installing"); color: #22d3ee; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                Text { text: card.progress > 0 ? round(card.progress * 100) + "%" : "..."; color: #22d3ee; font-family: Theme.mono-font; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Spinner { size: 14px; tint: Theme.accent; } }
+                Text { text: Desk.t("game.status.installing"); color: Theme.accent; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: card.progress > 0 ? round(card.progress * 100) + "%" : "..."; color: Theme.accent; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
             }
         }
         // Steaua (favorit)
@@ -1005,6 +1042,7 @@ component GridCard inherits Rectangle {
             border-radius: 14px;
             background: Theme.bg.with-alpha(0.85);
             opacity: card.fav || hover ? 1 : 0;
+            animate opacity { duration: 150ms; }
             Icon {
                 source: card.fav ? @image-url("icons/star-fill.svg") : @image-url("icons/star-line.svg");
                 tint: #fbbf24;
@@ -1021,9 +1059,12 @@ component GridCard inherits Rectangle {
                 }
             }
         }
-        // Voalul de la hover, cu Play și butoanele mici
-        if hover: Rectangle {
+        // Voalul de la hover, cu Play și butoanele mici (apare în 200 ms, ca în aplicație)
+        Rectangle {
             background: Theme.bg.with-alpha(0.7);
+            opacity: hover ? 1 : 0;
+            animate opacity { duration: 200ms; }
+            visible: self.opacity > 0.01;
             VerticalLayout {
                 alignment: center;
                 spacing: 12px;
@@ -1040,8 +1081,8 @@ component GridCard inherits Rectangle {
                             padding-left: 16px;
                             padding-right: 16px;
                             spacing: 8px;
-                            VerticalLayout { alignment: center; Spinner { size: 16px; tint: #22d3ee; } }
-                            Text { text: card.status-label; color: #67e8f9; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Spinner { size: 16px; tint: Theme.accent; } }
+                            Text { text: card.status-label; color: #67e8f9; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                         }
                     }
                     if card.status != "installing": Rectangle {
@@ -1078,9 +1119,10 @@ component GridCard inherits Rectangle {
                     ArtButton {
                         text: Desk.t("game.btn.details");
                         has-icon: false;
-                        h: 28px;
+                        h: 24 * Theme.fpx + 14px;
+                        pad-x: 12px;
                         radius: 8px;
-                        font-size: 11px;
+                        font-size: 11 * Theme.fpx;
                         weight: 700;
                         clicked => { Desk.open-game(card.id); }
                         right-click(x, y) => { Desk.context-menu(card.id, x, y); }
@@ -1088,8 +1130,9 @@ component GridCard inherits Rectangle {
                     if card.installed: ArtButton {
                         icon: @image-url("icons/settings.svg");
                         icon-tint: Theme.accent;
-                        h: 28px;
-                        pad-x: 6px;
+                        // aceeași înălțime ca „Details”, pătrat
+                        h: 24 * Theme.fpx + 14px;
+                        pad-x: (24 * Theme.fpx + 14px - 14px) / 2;
                         radius: 8px;
                         icon-size: 14px;
                         clicked => { Desk.game-settings(card.id); }
@@ -1098,8 +1141,9 @@ component GridCard inherits Rectangle {
                     if card.installed: ArtButton {
                         icon: @image-url("icons/trash-2.svg");
                         icon-tint: #f87171;
-                        h: 28px;
-                        pad-x: 6px;
+                        // aceeași înălțime ca „Details”, pătrat
+                        h: 24 * Theme.fpx + 14px;
+                        pad-x: (24 * Theme.fpx + 14px - 14px) / 2;
                         radius: 8px;
                         icon-size: 14px;
                         clicked => { Desk.remove(card.id); }
@@ -1110,39 +1154,51 @@ component GridCard inherits Rectangle {
         }
     }
 
-    // Titlul și când ai jucat
+    // Titlul și când ai jucat (bg-slate-900/90 = bg-card plin, rounded-b-2xl)
+    Rectangle {
+        x: 1px;
+        y: cover-h + 1px;
+        width: root.width - 2px;
+        height: root.height - cover-h - 2px;
+        background: Theme.card;
+        border-bottom-left-radius: 15px;
+        border-bottom-right-radius: 15px;
+    }
     VerticalLayout {
-        y: cover-h;
-        height: root.height - cover-h;
+        y: cover-h + 1px;
+        height: root.height - cover-h - 2px;
         padding-left: 14px;
         padding-right: 14px;
         padding-top: 12px;
         padding-bottom: 12px;
-        spacing: 4px;
+        spacing: 0px;
         alignment: start;
+        // leading-snug pe 2 rânduri, min-h 2.5rem
         Text {
             text: card.title;
             color: hover ? Theme.accent : Theme.text;
-            font-size: 14px;
+            animate color { duration: 150ms; }
+            font-size: 14 * Theme.fpx;
             font-weight: 800;
             wrap: word-wrap;
             overflow: elide;
-            height: 38px;
+            height: 40 * Theme.fpx;
             vertical-alignment: top;
         }
-        Text { text: card.meta; color: Theme.text2; font-size: 11px; overflow: elide; }
+        // mt-1, rândul de 24px, text-slate-400 (necolorat de temă și în aplicație)
+        Text { text: card.meta; color: #94a3b8; font-size: 11 * Theme.fpx; overflow: elide; height: 24 * Theme.fpx + 4px; vertical-alignment: bottom; }
         if card.tags.length > 0: HorizontalLayout {
-            padding-top: 4px;
+            padding-top: 8px;
             spacing: 4px;
             alignment: start;
             for tag in card.tags: Rectangle {
-                height: 18px;
-                width: min(tt.preferred-width + 12px, 120px);
+                height: 16 * Theme.fpx + 6px;
+                width: min(tt.preferred-width + 14px, 120px);
                 border-radius: 4px;
                 background: #500724cc;
                 border-width: 1px;
                 border-color: #be185d80;
-                tt := Text { text: tag; color: #f9a8d4; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                tt := Text { text: tag; color: #f9a8d4; font-size: 9 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             }
         }
     }
@@ -1183,12 +1239,12 @@ component ListRow inherits Rectangle {
             alignment: center;
             spacing: 2px;
             horizontal-stretch: 1;
-            Text { text: card.title; color: Theme.text; font-size: 16px; font-weight: 800; overflow: elide; }
+            Text { text: card.title; color: Theme.text; font-size: 16 * Theme.fpx; font-weight: 800; overflow: elide; }
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-                Text { text: card.runner; color: Theme.accent2; font-family: Theme.mono-font; font-size: 12px; vertical-alignment: center; }
-                Text { text: card.played; color: Theme.text2; font-size: 11px; vertical-alignment: center; }
+                Text { text: card.runner; color: Theme.accent2; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; vertical-alignment: center; }
+                Text { text: card.played; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; }
                 if card.tier != "": VerticalLayout { alignment: center; TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; } }
             }
         }
@@ -1208,8 +1264,8 @@ component ListRow inherits Rectangle {
                         padding-left: 16px;
                         padding-right: 16px;
                         spacing: 6px;
-                        VerticalLayout { alignment: center; Spinner { size: 16px; tint: #22d3ee; } }
-                        Text { text: card.status-label; color: #22d3ee; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; Spinner { size: 16px; tint: Theme.accent; } }
+                        Text { text: card.status-label; color: Theme.accent; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                     }
                 }
                 if card.status != "installing": DButton {
@@ -1282,7 +1338,7 @@ component SectionHeader inherits Rectangle {
                 tint: sec.kind == 1 ? #34d399 : sec.kind == 2 ? Theme.text2 : Theme.accent;
             }
         }
-        Text { text: sec.label; color: Theme.text; font-size: 12px; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
+        Text { text: sec.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
         VerticalLayout {
             alignment: center;
             Rectangle {
@@ -1292,10 +1348,10 @@ component SectionHeader inherits Rectangle {
                 background: Theme.bg2;
                 border-width: 1px;
                 border-color: Theme.border;
-                sc := Text { text: sec.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                sc := Text { text: sec.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
-        if sec.sub != "": Text { text: sec.sub; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
+        if sec.sub != "": Text { text: sec.sub; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; vertical-alignment: center; }
     }
     Rectangle {
         y: parent.height - 1px;
@@ -1307,7 +1363,7 @@ component SectionHeader inherits Rectangle {
 component StatTile inherits Rectangle {
     in property <DStat> stat;
     in property <bool> active;
-    in property <length> value-size: 18px;
+    in property <length> value-size: 18 * Theme.fpx;
     callback pick(int);
     height: 74px;
     border-radius: 12px;
@@ -1326,9 +1382,9 @@ component StatTile inherits Rectangle {
         padding-bottom: 10px;
         spacing: 2px;
         alignment: start;
-        Text { text: stat.label; color: Theme.text2; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; overflow: elide; }
+        Text { text: stat.label; color: Theme.text2; font-size: 10 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; overflow: elide; }
         Text { text: stat.value; color: Theme.text; font-family: Theme.display-font; font-size: root.value-size; font-weight: 700; overflow: elide; }
-        if stat.sub != "": Text { text: stat.sub; color: Theme.text2; font-size: 10px; overflow: elide; }
+        if stat.sub != "": Text { text: stat.sub; color: Theme.text2; font-size: 10 * Theme.fpx; overflow: elide; }
     }
 }
 
@@ -1342,7 +1398,7 @@ component Panel inherits Rectangle {
 component LinkText inherits Text {
     callback clicked();
     color: Theme.accent;
-    font-size: 11px;
+    font-size: 11 * Theme.fpx;
     font-weight: 700;
     vertical-alignment: center;
     TouchArea {
@@ -1388,14 +1444,14 @@ component MenuItem inherits Rectangle {
         Text {
             text: root.text;
             color: ta.has-hover || open ? #ffffff : danger ? #f87171 : Theme.text;
-            font-size: 12px;
+            font-size: 12 * Theme.fpx;
             font-weight: root.weight;
             vertical-alignment: center;
             horizontal-stretch: 1;
             wrap: root.wrap ? word-wrap : no-wrap;
             overflow: root.wrap ? clip : elide;
         }
-        if trailing != "": Text { text: trailing; color: ta.has-hover ? #ffffff : Theme.text2; font-family: Theme.mono-font; font-size: 10px; vertical-alignment: center; }
+        if trailing != "": Text { text: trailing; color: ta.has-hover ? #ffffff : Theme.text2; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; vertical-alignment: center; }
         if submenu: VerticalLayout { alignment: center; Icon { source: @image-url("icons/chevron-right.svg"); tint: ta.has-hover || open ? #ffffff : Theme.text2; size: 14px; } }
     }
 }
@@ -1406,15 +1462,66 @@ component MenuSep inherits Rectangle {
 }
 
 // glass-panel rounded-xl border p-1.5 shadow-2xl
+// Echivalentul atributului title din aplicație (tooltip-ul nativ al WebView-ului)
+component Tip inherits Rectangle {
+    in property <string> text;
+    // centrul de jos al ancorei, în coordonatele părintelui
+    in property <length> ax;
+    in property <length> ay;
+    in property <length> limit: 10000px;
+    width: tl.preferred-width + 16px;
+    height: tl.preferred-height + 10px;
+    x: max(0px, min(limit - self.width, ax - self.width / 2));
+    y: ay - self.height - 6px;
+    border-radius: 6px;
+    background: Theme.bg2;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000066;
+    tl := Text { text: root.text; color: Theme.text; font-size: 11 * Theme.fpx; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 component MenuPanel inherits Rectangle {
+    // meniurile contextuale sunt .glass-panel (bg2 78% + blur 16px); dropdown-ul Add Game e bg2 97%
+    in property <bool> glassy: false;
     border-radius: 12px;
-    background: Theme.bg2.with-alpha(0.97);
+    background: Theme.glass ? (glassy ? transparent : Theme.bg2.with-alpha(0.97)) : Theme.bg2;
     border-width: 1px;
     border-color: Theme.border;
     drop-shadow-offset-y: 25px;
     drop-shadow-blur: 50px;
     drop-shadow-color: #00000059;
+    if glassy && Theme.glass: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        clip: true;
+        Image {
+            source: Desk.bd-top;
+            x: -root.absolute-position.x;
+            y: -root.absolute-position.y;
+            width: Desk.bd-w;
+            height: Desk.bd-h;
+            image-fit: fill;
+        }
+        Rectangle { background: Theme.bg2.with-alpha(0.78); }
+    }
     TouchArea { }
+    @children
+    // conturul desenat peste captura estompată
+    if glassy && Theme.glass: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.border;
+    }
 }
 
 // Butoanele din ferestre: secundar (bg-slate-800), principal (accent), roșu, verde
@@ -1427,7 +1534,7 @@ component ModalButton inherits Rectangle {
     in property <length> pad-x: 16px;
     in property <length> radius: 12px;
     in property <length> h: 32px;
-    in property <length> font-size: 12px;
+    in property <length> font-size: 12 * Theme.fpx;
     in property <color> stroke: kind == 4 ? Theme.accent.with-alpha(0.42) : transparent;
     in property <bool> enabled: true;
     callback clicked();
@@ -1457,20 +1564,53 @@ component ModalButton inherits Rectangle {
 component ModalShell inherits Rectangle {
     in property <length> box-w: 448px;
     in property <length> box-h;
+    // top: fereastra de confirmare, care se deschide peste alte ferestre
+    in property <bool> top: false;
+    // Tux Runner: click-ul pe fundal nu închide fereastra (logo-ul se apasă de mai multe ori)
+    in property <bool> backdrop-close: true;
     callback close();
-    // fără blur în Slint: fundalul e mai opac decât în aplicație (55% + blur 16px)
-    background: Theme.bg.with-alpha(0.9);
+    // fade la închidere
+    opacity: (top ? Desk.confirm-fading : Desk.modal-fading) ? 0 : 1;
+    animate opacity { duration: 150ms; easing: ease-in; }
+    // .modal-overlay: rgba(bg, 0.55) + backdrop-filter blur(16px); fără glass rgba(bg, 0.88)
+    visible: top ? !Desk.snap-top : !Desk.snap-modal;
+    property <bool> shown: false;
+    // schimbarea făcută în init nu e animată: pornim animația de deschidere după primul cadru
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    if Theme.glass: Image {
+        source: root.top ? Desk.bd-top : Desk.bd-modal;
+        width: root.width;
+        height: root.height;
+        image-fit: fill;
+        opacity: shown ? 1 : 0;
+        animate opacity { duration: 250ms; easing: ease-out; }
+    }
+    Rectangle {
+        background: Theme.bg.with-alpha(Theme.glass ? 0.55 : 0.88);
+        opacity: shown ? 1 : 0;
+        animate opacity { duration: 250ms; easing: ease-out; }
+    }
     TouchArea {
-        clicked => { root.close(); }
+        clicked => { if (root.backdrop-close) { root.close(); } }
         scroll-event(e) => { accept }
     }
     box := Rectangle {
         width: min(root.box-w, root.width - 32px);
         height: min(root.box-h, root.height - 32px);
         x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
+        // .modal-box: scale(0.95) translateY(10px) → normal, 250 ms
+        y: (root.height - self.height) / 2 + (shown ? 0px : 10px);
+        animate y { duration: 250ms; easing: ease-out; }
+        transform-scale: shown ? 1 : 0.95;
+        animate transform-scale { duration: 250ms; easing: ease-out; }
+        opacity: shown ? 1 : 0;
+        animate opacity { duration: 250ms; easing: ease-out; }
         border-radius: 16px;
-        background: Theme.bg2.with-alpha(0.97);
+        background: Theme.glass ? Theme.bg2.with-alpha(0.92) : Theme.bg2;
         border-width: 1px;
         border-color: Theme.border;
         drop-shadow-offset-y: 25px;
@@ -1490,7 +1630,7 @@ component ModalHeader inherits VerticalLayout {
     in property <string> below;
     in property <image> icon;
     in property <color> icon-tint: Theme.accent;
-    in property <length> title-size: 16px;
+    in property <length> title-size: 16 * Theme.fpx;
     in property <bool> line: true;
     callback close();
     spacing: 12px;
@@ -1514,7 +1654,7 @@ component ModalHeader inherits VerticalLayout {
             }
         }
     }
-    if below != "": Text { text: below; color: Theme.text2; font-size: 12px; overflow: elide; }
+    if below != "": Text { text: below; color: Theme.text2; font-size: 12 * Theme.fpx; overflow: elide; }
     }
     if line: Rectangle { height: 1px; background: Theme.border; }
 }
@@ -1537,7 +1677,7 @@ component Field inherits Rectangle {
     in property <string> placeholder;
     in property <bool> mono: true;
     in property <color> fg: Theme.text;
-    in property <length> font-size: 12px;
+    in property <length> font-size: 12 * Theme.fpx;
     in property <length> pad: 10px;
     in property <bool> enabled: true;
     in property <bool> italic-ph: false;
@@ -1609,7 +1749,7 @@ component DSelect inherits Rectangle {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 8px;
-        Text { text: root.options[root.index]; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: root.options[root.index]; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         VerticalLayout { alignment: center; Icon { source: @image-url("icons/chevron-down.svg"); tint: Theme.text2; size: 14px; } }
     }
     pop := PopupWindow {
@@ -1644,7 +1784,7 @@ component DSelect inherits Rectangle {
                             width: parent.width - 20px;
                             text: opt;
                             color: i == root.index || oa.has-hover ? Theme.accent : Theme.text;
-                            font-size: 12px;
+                            font-size: 12 * Theme.fpx;
                             font-weight: i == root.index ? 700 : 500;
                             vertical-alignment: center;
                             overflow: elide;
@@ -1670,7 +1810,7 @@ component CheckLine inherits Rectangle {
     cl := HorizontalLayout {
         spacing: 8px;
         VerticalLayout { alignment: center; CheckBox { checked: root.checked; on-color: Theme.accent; } }
-        Text { text: root.text; color: Theme.text; font-size: 12px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: root.text; color: Theme.text; font-size: 12 * Theme.fpx; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
     }
 }
 
@@ -1691,7 +1831,7 @@ component ToggleTile inherits Rectangle {
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
-        Text { text: root.text; color: Theme.text; font-size: 12px; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: root.text; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         VerticalLayout { alignment: center; CheckBox { checked: root.checked; on-color: Theme.accent; } }
     }
 }
@@ -1699,7 +1839,7 @@ component ToggleTile inherits Rectangle {
 // Titlurile mici din „Opțiuni avansate” (uppercase tracking-wider text-[11px])
 component SubTitle inherits Text {
     color: #94a3b8;
-    font-size: 11px;
+    font-size: 11 * Theme.fpx;
     font-weight: 700;
     letter-spacing: 0.55px;
     vertical-alignment: center;
@@ -1721,8 +1861,8 @@ component CfgRow inherits Rectangle {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 2px;
-            Text { text: root.title; color: #ffffff; font-size: 14px; font-weight: 700; wrap: word-wrap; }
-            Text { text: root.desc; color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+            Text { text: root.title; color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; wrap: word-wrap; }
+            Text { text: root.desc; color: #94a3b8; font-size: 11 * Theme.fpx; wrap: word-wrap; }
         }
         VerticalLayout { alignment: center; @children }
     }
@@ -1763,7 +1903,7 @@ component TcThemeCard inherits Rectangle {
                 background: c.bg;
                 border-width: 1px;
                 border-color: c.border;
-                mtx := Text { text: c.mode; color: c.text2; font-size: 10px; font-weight: 700; }
+                mtx := Text { text: c.mode; color: c.text2; font-size: 10 * Theme.fpx; font-weight: 700; }
             }
             Rectangle { horizontal-stretch: 1; }
             for dot in [c.accent, c.glow, c.accent2]: VerticalLayout {
@@ -1773,7 +1913,7 @@ component TcThemeCard inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 2px;
-            Text { text: c.name; color: c.text; font-size: 12px; font-weight: 700; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: c.name; color: c.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
             Rectangle {
                 width: 22px;
                 height: 22px;
@@ -1855,7 +1995,7 @@ component DashCard inherits Rectangle {
 component DashH inherits Text {
     color: Theme.text;
     font-family: Theme.display-font;
-    font-size: 12px;
+    font-size: 12 * Theme.fpx;
     font-weight: 700;
 }
 
@@ -1865,8 +2005,8 @@ component DashKV inherits HorizontalLayout {
     spacing: 8px;
     padding-top: 2px;
     padding-bottom: 2px;
-    Text { text: k; color: Theme.text; font-size: 11px; overflow: elide; horizontal-stretch: 1; }
-    Text { text: v; color: Theme.text2; font-size: 11px; }
+    Text { text: k; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; horizontal-stretch: 1; }
+    Text { text: v; color: Theme.text2; font-size: 11 * Theme.fpx; }
 }
 
 component DashChip inherits Rectangle {
@@ -1877,7 +2017,7 @@ component DashChip inherits Rectangle {
     background: Theme.accent.with-alpha(0.12);
     border-width: 1px;
     border-color: Theme.accent.with-alpha(0.3);
-    dct := Text { text: root.text; color: Theme.accent; font-size: 10px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    dct := Text { text: root.text; color: Theme.accent; font-size: 10 * Theme.fpx; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 component DashTab inherits Rectangle {
@@ -1887,7 +2027,7 @@ component DashTab inherits Rectangle {
     in property <bool> has-icon: false;
     in property <length> h: 32px;
     in property <length> pad: 14px;
-    in property <length> font-size: 12px;
+    in property <length> font-size: 12 * Theme.fpx;
     callback clicked();
     height: h;
     width: dtl.preferred-width;
@@ -1913,7 +2053,7 @@ component RmBadge inherits Rectangle {
     in property <color> line;
     in property <length> h: 18px;
     in property <length> pad: 8px;
-    in property <length> size: 10px;
+    in property <length> size: 10 * Theme.fpx;
     height: h;
     width: rbt.preferred-width + 2 * pad;
     border-radius: 6px;
@@ -1940,7 +2080,7 @@ component OrangeChip inherits Rectangle {
         padding-right: 10px;
         spacing: 6px;
         VerticalLayout { alignment: center; Icon { size: 13px; tint: #fb923c; source: root.icon; } }
-        Text { text: root.text; color: #fb923c; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+        Text { text: root.text; color: #fb923c; font-size: 11 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
     }
 }
 
@@ -1961,7 +2101,7 @@ component OrangeMini inherits Rectangle {
         padding-right: 8px;
         spacing: 4px;
         if root.has-icon: VerticalLayout { alignment: center; Icon { size: 11px; tint: #fb923c; source: root.icon; } }
-        Text { text: root.text; color: #fb923c; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+        Text { text: root.text; color: #fb923c; font-size: 10 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
     }
 }
 
@@ -1982,7 +2122,7 @@ component AddButton inherits Rectangle {
         padding-right: 8px;
         spacing: 4px;
         VerticalLayout { alignment: center; Icon { source: @image-url("icons/plus.svg"); tint: #ffffff; size: 12px; } }
-        Text { text: root.text; color: #ffffff; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+        Text { text: root.text; color: #ffffff; font-size: 10 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
     }
 }
 
@@ -2010,12 +2150,12 @@ component TinyButton inherits Rectangle {
     border-width: 1px;
     border-color: c.with-alpha(0.4);
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    tbl := Text { text: root.text; color: root.fg; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    tbl := Text { text: root.text; color: root.fg; font-size: 11 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 component FieldLabel inherits Text {
     color: Theme.text2;
-    font-size: 12px;
+    font-size: 12 * Theme.fpx;
 }
 
 export component DesktopView inherits Rectangle {
@@ -2023,7 +2163,64 @@ export component DesktopView inherits Rectangle {
     forward-focus: dfs;
 
     property <length> header-h: 64px;
-    property <length> side-w: 256px;
+    // captura pentru blur se face când se deschide o fereastră sau un meniu contextual
+    property <bool> modal-up: Desk.modal != "";
+    property <bool> top-up: Desk.confirm-open || Desk.ctx-open;
+    changed modal-up => { if (modal-up && Theme.glass) { Desk.capture-backdrop("modal"); } }
+    changed top-up => { if (top-up && Theme.glass) { Desk.capture-backdrop("top"); } }
+    property <bool> glass-on: Theme.glass;
+    // fade-out: fereastra rămâne afișată 150 ms după ce s-a cerut închiderea
+    init => { Desk.shown-modal = Desk.modal; Desk.confirm-shown = Desk.confirm-open; }
+    property <string> req-modal: Desk.modal;
+    changed req-modal => {
+        if (req-modal == "") {
+            Desk.modal-fading = true;
+            modal-fade.running = false;
+            modal-fade.running = true;
+        } else {
+            modal-fade.running = false;
+            Desk.modal-fading = false;
+            Desk.shown-modal = req-modal;
+        }
+    }
+    modal-fade := Timer {
+        interval: 160ms;
+        running: false;
+        triggered => { self.running = false; Desk.shown-modal = ""; Desk.modal-fading = false; }
+    }
+    property <bool> req-confirm: Desk.confirm-open;
+    changed req-confirm => {
+        if (!req-confirm) {
+            Desk.confirm-fading = true;
+            confirm-fade.running = false;
+            confirm-fade.running = true;
+        } else {
+            confirm-fade.running = false;
+            Desk.confirm-fading = false;
+            Desk.confirm-shown = true;
+        }
+    }
+    confirm-fade := Timer {
+        interval: 160ms;
+        running: false;
+        triggered => { self.running = false; Desk.confirm-shown = false; Desk.confirm-fading = false; }
+    }
+    changed glass-on => { recap.running = false; recap.running = true; }
+    property <length> win-w: root.width;
+    property <length> win-h: root.height;
+    changed win-w => { recap.running = false; recap.running = true; }
+    changed win-h => { recap.running = false; recap.running = true; }
+    recap := Timer {
+        interval: 200ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (Theme.glass && modal-up) { Desk.capture-backdrop("modal"); }
+            if (Theme.glass && top-up) { Desk.capture-backdrop("top"); }
+        }
+    }
+    // w-64; crește odată cu textul (în aplicație bara laterală are aceeași proporție cu textul)
+    property <length> side-w: 256px * Theme.fs;
     property <int> cols: root.width < 640px ? 2 : root.width < 768px ? 3 : root.width < 1024px ? 4 : root.width < 1280px ? 5 : 6;
     property <int> recent-cols: root.width < 1280px ? 2 : 4;
 
@@ -2055,8 +2252,8 @@ export component DesktopView inherits Rectangle {
                     VerticalLayout { alignment: center; Logo { width: 36px; height: 36px; border-radius: 12px; } }
                     HorizontalLayout {
                         spacing: 0px;
-                        Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 20px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
-                        Text { text: "DECK"; color: Theme.accent2; font-family: Theme.display-font; font-size: 20px; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
+                        Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 20 * Theme.fpx; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
+                        Text { text: "DECK"; color: Theme.accent2; font-family: Theme.display-font; font-size: 20 * Theme.fpx; font-weight: 800; letter-spacing: 1px; vertical-alignment: center; }
                     }
                 }
             }
@@ -2076,7 +2273,7 @@ export component DesktopView inherits Rectangle {
                     fill-hover: Theme.accent.with-alpha(0.25);
                     stroke: Theme.accent.with-alpha(0.35);
                     weight: 400;
-                    font-size: 11px;
+                    font-size: 11 * Theme.fpx;
                     mono: true;
                     clicked => { Desk.about-app(); }
                 }
@@ -2106,8 +2303,7 @@ export component DesktopView inherits Rectangle {
                         stroke: transparent;
                         weight: 700;
                         pad-x: 14px;
-                        border-top-left-radius: 12px;
-                        border-bottom-left-radius: 12px;
+                        radius-left: 12px;
                         clicked => { Desk.add-game(false); }
                     }
                     Rectangle { width: 1px; background: Theme.accent.darker(0.2); }
@@ -2121,8 +2317,7 @@ export component DesktopView inherits Rectangle {
                         fill-hover: Theme.accent.brighter(0.15);
                         stroke: transparent;
                         pad-x: 10px;
-                        border-top-right-radius: 12px;
-                        border-bottom-right-radius: 12px;
+                        radius-right: 12px;
                         clicked => { Desk.add-menu = !Desk.add-menu; }
                     }
                 }
@@ -2154,7 +2349,7 @@ export component DesktopView inherits Rectangle {
                             height: parent.height;
                             text <=> Desk.query;
                             color: Theme.text;
-                            font-size: 12px;
+                            font-size: 12 * Theme.fpx;
                             vertical-alignment: center;
                             single-line: true;
                             selection-background-color: Theme.accent.with-alpha(0.4);
@@ -2173,7 +2368,7 @@ export component DesktopView inherits Rectangle {
                             x: 40px;
                             text: Desk.t("top.search_placeholder");
                             color: Theme.text2;
-                            font-size: 12px;
+                            font-size: 12 * Theme.fpx;
                             vertical-alignment: center;
                         }
                         if Desk.query != "": Rectangle {
@@ -2223,13 +2418,13 @@ export component DesktopView inherits Rectangle {
                             HorizontalLayout {
                                 spacing: 6px;
                                 VerticalLayout { alignment: center; Icon { source: @image-url("icons/cpu.svg"); tint: Theme.accent; size: 16px; } }
-                                Text { text: Desk.cpu; color: Theme.text; font-family: Theme.mono-font; font-size: 12px; vertical-alignment: center; }
+                                Text { text: Desk.cpu; color: Theme.text; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; vertical-alignment: center; }
                             }
-                            Text { text: "|"; color: Theme.border; font-size: 12px; vertical-alignment: center; }
+                            Text { text: "|"; color: Theme.border; font-size: 12 * Theme.fpx; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 6px;
                                 VerticalLayout { alignment: center; Icon { source: @image-url("icons/hard-drive.svg"); tint: Theme.accent; size: 16px; } }
-                                Text { text: Desk.ram; color: Theme.text; font-family: Theme.mono-font; font-size: 12px; vertical-alignment: center; }
+                                Text { text: Desk.ram; color: Theme.text; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; vertical-alignment: center; }
                             }
                         }
                     }
@@ -2374,7 +2569,7 @@ export component DesktopView inherits Rectangle {
                         Text {
                             text: Desk.t("sidebar.no_collections");
                             color: Theme.text2.with-alpha(0.7);
-                            font-size: 11px;
+                            font-size: 11 * Theme.fpx;
                             font-italic: true;
                         }
                     }
@@ -2392,8 +2587,8 @@ export component DesktopView inherits Rectangle {
                             padding-right: 12px;
                             spacing: 8px;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/tag.svg"); tint: #f472b6; size: 14px; } }
-                            Text { text: tag.name; color: on ? Theme.accent : Theme.text; font-size: 12px; font-weight: on ? 700 : 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                            Text { text: tag.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10px; vertical-alignment: center; }
+                            Text { text: tag.name; color: on ? Theme.accent : Theme.text; font-size: 12 * Theme.fpx; font-weight: on ? 700 : 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: tag.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; vertical-alignment: center; }
                         }
                     }
                 }
@@ -2425,11 +2620,11 @@ export component DesktopView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     VerticalLayout { alignment: center; Icon { source: @image-url("icons/download.svg"); tint: Theme.accent2; size: 14px; } }
-                    Text { text: Desk.t("sidebar.downloads"); color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: Desk.t("sidebar.downloads"); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                     Text {
                         text: Desk.dl-badge;
                         color: Desk.dl-badge-on ? Theme.accent2 : Theme.text2;
-                        font-size: 12px;
+                        font-size: 12 * Theme.fpx;
                         font-weight: Desk.dl-badge-on ? 600 : 500;
                         vertical-alignment: center;
                     }
@@ -2438,7 +2633,7 @@ export component DesktopView inherits Rectangle {
                     spacing: 8px;
                     HorizontalLayout {
                         spacing: 6px;
-                        Text { text: Desk.dl-title; color: Theme.text; font-size: 12px; font-weight: 500; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: Desk.dl-title; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                         if Desk.dl-can-pause: Rectangle {
                             width: 24px;
                             height: 24px;
@@ -2470,22 +2665,22 @@ export component DesktopView inherits Rectangle {
                         }
                     }
                     HorizontalLayout {
-                        Text { text: Desk.dl-pct; color: Theme.text2; font-size: 11px; horizontal-stretch: 1; }
-                        Text { text: Desk.dl-speed; color: Theme.text2; font-size: 11px; overflow: elide; }
+                        Text { text: Desk.dl-pct; color: Theme.text2; font-size: 11 * Theme.fpx; horizontal-stretch: 1; }
+                        Text { text: Desk.dl-speed; color: Theme.text2; font-size: 11 * Theme.fpx; overflow: elide; }
                     }
                 }
                 if Desk.dl-queue.length > 0: VerticalLayout {
                     spacing: 4px;
                     Rectangle { height: 1px; background: Theme.border.with-alpha(0.8); }
-                    Text { text: Desk.t("queue.title").to-uppercase(); color: Theme.text2.with-alpha(0.7); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
+                    Text { text: Desk.t("queue.title").to-uppercase(); color: Theme.text2.with-alpha(0.7); font-size: 10 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; }
                     for q[qi] in Desk.dl-queue: HorizontalLayout {
                         spacing: 6px;
-                        Text { text: (qi + 1) + "."; color: Theme.text2.with-alpha(0.7); font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
-                        Text { text: q; color: Theme.text; font-size: 11px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: (qi + 1) + "."; color: Theme.text2.with-alpha(0.7); font-family: Theme.mono-font; font-size: 11 * Theme.fpx; vertical-alignment: center; }
+                        Text { text: q; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                         Rectangle {
                             width: 16px;
                             height: 16px;
-                            Text { text: "×"; color: dqa.has-hover ? #f87171 : Theme.text2.with-alpha(0.7); font-size: 14px; }
+                            Text { text: "×"; color: dqa.has-hover ? #f87171 : Theme.text2.with-alpha(0.7); font-size: 14 * Theme.fpx; }
                             dqa := TouchArea { mouse-cursor: pointer; clicked => { Desk.dl-action("unqueue:" + qi); } }
                         }
                     }
@@ -2530,7 +2725,7 @@ export component DesktopView inherits Rectangle {
                     padding-top: 24px;
                     padding-bottom: 12px;
                     spacing: 12px;
-                    Text { text: Desk.lib-title; color: Theme.text; font-size: 24px; font-weight: 900; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
+                    Text { text: Desk.lib-title; color: Theme.text; font-size: 24 * Theme.fpx; font-weight: 900; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
@@ -2543,7 +2738,7 @@ export component DesktopView inherits Rectangle {
                                 background: Theme.bg2;
                                 border-width: 1px;
                                 border-color: Theme.border;
-                                lc := Text { text: Desk.lib-count; color: Theme.text2; font-family: Theme.mono-font; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                lc := Text { text: Desk.lib-count; color: Theme.text2; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
@@ -2585,7 +2780,7 @@ export component DesktopView inherits Rectangle {
                                         border-radius: 8px;
                                         background: Desk.sort == i ? Theme.accent : sa.has-hover ? Theme.border : transparent;
                                         sa := TouchArea { clicked => { Desk.set-sort(i); } }
-                                        Text { x: 12px; text: label; color: Desk.sort == i ? #ffffff : Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                                        Text { x: 12px; text: label; color: Desk.sort == i ? #ffffff : Theme.text; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                                     }
                                 }
                             }
@@ -2633,7 +2828,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 10px;
                             alignment: start;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/history.svg"); tint: Theme.accent2; size: 20px; } }
-                            Text { text: Desk.t("lib.continue_playing").to-uppercase(); color: Theme.text2; font-size: 12px; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
+                            Text { text: Desk.t("lib.continue_playing").to-uppercase(); color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
                         }
                         Rectangle {
                             property <length> rw: (main.content-w - 16px * (recent-cols - 1)) / recent-cols;
@@ -2656,7 +2851,7 @@ export component DesktopView inherits Rectangle {
                                 }
                                 if r.has-art: CoverImage {
                                     source: r.art;
-                                    focus-y: 0.35;
+                                    focus-y: r.focus;
                                     zoom: ra.has-hover ? 1.05 : 1;
                                     animate zoom { duration: 300ms; easing: ease-out; }
                                 }
@@ -2668,8 +2863,8 @@ export component DesktopView inherits Rectangle {
                                     width: parent.width - 16px - 64px;
                                     height: self.preferred-height;
                                     spacing: 4px;
-                                    Text { text: r.title; color: Theme.text; font-family: Theme.display-font; font-size: 16px; font-weight: 700; wrap: word-wrap; overflow: elide; max-height: 42px; }
-                                    Text { text: r.meta; color: Theme.text2; font-size: 11px; overflow: elide; }
+                                    Text { text: r.title; color: Theme.text; font-family: Theme.display-font; font-size: 16 * Theme.fpx; font-weight: 700; wrap: word-wrap; overflow: elide; max-height: 42px; }
+                                    Text { text: r.meta; color: Theme.text2; font-size: 11 * Theme.fpx; overflow: elide; }
                                 }
                                 Rectangle {
                                     x: parent.width - 12px - 44px;
@@ -2709,7 +2904,7 @@ export component DesktopView inherits Rectangle {
                         spacing: 8px;
                         alignment: center;
                         HorizontalLayout { alignment: center; Icon { source: @image-url("icons/folder-open.svg"); tint: Theme.text2.with-alpha(0.5); size: 40px; } }
-                        Text { text: Desk.empty; color: Theme.text2; font-size: 14px; font-weight: 500; horizontal-alignment: center; }
+                        Text { text: Desk.empty; color: Theme.text2; font-size: 14 * Theme.fpx; font-weight: 500; horizontal-alignment: center; }
                     }
 
                     secs := VerticalLayout {
@@ -2718,7 +2913,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 4px;
                             if sec.kind != 0: SectionHeader { sec: sec; }
                             g := Rectangle {
-                                property <length> item-h: Desk.grid ? main.cover-h + 84px + (sec.has-tags ? 26px : 0px) : 88px;
+                                property <length> item-h: Desk.grid ? main.cover-h + 2px + 28px + 68 * Theme.fpx + (sec.has-tags ? 14px + 16 * Theme.fpx : 0px) : 88px;
                                 property <length> row-gap: Desk.grid ? main.gap : 10px;
                                 property <int> per-row: Desk.grid ? cols : 1;
                                 height: sec.cards.length == 0 ? 0px : ceil(sec.cards.length / per-row) * (item-h + row-gap) - row-gap + (sec.kind != 0 ? 8px : 0px);
@@ -2736,7 +2931,7 @@ export component DesktopView inherits Rectangle {
                                     changed in-view => {
                                         if (self.in-view && !c.has-cover) { Desk.need-cover(c.id); }
                                     }
-                                    if Desk.grid: GridCard { card: c; cover-h: main.cover-h; height: g.item-h - (sec.has-tags && c.tags.length == 0 ? 26px : 0px); y: 0; }
+                                    if Desk.grid: GridCard { card: c; cover-h: main.cover-h; height: g.item-h - (sec.has-tags && c.tags.length == 0 ? 14px + 16 * Theme.fpx : 0px); y: 0; }
                                     if !Desk.grid: ListRow { card: c; }
                                 }
                             }
@@ -2790,7 +2985,7 @@ export component DesktopView inherits Rectangle {
                             text: Desk.p-title;
                             color: Theme.text;
                             font-family: Theme.display-font;
-                            font-size: 48px;
+                            font-size: 48 * Theme.fpx;
                             font-weight: 700;
                             wrap: word-wrap;
                             overflow: elide;
@@ -2812,7 +3007,7 @@ export component DesktopView inherits Rectangle {
                                     padding-right: 28px;
                                     spacing: 10px;
                                     VerticalLayout { alignment: center; Spinner { size: 16px; tint: #67e8f9; } }
-                                    Text { text: Desk.p-action-label; color: #67e8f9; font-size: 14px; font-weight: 900; vertical-alignment: center; }
+                                    Text { text: Desk.p-action-label; color: #67e8f9; font-size: 14 * Theme.fpx; font-weight: 900; vertical-alignment: center; }
                                 }
                             }
                             if Desk.p-action != "installing": DButton {
@@ -2823,7 +3018,7 @@ export component DesktopView inherits Rectangle {
                                 fill-hover: base.brighter(0.15);
                                 stroke: transparent;
                                 fg: Desk.p-action == "stop" ? #ffffff : #020617;
-                                font-size: 14px;
+                                font-size: 14 * Theme.fpx;
                                 weight: 900;
                                 drop-shadow-blur: 22px;
                                 drop-shadow-color: base.with-alpha(0.3);
@@ -2838,7 +3033,7 @@ export component DesktopView inherits Rectangle {
                             ArtButton {
                                 h: 46px;
                                 pad-x: 14px;
-                                font-size: 14px;
+                                font-size: 14 * Theme.fpx;
                                 weight: 700;
                                 icon: @image-url("icons/settings.svg");
                                 text: Desk.t("gp.settings");
@@ -2873,7 +3068,7 @@ export component DesktopView inherits Rectangle {
                                         Text {
                                             text: chip.text;
                                             color: chip.kind == 0 || chip.kind == 3 ? Theme.text : chip.fg;
-                                            font-size: chip.kind == 1 ? 12px : chip.kind == 2 ? 10px : 11px;
+                                            font-size: chip.kind == 1 ? 12 * Theme.fpx : chip.kind == 2 ? 10 * Theme.fpx : 11 * Theme.fpx;
                                             font-weight: chip.kind == 1 || chip.kind == 2 ? 900 : 600;
                                             letter-spacing: chip.kind == 1 || chip.kind == 2 ? 0.6px : 0px;
                                             vertical-alignment: center;
@@ -2904,8 +3099,8 @@ export component DesktopView inherits Rectangle {
                             HorizontalLayout {
                                 padding-top: 20px;
                                 padding-bottom: 8px;
-                                Text { text: Desk.p-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
-                                Text { text: Desk.p-days-played; color: Theme.text2; font-size: 11px; vertical-alignment: center; }
+                                Text { text: Desk.p-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
+                                Text { text: Desk.p-days-played; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; }
                             }
                             // Graficul (playChartHtml)
                             chart := Rectangle {
@@ -2924,6 +3119,18 @@ export component DesktopView inherits Rectangle {
                                     border-top-right-radius: n > 10 ? 3px : 4px;
                                     background: b.frac > 0 ? @linear-gradient(0deg, Theme.accent 0%, Theme.glow 100%) : Theme.accent.with-alpha(0.15);
                                 }
+                                                            property <int> hov: -1;
+                                for b[i] in Desk.p-bars: TouchArea {
+                                    x: i * (chart.slot + chart.bgap);
+                                    width: chart.slot;
+                                    changed has-hover => { if (self.has-hover) { chart.hov = i; } else if (chart.hov == i) { chart.hov = -1; } }
+                                }
+                                if hov >= 0 && hov < n: Tip {
+                                    text: Desk.p-bars[hov].tip;
+                                    ax: hov * (chart.slot + chart.bgap) + chart.slot / 2;
+                                    ay: chart.height - max(2px, Desk.p-bars[hov].frac > 0 ? max(0.05, Desk.p-bars[hov].frac) * chart.height : 2px);
+                                    limit: chart.width;
+                                }
                             }
                             Rectangle {
                                 height: 20px;
@@ -2934,14 +3141,14 @@ export component DesktopView inherits Rectangle {
                                     text: b.label;
                                     color: Theme.text2;
                                     font-family: Theme.mono-font;
-                                    font-size: 10px;
+                                    font-size: 10 * Theme.fpx;
                                     horizontal-alignment: center;
                                 }
                             }
                             if Desk.p-no-sessions != "": Text {
                                 text: Desk.p-no-sessions;
                                 color: Theme.text2;
-                                font-size: 11px;
+                                font-size: 11 * Theme.fpx;
                                 wrap: word-wrap;
                             }
                         }
@@ -2955,22 +3162,22 @@ export component DesktopView inherits Rectangle {
                                 padding: 16px;
                                 spacing: 8px;
                                 HorizontalLayout {
-                                    Text { text: Desk.t("gp.about"); color: Theme.text; font-family: Theme.display-font; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: Desk.t("gp.about"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
                                     if Desk.about-link != "": HorizontalLayout {
                                         spacing: 4px;
                                         LinkText { text: Desk.about-link; clicked => { Desk.about-open(); } }
                                         VerticalLayout { alignment: center; Icon { source: @image-url("icons/external-link.svg"); tint: Theme.accent; size: 12px; } }
                                     }
                                 }
-                                if Desk.about-state == 1: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12px; }
-                                if Desk.about-state == 2: Text { text: Desk.about-text; color: Theme.text; font-size: 14px; wrap: word-wrap; }
+                                if Desk.about-state == 1: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12 * Theme.fpx; }
+                                if Desk.about-state == 2: Text { text: Desk.about-text; color: Theme.text; font-size: 14 * Theme.fpx; wrap: word-wrap; }
                                 if Desk.about-state == 2 && Desk.about-facts.length > 0: Rectangle { height: 1px; background: Theme.border; }
                                 if Desk.about-state == 2: VerticalLayout {
                                     spacing: 6px;
                                     for f in Desk.about-facts: HorizontalLayout {
                                         spacing: 16px;
-                                        Text { text: f.k; color: Theme.text2; font-size: 12px; width: 110px; }
-                                        Text { text: f.v; color: Theme.text; font-size: 12px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: f.k; color: Theme.text2; font-size: 12 * Theme.fpx; width: 110px; }
+                                        Text { text: f.v; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
                                     }
                                 }
                             }
@@ -2981,11 +3188,11 @@ export component DesktopView inherits Rectangle {
                                 spacing: 0px;
                                 HorizontalLayout {
                                     padding-bottom: 8px;
-                                    Text { text: Desk.t("gp.backups"); color: Theme.text; font-family: Theme.display-font; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: Desk.t("gp.backups"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
                                     LinkText { text: Desk.t("gp.manage"); clicked => { Desk.game-settings(Desk.p-id); } }
                                 }
-                                if Desk.backups-loading: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12px; }
-                                if !Desk.backups-loading && Desk.backups.length == 0: Text { text: Desk.t("backup_empty_list"); color: Theme.text2; font-size: 11px; }
+                                if Desk.backups-loading: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12 * Theme.fpx; }
+                                if !Desk.backups-loading && Desk.backups.length == 0: Text { text: Desk.t("backup_empty_list"); color: Theme.text2; font-size: 11 * Theme.fpx; }
                                 for b[i] in Desk.backups: VerticalLayout {
                                     HorizontalLayout {
                                         padding-top: 8px;
@@ -2994,8 +3201,8 @@ export component DesktopView inherits Rectangle {
                                         VerticalLayout {
                                             horizontal-stretch: 1;
                                             spacing: 2px;
-                                            Text { text: b.label; color: Theme.text; font-size: 12px; font-weight: 700; overflow: elide; }
-                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+                                            Text { text: b.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; }
+                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
                                         }
                                         if Desk.can-backup: VerticalLayout {
                                             alignment: center;
@@ -3005,7 +3212,7 @@ export component DesktopView inherits Rectangle {
                                                 pad-x: 10px;
                                                 has-icon: false;
                                                 text: Desk.t("backup_restore_btn");
-                                                font-size: 11px;
+                                                font-size: 11 * Theme.fpx;
                                                 weight: 700;
                                                 fg: #6ee7b7;
                                                 fill: #10b98126;
@@ -3017,7 +3224,7 @@ export component DesktopView inherits Rectangle {
                                     }
                                     if i < Desk.backups.length - 1: Rectangle { height: 1px; background: Theme.border; }
                                 }
-                                if Desk.backups-more != "": Text { text: Desk.backups-more; color: Theme.text2; font-size: 11px; }
+                                if Desk.backups-more != "": Text { text: Desk.backups-more; color: Theme.text2; font-size: 11 * Theme.fpx; }
                                 if !Desk.backups-loading && Desk.can-backup: HorizontalLayout {
                                     padding-top: 12px;
                                     alignment: start;
@@ -3039,7 +3246,7 @@ export component DesktopView inherits Rectangle {
                                 if !Desk.backups-loading && !Desk.can-backup: Text {
                                     text: Desk.t("gp.no_save_path");
                                     color: Theme.text2;
-                                    font-size: 11px;
+                                    font-size: 11 * Theme.fpx;
                                     wrap: word-wrap;
                                 }
                             }
@@ -3105,6 +3312,7 @@ export component DesktopView inherits Rectangle {
 
     // ------------------------------------------------------------------ meniul contextual al jocului
     if Desk.ctx-open: Rectangle {
+        visible: !Desk.snap-top;
         property <bool> wine-open: false;
         TouchArea {
             clicked => { Desk.ctx-open = false; }
@@ -3114,6 +3322,7 @@ export component DesktopView inherits Rectangle {
             }
         }
         ctxm := MenuPanel {
+            glassy: true;
             width: 256px;
             height: cl.preferred-height;
             x: max(10px, Desk.ctx-x + self.width > root.width - 12px ? Desk.ctx-x - self.width : Desk.ctx-x);
@@ -3148,6 +3357,7 @@ export component DesktopView inherits Rectangle {
         }
         // Submeniul Wine Tools, lângă rândul lui (în stânga, dacă nu încape în dreapta)
         if wine-open: MenuPanel {
+            glassy: true;
             property <length> wine-y: ctxm.y + 6px + 32px * (Desk.ctx-epic-update ? 5 : 4);
             width: 208px;
             height: wl.preferred-height;
@@ -3169,7 +3379,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ fereastra de ștergere
-    if Desk.modal == "remove": ModalShell {
+    if Desk.shown-modal == "remove": ModalShell {
         box-w: 448px;
         box-h: rl.preferred-height;
         close => { Desk.modal = ""; }
@@ -3182,7 +3392,7 @@ export component DesktopView inherits Rectangle {
                 icon-tint: #f87171;
                 close => { Desk.modal = ""; }
             }
-            Text { text: Desk.m-title; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+            Text { text: Desk.m-title; color: Theme.text; font-size: 12 * Theme.fpx; wrap: word-wrap; }
             Rectangle {
                 height: ul.preferred-height;
                 border-radius: 12px;
@@ -3196,8 +3406,8 @@ export component DesktopView inherits Rectangle {
                     VerticalLayout { alignment: start; padding-top: 2px; CheckBox { checked: Desk.m-uninstall; } }
                     VerticalLayout {
                         spacing: 2px;
-                        Text { text: Desk.t("modal.remove.uninstall_title"); color: Theme.text; font-size: 12px; font-weight: 700; }
-                        Text { text: Desk.t("modal.remove.uninstall_desc"); color: Theme.text2; font-size: 11px; wrap: word-wrap; }
+                        Text { text: Desk.t("modal.remove.uninstall_title"); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; }
+                        Text { text: Desk.t("modal.remove.uninstall_desc"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                     }
                 }
             }
@@ -3219,7 +3429,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ jurnalul ultimei lansări
-    if Desk.modal == "log": ModalShell {
+    if Desk.shown-modal == "log": ModalShell {
         box-w: 1024px;
         box-h: min(root.height * 0.88, lg.preferred-height);
         close => { Desk.modal = ""; }
@@ -3229,12 +3439,12 @@ export component DesktopView inherits Rectangle {
             ModalHeader {
                 title: Desk.t("log.title");
                 sub: Desk.m-title;
-                title-size: 18px;
+                title-size: 18 * Theme.fpx;
                 line: false;
                 icon: @image-url("icons/scroll-text.svg");
                 close => { Desk.modal = ""; }
             }
-            if Desk.log-meta != "": Text { text: Desk.log-meta; color: #64748b; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+            if Desk.log-meta != "": Text { text: Desk.log-meta; color: #64748b; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
             Rectangle {
                 // max-height: 60vh, apoi derulare
                 height: min(root.height * 0.6, lt.preferred-height + 32px);
@@ -3255,14 +3465,14 @@ export component DesktopView inherits Rectangle {
                         text: Desk.log-text;
                         color: #cbd5e1;
                         font-family: Theme.mono-font;
-                        font-size: 11px;
+                        font-size: 11 * Theme.fpx;
                         wrap: char-wrap;
                     }
                 }
             }
             HorizontalLayout {
                 spacing: 12px;
-                Text { text: Desk.t("log.redacted_note"); color: #64748b; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: Desk.t("log.redacted_note"); color: #64748b; font-size: 11 * Theme.fpx; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if Desk.log-has-file: ModalButton {
                     radius: 8px;
                     pad-x: 12px;
@@ -3284,7 +3494,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ rulează un .exe în prefix
-    if Desk.modal == "prefix": ModalShell {
+    if Desk.shown-modal == "prefix": ModalShell {
         box-w: 448px;
         box-h: pl.preferred-height;
         close => { Desk.modal = ""; }
@@ -3296,10 +3506,10 @@ export component DesktopView inherits Rectangle {
                 icon: @image-url("icons/terminal.svg");
                 close => { Desk.modal = ""; }
             }
-            Text { text: Desk.t("modal.prefix.desc"); color: Theme.text2; font-size: 12px; wrap: word-wrap; }
+            Text { text: Desk.t("modal.prefix.desc"); color: Theme.text2; font-size: 12 * Theme.fpx; wrap: word-wrap; }
             VerticalLayout {
                 spacing: 4px;
-                Text { text: Desk.t("modal.prefix.target"); color: Theme.text; font-size: 12px; font-weight: 600; }
+                Text { text: Desk.t("modal.prefix.target"); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 600; }
                 HorizontalLayout {
                     spacing: 8px;
                     Rectangle {
@@ -3317,7 +3527,7 @@ export component DesktopView inherits Rectangle {
                             text <=> Desk.prefix-path;
                             color: Theme.text;
                             font-family: Theme.mono-font;
-                            font-size: 12px;
+                            font-size: 12 * Theme.fpx;
                             vertical-alignment: center;
                             single-line: true;
                         }
@@ -3326,7 +3536,7 @@ export component DesktopView inherits Rectangle {
                             text: Desk.t("modal.game.mod_placeholder");
                             color: Theme.text2.with-alpha(0.6);
                             font-family: Theme.mono-font;
-                            font-size: 12px;
+                            font-size: 12 * Theme.fpx;
                             vertical-alignment: center;
                         }
                     }
@@ -3345,7 +3555,7 @@ export component DesktopView inherits Rectangle {
 
 
     // ------------------------------------------------------------------ Despre NexusDeck
-    if Desk.modal == "about": ModalShell {
+    if Desk.shown-modal == "about": ModalShell {
         box-w: 512px;
         box-h: min(root.height * 0.88, ah.preferred-height + ab.preferred-height + af.preferred-height + 48px + 40px);
         close => { Desk.modal = ""; }
@@ -3357,7 +3567,7 @@ export component DesktopView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 10px;
                     VerticalLayout { alignment: center; Logo { width: 32px; height: 32px; border-radius: 10px; } }
-                    Text { text: Desk.t("modal.about.title"); color: Theme.text; font-size: 16px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: Desk.t("modal.about.title"); color: Theme.text; font-size: 16 * Theme.fpx; font-weight: 800; vertical-alignment: center; horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
@@ -3383,10 +3593,10 @@ export component DesktopView inherits Rectangle {
                         spacing: 2px;
                         HorizontalLayout {
                             alignment: center;
-                            Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 20px; font-weight: 900; letter-spacing: 1px; }
-                            Text { text: "DECK"; color: Theme.accent; font-family: Theme.display-font; font-size: 20px; font-weight: 900; letter-spacing: 1px; }
+                            Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 20 * Theme.fpx; font-weight: 900; letter-spacing: 1px; }
+                            Text { text: "DECK"; color: Theme.accent; font-family: Theme.display-font; font-size: 20 * Theme.fpx; font-weight: 900; letter-spacing: 1px; }
                         }
-                        Text { text: Desk.t("modal.about.tagline"); color: Theme.text2; font-size: 11px; horizontal-alignment: center; }
+                        Text { text: Desk.t("modal.about.tagline"); color: Theme.text2; font-size: 11 * Theme.fpx; horizontal-alignment: center; }
                         HorizontalLayout {
                             alignment: center;
                             padding-top: 8px;
@@ -3397,7 +3607,7 @@ export component DesktopView inherits Rectangle {
                                 background: Theme.accent.with-alpha(0.16);
                                 border-width: 1px;
                                 border-color: Theme.accent.with-alpha(0.4);
-                                avt := Text { text: Desk.version; color: Theme.accent; font-family: Theme.mono-font; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                avt := Text { text: Desk.version; color: Theme.accent; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
@@ -3417,8 +3627,8 @@ export component DesktopView inherits Rectangle {
                                 { k: Desk.t("modal.about.runner"), v: "Wine / Proton" },
                             ]: HorizontalLayout {
                                 spacing: 12px;
-                                Text { text: row.k; color: Theme.text2; font-size: 12px; horizontal-stretch: 1; }
-                                Text { text: row.v; color: Theme.accent; font-family: Theme.mono-font; font-size: 12px; font-weight: 700; horizontal-alignment: right; }
+                                Text { text: row.k; color: Theme.text2; font-size: 12 * Theme.fpx; horizontal-stretch: 1; }
+                                Text { text: row.v; color: Theme.accent; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: right; }
                             }
                         }
                     }
@@ -3428,7 +3638,7 @@ export component DesktopView inherits Rectangle {
                         HorizontalLayout {
                             spacing: 6px;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/monitor.svg"); tint: Theme.accent; size: 14px; } }
-                            Text { text: Desk.t("modal.about.system").to-uppercase(); color: Theme.text2; font-family: Theme.display-font; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
+                            Text { text: Desk.t("modal.about.system").to-uppercase(); color: Theme.text2; font-family: Theme.display-font; font-size: 11 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; }
                         }
                         Rectangle {
                             height: sl.preferred-height;
@@ -3439,20 +3649,20 @@ export component DesktopView inherits Rectangle {
                             sl := VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
-                                if Desk.sys-loading: Text { text: Desk.sys-error != "" ? Desk.sys-error : Desk.t("modal.about.system_loading"); color: #64748b; font-size: 11px; }
+                                if Desk.sys-loading: Text { text: Desk.sys-error != "" ? Desk.sys-error : Desk.t("modal.about.system_loading"); color: #64748b; font-size: 11 * Theme.fpx; }
                                 for row in Desk.sys-rows: HorizontalLayout {
                                     spacing: 12px;
-                                    Text { text: row.label; color: Theme.text2; font-size: 12px; vertical-alignment: top; }
+                                    Text { text: row.label; color: Theme.text2; font-size: 12 * Theme.fpx; vertical-alignment: top; }
                                     VerticalLayout {
                                         horizontal-stretch: 1;
-                                        Text { text: row.value; color: Theme.text; font-size: 12px; font-weight: 500; horizontal-alignment: right; wrap: word-wrap; }
-                                        if row.sub != "": Text { text: row.sub; color: #64748b; font-size: 10px; horizontal-alignment: right; wrap: word-wrap; }
+                                        Text { text: row.value; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; horizontal-alignment: right; wrap: word-wrap; }
+                                        if row.sub != "": Text { text: row.sub; color: #64748b; font-size: 10 * Theme.fpx; horizontal-alignment: right; wrap: word-wrap; }
                                     }
                                 }
                                 if Desk.sys-disks.length > 0: VerticalLayout {
                                     padding-top: 4px;
                                     spacing: 8px;
-                                    Text { text: Desk.t("about.storage"); color: Theme.text2; font-size: 12px; }
+                                    Text { text: Desk.t("about.storage"); color: Theme.text2; font-size: 12 * Theme.fpx; }
                                     for d in Desk.sys-disks: VerticalLayout {
                                         spacing: 4px;
                                         HorizontalLayout {
@@ -3460,10 +3670,10 @@ export component DesktopView inherits Rectangle {
                                             HorizontalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 4px;
-                                                Text { text: d.mount; color: Theme.text; font-size: 11px; font-weight: 500; overflow: elide; }
-                                                if d.meta != "": Text { text: d.meta; color: #64748b; font-size: 11px; overflow: elide; horizontal-stretch: 1; }
+                                                Text { text: d.mount; color: Theme.text; font-size: 11 * Theme.fpx; font-weight: 500; overflow: elide; }
+                                                if d.meta != "": Text { text: d.meta; color: #64748b; font-size: 11 * Theme.fpx; overflow: elide; horizontal-stretch: 1; }
                                             }
-                                            Text { text: d.free; color: Theme.text2; font-size: 11px; }
+                                            Text { text: d.free; color: Theme.text2; font-size: 11 * Theme.fpx; }
                                         }
                                         Rectangle {
                                             height: 6px;
@@ -3476,7 +3686,7 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                     }
-                    Text { text: Desk.t("modal.about.desc"); color: Theme.text2; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+                    Text { text: Desk.t("modal.about.desc"); color: Theme.text2; font-size: 11 * Theme.fpx; horizontal-alignment: center; wrap: word-wrap; }
                 }
             }
             af := VerticalLayout {
@@ -3491,7 +3701,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ setările jocului (#game-modal)
-    if Desk.modal == "game": ModalShell {
+    if Desk.shown-modal == "game": ModalShell {
         box-w: 576px;
         box-h: min(root.height * 0.9, gl.preferred-height);
         close => { Desk.modal = ""; }
@@ -3503,7 +3713,7 @@ export component DesktopView inherits Rectangle {
                 spacing: 16px;
                 ModalHeader {
                     title: Desk.gm-header;
-                    title-size: 18px;
+                    title-size: 18 * Theme.fpx;
                     icon: Desk.gm-new ? @image-url("icons/plus.svg") : @image-url("icons/settings.svg");
                     close => { Desk.modal = ""; }
                 }
@@ -3512,7 +3722,7 @@ export component DesktopView inherits Rectangle {
                     VerticalLayout {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.name"); }
-                        Field { height: 42px; mono: false; font-size: 14px; text <=> Desk.gm-name; }
+                        Field { height: 42px; mono: false; font-size: 14 * Theme.fpx; text <=> Desk.gm-name; }
                     }
                     VerticalLayout {
                         spacing: 4px;
@@ -3536,7 +3746,7 @@ export component DesktopView inherits Rectangle {
                             HorizontalLayout {
                                 spacing: 8px;
                                 VerticalLayout { alignment: center; Icon { source: @image-url("icons/joystick.svg"); tint: #fb923c; size: 16px; } }
-                                Text { text: Desk.t("emu.section_title"); color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: Desk.t("emu.section_title"); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                                 VerticalLayout {
                                     alignment: center;
                                     Rectangle {
@@ -3545,7 +3755,7 @@ export component DesktopView inherits Rectangle {
                                         border-radius: 6px;
                                         border-width: 1px;
                                         border-color: #fb923c73;
-                                        sbt := Text { text: Desk.gm-system.to-uppercase(); color: #fb923c; font-size: 10px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
+                                        sbt := Text { text: Desk.gm-system.to-uppercase(); color: #fb923c; font-size: 10 * Theme.fpx; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                             }
@@ -3579,9 +3789,9 @@ export component DesktopView inherits Rectangle {
                             padding-top: 2px;
                             spacing: 6px;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/archive.svg"); tint: Theme.accent; size: 14px; } }
-                            Text { text: Desk.t("backup_section_title"); color: #e2e8f0; font-family: Theme.display-font; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: Desk.t("backup_section_title"); color: #e2e8f0; font-family: Theme.display-font; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                         }
-                        if Desk.gm-emu: Text { text: Desk.t("backup_emu_note"); color: #fbbf24e6; font-size: 11px; wrap: word-wrap; }
+                        if Desk.gm-emu: Text { text: Desk.t("backup_emu_note"); color: #fbbf24e6; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                         VerticalLayout {
                             spacing: 4px;
                             FieldLabel { text: Desk.t("backup_save_path_label"); }
@@ -3601,7 +3811,7 @@ export component DesktopView inherits Rectangle {
                         if Desk.gm-backups.length == 0: Text {
                             text: Desk.gm-backups-loading ? "" : Desk.t("backup_empty_list");
                             color: #64748b;
-                            font-size: 12px;
+                            font-size: 12 * Theme.fpx;
                             font-italic: true;
                             height: 28px;
                             vertical-alignment: center;
@@ -3626,8 +3836,8 @@ export component DesktopView inherits Rectangle {
                                         spacing: 12px;
                                         VerticalLayout {
                                             horizontal-stretch: 1;
-                                            Text { text: b.label; color: Theme.text; font-size: 12px; font-weight: 700; overflow: elide; }
-                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+                                            Text { text: b.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; }
+                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
                                         }
                                         VerticalLayout {
                                             alignment: center;
@@ -3682,7 +3892,7 @@ export component DesktopView inherits Rectangle {
                                 padding-right: 12px;
                                 spacing: 8px;
                                 VerticalLayout { alignment: center; Icon { source: @image-url("icons/sliders.svg"); tint: Theme.text; size: 16px; } }
-                                Text { text: Desk.t("modal.game.advanced").to-uppercase(); color: Theme.text; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: Desk.t("modal.game.advanced").to-uppercase(); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; horizontal-stretch: 1; }
                                 VerticalLayout { alignment: center; Icon { source: Desk.gm-adv ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg"); tint: Theme.text; size: 16px; } }
                             }
                         }
@@ -3726,7 +3936,7 @@ export component DesktopView inherits Rectangle {
                                     ToggleTile { text: Desk.t("gamescope.hdr"); checked <=> Desk.gs-hdr; enabled: Desk.gs-on; }
                                     for row[ri] in [Desk.t("gamescope.resolution"), Desk.t("gamescope.window_mode"), Desk.t("gamescope.fps")]: HorizontalLayout {
                                         spacing: 8px;
-                                        Text { width: (parent.width - 8px) / 3; text: row; color: Theme.text; font-size: 12px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+                                        Text { width: (parent.width - 8px) / 3; text: row; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; vertical-alignment: center; overflow: elide; }
                                         if ri == 0: Field { horizontal-stretch: 1; text <=> Desk.gs-res; placeholder: "1920x1080"; enabled: Desk.gs-on; }
                                         if ri == 1: DSelect {
                                             horizontal-stretch: 1;
@@ -3774,8 +3984,8 @@ export component DesktopView inherits Rectangle {
                             VerticalLayout {
                                 spacing: 8px;
                                 Rectangle { height: 1px; background: Theme.border; }
-                                Text { text: Desk.t("modal.game.hooks_title").to-uppercase(); color: #cbd5e1; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; }
-                                Text { text: Desk.t("modal.game.hooks_desc"); color: #64748b; font-size: 11px; wrap: word-wrap; }
+                                Text { text: Desk.t("modal.game.hooks_title").to-uppercase(); color: #cbd5e1; font-size: 12 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; }
+                                Text { text: Desk.t("modal.game.hooks_desc"); color: #64748b; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                                 FieldLabel { text: Desk.t("modal.game.pre_launch"); wrap: word-wrap; }
                                 Field { text <=> Desk.gm-pre; placeholder: "ex.: ~/scripts/mount-nas.sh"; }
                                 FieldLabel { text: Desk.t("modal.game.post_exit"); }
@@ -3800,7 +4010,7 @@ export component DesktopView inherits Rectangle {
                                             alignment: center;
                                             spacing: 8px;
                                             VerticalLayout { alignment: center; Icon { source: ai == 0 ? @image-url("icons/download.svg") : @image-url("icons/upload.svg"); tint: Theme.accent; size: 16px; } }
-                                            Text { text: Desk.t(ai == 0 ? "modal.game.import_profile" : "modal.game.export_profile"); color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                                            Text { text: Desk.t(ai == 0 ? "modal.game.import_profile" : "modal.game.export_profile"); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                                         }
                                     }
                                 }
@@ -3813,7 +4023,7 @@ export component DesktopView inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.border; }
                     HorizontalLayout {
                         alignment: end;
-                        ModalButton { kind: 1; h: 44px; pad-x: 24px; font-size: 16px; text: Desk.t("modal.game.save"); clicked => { Desk.gm-action("save"); } }
+                        ModalButton { kind: 1; h: 44px; pad-x: 24px; font-size: 16 * Theme.fpx; text: Desk.t("modal.game.save"); clicked => { Desk.gm-action("save"); } }
                     }
                 }
             }
@@ -3821,7 +4031,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ login Epic / GOG
-    if Desk.modal == "login": ModalShell {
+    if Desk.shown-modal == "login": ModalShell {
         property <bool> epic: Desk.login-store == "epic";
         box-w: 448px;
         box-h: lgl.preferred-height;
@@ -3837,7 +4047,7 @@ export component DesktopView inherits Rectangle {
             }
             VerticalLayout {
                 spacing: 12px;
-                Text { text: Desk.t(epic ? "modal.epic.desc" : "modal.gog.desc"); color: Theme.text2; font-size: 12px; wrap: word-wrap; }
+                Text { text: Desk.t(epic ? "modal.epic.desc" : "modal.gog.desc"); color: Theme.text2; font-size: 12 * Theme.fpx; wrap: word-wrap; }
                 Rectangle {
                     property <color> c: epic ? Theme.accent : #db2777;
                     height: 38px;
@@ -3851,13 +4061,13 @@ export component DesktopView inherits Rectangle {
                         alignment: center;
                         spacing: 8px;
                         VerticalLayout { alignment: center; Icon { source: @image-url("icons/external-link.svg"); tint: #ffffff; size: 16px; } }
-                        Text { text: Desk.t(epic ? "modal.epic.open_btn" : "modal.gog.open_btn"); color: #ffffff; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        Text { text: Desk.t(epic ? "modal.epic.open_btn" : "modal.gog.open_btn"); color: #ffffff; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                     }
                 }
                 VerticalLayout {
                     padding-top: 8px;
                     spacing: 4px;
-                    Text { text: Desk.t(epic ? "modal.epic.code_label" : "modal.gog.code_label"); color: Theme.text2; font-size: 12px; font-weight: 600; }
+                    Text { text: Desk.t(epic ? "modal.epic.code_label" : "modal.gog.code_label"); color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 600; }
                     Field {
                         text <=> Desk.login-code;
                         placeholder: epic ? Desk.t("modal.epic.code_placeholder") : "https://embed.gog.com/on_login_success?origin=client&code=...";
@@ -3881,7 +4091,7 @@ export component DesktopView inherits Rectangle {
                             padding-right: 20px;
                             spacing: 6px;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: #020617; size: 16px; } }
-                            Text { text: Desk.t("modal.epic.submit"); color: #020617; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: Desk.t("modal.epic.submit"); color: #020617; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                         }
                     }
                 }
@@ -3890,7 +4100,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ tag-uri (#tags-modal)
-    if Desk.modal == "tags": ModalShell {
+    if Desk.shown-modal == "tags": ModalShell {
         box-w: 448px;
         box-h: tgl.preferred-height;
         close => { Desk.modal = ""; }
@@ -3929,7 +4139,7 @@ export component DesktopView inherits Rectangle {
                                 border-radius: 8px;
                                 background: pa.has-hover ? Theme.accent : Theme.accent.with-alpha(0.14);
                                 pa := TouchArea { mouse-cursor: pointer; clicked => { Desk.modal-action("tags-preset:" + p); } }
-                                ptx := Text { text: "+ " + p; color: pa.has-hover ? #ffffff : Theme.text; font-size: 12px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+                                ptx := Text { text: "+ " + p; color: pa.has-hover ? #ffffff : Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                     }
@@ -3946,7 +4156,7 @@ export component DesktopView inherits Rectangle {
                         border-radius: 12px;
                         background: sta.has-hover ? #ec4899 : #db2777;
                         sta := TouchArea { mouse-cursor: pointer; clicked => { Desk.modal-action("tags-save"); } }
-                        stx := Text { text: Desk.t("modal.tags.save"); color: #ffffff; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        stx := Text { text: Desk.t("modal.tags.save"); color: #ffffff; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }
@@ -3954,10 +4164,11 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ Launcher Config (#config-modal)
-    if Desk.modal == "tux": txm := ModalShell {
+    if Desk.shown-modal == "tux": txm := ModalShell {
         property <color> muted: Theme.light ? #475569 : #94a3b8;
         box-w: 672px;
         box-h: txv.preferred-height;
+        backdrop-close: false;
         close => { Desk.tux-action("close"); }
         txk := FocusScope {
             init => { self.focus(); }
@@ -3980,24 +4191,24 @@ export component DesktopView inherits Rectangle {
                 padding-top: 16px;
                 padding-bottom: 16px;
                 spacing: 12px;
-                Text { text: "🐧"; font-size: 24px; vertical-alignment: center; }
+                Text { text: "🐧"; font-size: 24 * Theme.fpx; vertical-alignment: center; }
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     spacing: 2px;
-                    Text { text: Desk.t("tux_runner_title"); color: Theme.text; font-size: 14px; font-weight: 700; }
-                    Text { text: Desk.t("tux_runner_subtitle"); color: txm.muted; font-size: 12px; }
+                    Text { text: Desk.t("tux_runner_title"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 700; }
+                    Text { text: Desk.t("tux_runner_subtitle"); color: txm.muted; font-size: 12 * Theme.fpx; }
                 }
                 VerticalLayout {
                     alignment: center;
-                    Text { text: Desk.t("tux_high_score").to-uppercase(); color: txm.muted; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; horizontal-alignment: right; }
-                    Text { text: Desk.tux-high; color: #22d3ee; font-family: Theme.mono-font; font-size: 14px; font-weight: 700; horizontal-alignment: right; }
+                    Text { text: Desk.t("tux_high_score").to-uppercase(); color: txm.muted; font-size: 10 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; horizontal-alignment: right; }
+                    Text { text: Desk.tux-high; color: Theme.accent; font-family: Theme.mono-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-alignment: right; }
                 }
                 Rectangle { width: 8px; }
                 VerticalLayout {
                     alignment: center;
-                    Text { text: Desk.t("tux_score").to-uppercase(); color: txm.muted; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; horizontal-alignment: right; }
-                    Text { text: Desk.tux-score; color: Theme.text; font-family: Theme.mono-font; font-size: 14px; font-weight: 700; horizontal-alignment: right; }
+                    Text { text: Desk.t("tux_score").to-uppercase(); color: txm.muted; font-size: 10 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; horizontal-alignment: right; }
+                    Text { text: Desk.tux-score; color: Theme.text; font-family: Theme.mono-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-alignment: right; }
                 }
                 VerticalLayout {
                     alignment: center;
@@ -4043,7 +4254,7 @@ export component DesktopView inherits Rectangle {
                         text: o.bsod ? ":(" : "ERR";
                         color: #ffffff;
                         font-family: Theme.mono-font;
-                        font-size: (o.bsod ? 10 : 11) * txc.k * 1px;
+                        font-size: (o.bsod ? 10 : 11) * txc.k * 1 * Theme.fpx;
                         font-weight: 700;
                     }
                 }
@@ -4087,8 +4298,8 @@ export component DesktopView inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         spacing: 4px;
-                        Text { text: Desk.tux-over ? Desk.t("tux_game_over") : Desk.t("tux_ready"); color: #ffffff; font-size: 20px; font-weight: 900; horizontal-alignment: center; }
-                        Text { text: Desk.t("tux_controls_hint"); color: #cbd5e1; font-size: 12px; horizontal-alignment: center; }
+                        Text { text: Desk.tux-over ? Desk.t("tux_game_over") : Desk.t("tux_ready"); color: #ffffff; font-size: 20 * Theme.fpx; font-weight: 900; horizontal-alignment: center; }
+                        Text { text: Desk.t("tux_controls_hint"); color: #cbd5e1; font-size: 12 * Theme.fpx; horizontal-alignment: center; }
                         Rectangle { height: 12px; }
                         HorizontalLayout {
                             alignment: center;
@@ -4106,7 +4317,7 @@ export component DesktopView inherits Rectangle {
         }
     }
 
-    if Desk.modal == "deps": dpm := ModalShell {
+    if Desk.shown-modal == "deps": dpm := ModalShell {
         property <color> muted: Theme.light ? #475569 : #94a3b8;
         box-w: 576px;
         box-h: dpv.preferred-height;
@@ -4134,8 +4345,8 @@ export component DesktopView inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         spacing: 2px;
-                        Text { text: Desk.t("modal.deps.title"); color: Theme.text; font-size: 16px; font-weight: 800; }
-                        Text { text: Desk.deps-distro; color: dpm.muted; font-size: 11px; }
+                        Text { text: Desk.t("modal.deps.title"); color: Theme.text; font-size: 16 * Theme.fpx; font-weight: 800; }
+                        Text { text: Desk.deps-distro; color: dpm.muted; font-size: 11 * Theme.fpx; }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -4151,7 +4362,7 @@ export component DesktopView inherits Rectangle {
                 }
                 Rectangle { height: 1px; background: Theme.border; }
             }
-            Text { text: Desk.t("modal.deps.intro"); color: Theme.light ? #334155 : #cbd5e1; font-size: 12px; wrap: word-wrap; }
+            Text { text: Desk.t("modal.deps.intro"); color: Theme.light ? #334155 : #cbd5e1; font-size: 12 * Theme.fpx; wrap: word-wrap; }
             Flickable {
                 preferred-height: min(256px, dpl.preferred-height);
                 content-height: dpl.preferred-height;
@@ -4188,7 +4399,7 @@ export component DesktopView inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     alignment: start;
-                                    Text { text: dep.name; color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                                    Text { text: dep.name; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                                     Rectangle {
                                         width: dpk.preferred-width + 12px;
                                         height: 18px;
@@ -4196,10 +4407,10 @@ export component DesktopView inherits Rectangle {
                                         background: Theme.bg;
                                         border-width: 1px;
                                         border-color: Theme.border;
-                                        dpk := Text { text: dep.pkg; color: dpm.muted; font-family: Theme.mono-font; font-size: 10px; }
+                                        dpk := Text { text: dep.pkg; color: dpm.muted; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; }
                                     }
                                 }
-                                Text { text: dep.desc; color: dpm.muted; font-size: 11px; overflow: elide; }
+                                Text { text: dep.desc; color: dpm.muted; font-size: 11 * Theme.fpx; overflow: elide; }
                             }
                             VerticalLayout {
                                 alignment: center;
@@ -4213,7 +4424,7 @@ export component DesktopView inherits Rectangle {
                                     dpb := Text {
                                         text: dep.installed ? Desk.t("modal.deps.installed_badge") : Desk.t("modal.deps.missing_badge");
                                         color: dep.installed ? #34d399 : #fcd34d;
-                                        font-size: 10px;
+                                        font-size: 10 * Theme.fpx;
                                         font-weight: 700;
                                     }
                                 }
@@ -4232,16 +4443,16 @@ export component DesktopView inherits Rectangle {
                     padding: 12px;
                     spacing: 6px;
                     HorizontalLayout {
-                        Text { text: Desk.t("modal.deps.cmd_label"); color: dpm.muted; font-size: 11px; font-weight: 700; horizontal-stretch: 1; }
+                        Text { text: Desk.t("modal.deps.cmd_label"); color: dpm.muted; font-size: 11 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
                         Text {
                             text: Desk.t("modal.deps.copy_cmd");
-                            color: dca2.has-hover ? #67e8f9 : #22d3ee;
-                            font-size: 11px;
+                            color: dca2.has-hover ? Theme.accent.brighter(0.25) : Theme.accent;
+                            font-size: 11 * Theme.fpx;
                             font-weight: 700;
                             dca2 := TouchArea { mouse-cursor: pointer; clicked => { Desk.deps-action("copy"); } }
                         }
                     }
-                    Text { text: Desk.deps-cmd; color: #34d399; font-family: Theme.mono-font; font-size: 11px; wrap: word-wrap; }
+                    Text { text: Desk.deps-cmd; color: #34d399; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                 }
             }
             VerticalLayout {
@@ -4262,7 +4473,7 @@ export component DesktopView inherits Rectangle {
                                     CheckBox { checked: Desk.deps-dont-show; on-color: Theme.accent; }
                                 }
                             }
-                            Text { text: Desk.t("modal.deps.dont_show"); color: dpm.muted; font-size: 12px; vertical-alignment: center; }
+                            Text { text: Desk.t("modal.deps.dont_show"); color: dpm.muted; font-size: 12 * Theme.fpx; vertical-alignment: center; }
                         }
                         TouchArea { mouse-cursor: pointer; clicked => { Desk.deps-dont-show = !Desk.deps-dont-show; } }
                     }
@@ -4282,7 +4493,7 @@ export component DesktopView inherits Rectangle {
         }
     }
 
-    if Desk.modal == "epicinst": eim := ModalShell {
+    if Desk.shown-modal == "epicinst": eim := ModalShell {
         property <color> muted: Theme.light ? #475569 : #94a3b8;
         box-w: 448px;
         box-h: eiv.preferred-height;
@@ -4303,8 +4514,8 @@ export component DesktopView inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     spacing: 2px;
-                    Text { text: Desk.t("modal.epic_inst.tag").to-uppercase(); color: #22d3ee; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
-                    Text { text: Desk.ei-title; color: Theme.text; font-size: 18px; font-weight: 700; wrap: word-wrap; }
+                    Text { text: Desk.t("modal.epic_inst.tag").to-uppercase(); color: Theme.accent; font-size: 11 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; }
+                    Text { text: Desk.ei-title; color: Theme.text; font-size: 18 * Theme.fpx; font-weight: 700; wrap: word-wrap; }
                 }
             }
             if Desk.ei-missing: Rectangle {
@@ -4316,26 +4527,26 @@ export component DesktopView inherits Rectangle {
                 eieml2 := VerticalLayout {
                     padding: 14px;
                     spacing: 6px;
-                    Text { text: Desk.ei-missing-text; color: #fcd34d; font-size: 12px; font-weight: 600; wrap: word-wrap; }
-                    Text { text: "sudo pacman -S legendary · pip install legendary-gl"; color: #fde68a; font-family: Theme.mono-font; font-size: 11px; wrap: word-wrap; }
+                    Text { text: Desk.ei-missing-text; color: #fcd34d; font-size: 12 * Theme.fpx; font-weight: 600; wrap: word-wrap; }
+                    Text { text: "sudo pacman -S legendary · pip install legendary-gl"; color: #fde68a; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                 }
             }
             VerticalLayout {
                 spacing: 6px;
-                Text { text: Desk.t("modal.epic_inst.dir_label"); color: eim.muted; font-size: 12px; font-weight: 500; }
+                Text { text: Desk.t("modal.epic_inst.dir_label"); color: eim.muted; font-size: 12 * Theme.fpx; font-weight: 500; }
                 HorizontalLayout {
                     spacing: 8px;
                     Field {
                         height: 40px;
                         mono: false;
-                        font-size: 14px;
+                        font-size: 14 * Theme.fpx;
                         pad: 14px;
                         text <=> Desk.ei-path;
                         accepted => { Desk.ei-action("path"); }
                     }
                     ModalButton { h: 40px; pad-x: 14px; text: Desk.t("modal.game.browse"); clicked => { Desk.ei-action("browse"); } }
                 }
-                Text { text: Desk.t("modal.epic_inst.dir_hint"); color: eim.muted.with-alpha(0.8); font-size: 11px; wrap: word-wrap; }
+                Text { text: Desk.t("modal.epic_inst.dir_hint"); color: eim.muted.with-alpha(0.8); font-size: 11 * Theme.fpx; wrap: word-wrap; }
             }
             Rectangle {
                 border-radius: 12px;
@@ -4347,14 +4558,14 @@ export component DesktopView inherits Rectangle {
                     padding: 12px;
                     spacing: 6px;
                     HorizontalLayout {
-                        Text { text: Desk.t("modal.epic_inst.req_space"); color: eim.muted; font-size: 12px; horizontal-stretch: 1; }
-                        Text { text: Desk.ei-req; color: Theme.text; font-family: Theme.mono-font; font-size: 12px; font-weight: 700; }
+                        Text { text: Desk.t("modal.epic_inst.req_space"); color: eim.muted; font-size: 12 * Theme.fpx; horizontal-stretch: 1; }
+                        Text { text: Desk.ei-req; color: Theme.text; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 700; }
                     }
                     HorizontalLayout {
-                        Text { text: Desk.t("modal.epic_inst.avail_space"); color: eim.muted; font-size: 12px; horizontal-stretch: 1; }
-                        Text { text: Desk.ei-avail; color: Desk.ei-enough ? #34d399 : #f87171; font-family: Theme.mono-font; font-size: 12px; font-weight: 700; }
+                        Text { text: Desk.t("modal.epic_inst.avail_space"); color: eim.muted; font-size: 12 * Theme.fpx; horizontal-stretch: 1; }
+                        Text { text: Desk.ei-avail; color: Desk.ei-enough ? #34d399 : #f87171; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 700; }
                     }
-                    if !Desk.ei-enough: Text { text: Desk.t("modal.epic_inst.no_space"); color: #f87171; font-size: 11px; font-weight: 600; wrap: word-wrap; }
+                    if !Desk.ei-enough: Text { text: Desk.t("modal.epic_inst.no_space"); color: #f87171; font-size: 11 * Theme.fpx; font-weight: 600; wrap: word-wrap; }
                 }
             }
             HorizontalLayout {
@@ -4365,7 +4576,7 @@ export component DesktopView inherits Rectangle {
                     height: 36px;
                     border-radius: 12px;
                     background: eieca.has-hover ? Theme.bg2 : transparent;
-                    eiecl := Text { text: Desk.t("modal.prefix.cancel"); color: eieca.has-hover ? Theme.text : eim.muted; font-size: 14px; font-weight: 500; }
+                    eiecl := Text { text: Desk.t("modal.prefix.cancel"); color: eieca.has-hover ? Theme.text : eim.muted; font-size: 14 * Theme.fpx; font-weight: 500; }
                     eieca := TouchArea { mouse-cursor: pointer; clicked => { Desk.ei-action("cancel"); } }
                 }
                 if Desk.ei-missing: Rectangle {
@@ -4373,7 +4584,7 @@ export component DesktopView inherits Rectangle {
                     height: 36px;
                     border-radius: 12px;
                     background: eiera.has-hover ? Theme.border : Theme.bg2;
-                    eierl := Text { text: Desk.t("modal.epic_inst.recheck"); color: #67e8f9; font-size: 14px; font-weight: 600; }
+                    eierl := Text { text: Desk.t("modal.epic_inst.recheck"); color: #67e8f9; font-size: 14 * Theme.fpx; font-weight: 600; }
                     eiera := TouchArea { mouse-cursor: pointer; clicked => { Desk.ei-action("recheck"); } }
                 }
                 Rectangle {
@@ -4383,14 +4594,14 @@ export component DesktopView inherits Rectangle {
                     border-radius: 12px;
                     opacity: on ? 1 : 0.5;
                     background: eiesa.has-hover && on ? #22d3ee : #06b6d4;
-                    eiesl := Text { text: Desk.ei-checking ? Desk.t("modal.epic_inst.checking") : Desk.t("modal.epic_inst.start"); color: #020617; font-size: 14px; font-weight: 600; }
+                    eiesl := Text { text: Desk.ei-checking ? Desk.t("modal.epic_inst.checking") : Desk.t("modal.epic_inst.start"); color: #020617; font-size: 14 * Theme.fpx; font-weight: 600; }
                     eiesa := TouchArea { mouse-cursor: on ? pointer : default; clicked => { if (parent.on) { Desk.ei-action("start"); } } }
                 }
             }
         }
     }
 
-    if Desk.modal == "themes": tcm := ModalShell {
+    if Desk.shown-modal == "themes": tcm := ModalShell {
         property <color> muted: Theme.light ? #475569 : #94a3b8;
         property <color> strong: Theme.light ? #0f172a : #f1f5f9;
         // Unde s-a deschis roata de culori (colțul de jos-dreatcpa / sus al mostrei, absolut)
@@ -4426,8 +4637,8 @@ export component DesktopView inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         spacing: 2px;
-                        Text { text: Desk.t("theme.title"); color: tcm.strong; font-family: Theme.display-font; font-size: 18px; font-weight: 800; }
-                        Text { text: Desk.t("theme.subtitle"); color: tcm.muted; font-size: 11px; }
+                        Text { text: Desk.t("theme.title"); color: tcm.strong; font-family: Theme.display-font; font-size: 18 * Theme.fpx; font-weight: 800; }
+                        Text { text: Desk.t("theme.subtitle"); color: tcm.muted; font-size: 11 * Theme.fpx; }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -4460,12 +4671,12 @@ export component DesktopView inherits Rectangle {
                             padding-right: 16px;
                             spacing: 8px;
                             VerticalLayout { alignment: center; Icon { size: 14px; tint: on ? Theme.accent : tcm.strong; source: tb.icon; } }
-                            Text { text: Desk.t(tb.key); color: on ? Theme.accent : tcm.strong; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: Desk.t(tb.key); color: on ? Theme.accent : tcm.strong; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                         }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     for io in [
-                        { id: "import", key: "theme.import_json", icon: @image-url("icons/upload.svg"), tint: #22d3ee },
+                        { id: "import", key: "theme.import_json", icon: @image-url("icons/upload.svg"), tint: Theme.accent },
                         { id: "export", key: "theme.export_json", icon: @image-url("icons/download.svg"), tint: #34d399 },
                     ]: VerticalLayout {
                         alignment: center;
@@ -4482,7 +4693,7 @@ export component DesktopView inherits Rectangle {
                                 padding-right: 12px;
                                 spacing: 6px;
                                 VerticalLayout { alignment: center; Icon { size: 14px; tint: io.tint; source: io.icon; } }
-                                Text { text: Desk.t(io.key); color: tcm.strong; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                                Text { text: Desk.t(io.key); color: tcm.strong; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                             }
                         }
                     }
@@ -4504,7 +4715,7 @@ export component DesktopView inherits Rectangle {
                         spacing: 24px;
                         VerticalLayout {
                             spacing: 12px;
-                            Text { text: Desk.t("theme.presets").to-uppercase(); color: tcm.muted; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; }
+                            Text { text: Desk.t("theme.presets").to-uppercase(); color: tcm.muted; font-size: 12 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; }
                             for row in Desk.tc-presets: HorizontalLayout {
                                 spacing: 12px;
                                 for c in row: Rectangle {
@@ -4523,7 +4734,7 @@ export component DesktopView inherits Rectangle {
                         VerticalLayout {
                             spacing: 12px;
                             HorizontalLayout {
-                                Text { text: Desk.t("theme.saved_custom").to-uppercase(); color: tcm.muted; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: Desk.t("theme.saved_custom").to-uppercase(); color: tcm.muted; font-size: 12 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; horizontal-stretch: 1; }
                                 Rectangle {
                                     width: ccl.preferred-width + 16px;
                                     height: 22px;
@@ -4531,7 +4742,7 @@ export component DesktopView inherits Rectangle {
                                     background: Theme.bg;
                                     border-width: 1px;
                                     border-color: Theme.border;
-                                    ccl := Text { text: Desk.tc-custom-count; color: tcm.muted; font-family: Theme.mono-font; font-size: 11px; }
+                                    ccl := Text { text: Desk.tc-custom-count; color: tcm.muted; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; }
                                 }
                             }
                             if Desk.tc-custom-count == 0: Rectangle {
@@ -4542,7 +4753,7 @@ export component DesktopView inherits Rectangle {
                                 VerticalLayout {
                                     alignment: center;
                                     spacing: 8px;
-                                    Text { text: Desk.t("theme.no_custom"); color: tcm.muted; font-size: 12px; horizontal-alignment: center; }
+                                    Text { text: Desk.t("theme.no_custom"); color: tcm.muted; font-size: 12 * Theme.fpx; horizontal-alignment: center; }
                                     HorizontalLayout {
                                         alignment: center;
                                         ModalButton { kind: 1; h: 28px; radius: 8px; pad-x: 14px; text: Desk.t("theme.open_studio"); clicked => { Desk.tc-action("tab:studio"); } }
@@ -4596,7 +4807,7 @@ export component DesktopView inherits Rectangle {
                                         height: 40px;
                                         border-radius: 12px;
                                         background: @linear-gradient(135deg, Desk.tc-preview.logo1 0%, Desk.tc-preview.logo2 50%, Desk.tc-preview.logo3 100%);
-                                        Text { text: "ND"; color: #ffffff; font-size: 14px; font-weight: 900; }
+                                        Text { text: "ND"; color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 900; }
                                     }
                                 }
                                 VerticalLayout {
@@ -4606,7 +4817,7 @@ export component DesktopView inherits Rectangle {
                                     HorizontalLayout {
                                         spacing: 8px;
                                         alignment: start;
-                                        Text { text: Desk.tc-preview.name; color: Desk.tc-preview.text; font-size: 14px; font-weight: 800; overflow: elide; vertical-alignment: center; }
+                                        Text { text: Desk.tc-preview.name; color: Desk.tc-preview.text; font-size: 14 * Theme.fpx; font-weight: 800; overflow: elide; vertical-alignment: center; }
                                         Rectangle {
                                             width: pbl.preferred-width + 16px;
                                             height: 30px;
@@ -4614,10 +4825,10 @@ export component DesktopView inherits Rectangle {
                                             background: Desk.tc-preview.bg2;
                                             border-width: 1px;
                                             border-color: Desk.tc-preview.border;
-                                            pbl := Text { text: Desk.tc-preview.mode; color: Desk.tc-preview.text2; font-size: 10px; font-weight: 700; }
+                                            pbl := Text { text: Desk.tc-preview.mode; color: Desk.tc-preview.text2; font-size: 10 * Theme.fpx; font-weight: 700; }
                                         }
                                     }
-                                    Text { text: Desk.t("theme.preview_sub"); color: Desk.tc-preview.text2; font-size: 11px; overflow: elide; }
+                                    Text { text: Desk.t("theme.preview_sub"); color: Desk.tc-preview.text2; font-size: 11 * Theme.fpx; overflow: elide; }
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -4628,7 +4839,7 @@ export component DesktopView inherits Rectangle {
                                         background: Desk.tc-preview.bg2;
                                         border-width: 1px;
                                         border-color: Desk.tc-preview.border;
-                                        ppl := Text { text: Desk.t("theme.preview_accent"); color: Desk.tc-preview.accent2; font-family: Theme.mono-font; font-size: 11px; font-weight: 700; }
+                                        ppl := Text { text: Desk.t("theme.preview_accent"); color: Desk.tc-preview.accent2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; font-weight: 700; }
                                     }
                                 }
                                 VerticalLayout {
@@ -4638,7 +4849,7 @@ export component DesktopView inherits Rectangle {
                                         height: 28px;
                                         border-radius: 12px;
                                         background: Desk.tc-preview.accent;
-                                        pal := Text { text: Desk.t("theme.preview_action"); color: #ffffff; font-size: 12px; font-weight: 700; }
+                                        pal := Text { text: Desk.t("theme.preview_action"); color: #ffffff; font-size: 12 * Theme.fpx; font-weight: 700; }
                                     }
                                 }
                             }
@@ -4653,7 +4864,7 @@ export component DesktopView inherits Rectangle {
                                 VerticalLayout {
                                     padding: 12px;
                                     spacing: 6px;
-                                    Text { text: Desk.t("theme.custom_name"); color: tcm.strong; font-size: 12px; font-weight: 600; }
+                                    Text { text: Desk.t("theme.custom_name"); color: tcm.strong; font-size: 12 * Theme.fpx; font-weight: 600; }
                                     Field {
                                         height: 34px;
                                         mono: false;
@@ -4670,7 +4881,7 @@ export component DesktopView inherits Rectangle {
                                 VerticalLayout {
                                     padding: 12px;
                                     spacing: 6px;
-                                    Text { text: Desk.t("theme.base_mode"); color: tcm.strong; font-size: 12px; font-weight: 600; }
+                                    Text { text: Desk.t("theme.base_mode"); color: tcm.strong; font-size: 12 * Theme.fpx; font-weight: 600; }
                                     DSelect {
                                         options: [Desk.t("theme.mode_dark"), Desk.t("theme.mode_light")];
                                         index: Desk.tc-mode-index;
@@ -4694,7 +4905,7 @@ export component DesktopView inherits Rectangle {
                                     Text {
                                         text: Desk.t(i == 0 ? "theme.bg_main" : i == 1 ? "theme.bg_panels" : i == 2 ? "theme.accent_color" : i == 3 ? "theme.secondary_accent" : i == 4 ? "theme.glow_color" : "theme.logo_bg");
                                         color: tcm.strong;
-                                        font-size: 12px;
+                                        font-size: 12 * Theme.fpx;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
@@ -4740,7 +4951,7 @@ export component DesktopView inherits Rectangle {
                             pbx := VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
-                                Text { text: Desk.t("theme.pattern"); color: tcm.strong; font-size: 12px; font-weight: 600; }
+                                Text { text: Desk.t("theme.pattern"); color: tcm.strong; font-size: 12 * Theme.fpx; font-weight: 600; }
                                 for prow in Desk.tc-patterns: HorizontalLayout {
                                     spacing: 8px;
                                     for pt in prow: Rectangle {
@@ -4774,7 +4985,7 @@ export component DesktopView inherits Rectangle {
                                                 Text {
                                                     text: pt.label;
                                                     color: pt.on ? tcm.strong : Theme.text2;
-                                                    font-size: 11px;
+                                                    font-size: 11 * Theme.fpx;
                                                     font-weight: pt.on ? 700 : 400;
                                                     horizontal-alignment: center;
                                                     overflow: elide;
@@ -4794,9 +5005,9 @@ export component DesktopView inherits Rectangle {
                                         padding: 12px;
                                         spacing: 10px;
                                         HorizontalLayout {
-                                            Text { text: Desk.t("theme.icons_title"); color: tcm.strong; font-size: 12px; font-weight: 600; }
-                                            Text { text: " " + Desk.t("theme.icons_hint"); color: tcm.muted; font-size: 12px; horizontal-stretch: 1; }
-                                            Text { text: "lucide.dev/icons"; color: tcm.muted; font-size: 10px; vertical-alignment: center; }
+                                            Text { text: Desk.t("theme.icons_title"); color: tcm.strong; font-size: 12 * Theme.fpx; font-weight: 600; }
+                                            Text { text: " " + Desk.t("theme.icons_hint"); color: tcm.muted; font-size: 12 * Theme.fpx; horizontal-stretch: 1; }
+                                            Text { text: "lucide.dev/icons"; color: tcm.muted; font-size: 10 * Theme.fpx; vertical-alignment: center; }
                                         }
                                         HorizontalLayout {
                                             spacing: 8px;
@@ -4822,7 +5033,7 @@ export component DesktopView inherits Rectangle {
                                                             width: parent.width;
                                                             text: k == 0 ? "gamepad-2" : Desk.t("theme.icons_optional");
                                                             color: tcm.muted;
-                                                            font-size: 11px;
+                                                            font-size: 11 * Theme.fpx;
                                                             vertical-alignment: center;
                                                             overflow: elide;
                                                         }
@@ -4832,7 +5043,7 @@ export component DesktopView inherits Rectangle {
                                                             text: sl.name;
                                                             color: tcm.strong;
                                                             font-family: Theme.mono-font;
-                                                            font-size: 11px;
+                                                            font-size: 11 * Theme.fpx;
                                                             vertical-alignment: center;
                                                             single-line: true;
                                                             accepted => { Desk.tc-action("icon-set:" + k + ":" + self.text); }
@@ -4911,7 +5122,7 @@ export component DesktopView inherits Rectangle {
                                                 }
                                             }
                                         }
-                                        Text { text: Desk.tc-icon-count; color: tcm.muted; font-size: 10px; }
+                                        Text { text: Desk.tc-icon-count; color: tcm.muted; font-size: 10 * Theme.fpx; }
                                     }
                                 }
                             }
@@ -4968,13 +5179,13 @@ export component DesktopView inherits Rectangle {
                 padding: 14px;
                 spacing: 12px;
                 HorizontalLayout {
-                    Text { text: Desk.tc-wheel-label.to-uppercase(); color: Theme.text; opacity: 0.75; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: Desk.tc-wheel-label.to-uppercase(); color: Theme.text; opacity: 0.75; font-size: 11 * Theme.fpx; font-weight: 700; letter-spacing: 0.5px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                     Rectangle {
                         width: 22px;
                         height: 22px;
                         border-radius: 8px;
                         background: wxa.has-hover ? #ffffff1a : transparent;
-                        Text { text: "✕"; color: Theme.text; font-size: 12px; opacity: wxa.has-hover ? 1 : 0.75; }
+                        Text { text: "✕"; color: Theme.text; font-size: 12 * Theme.fpx; opacity: wxa.has-hover ? 1 : 0.75; }
                         wxa := TouchArea { mouse-cursor: pointer; clicked => { Desk.tc-action("wheel-close"); } }
                     }
                 }
@@ -5015,8 +5226,8 @@ export component DesktopView inherits Rectangle {
                 VerticalLayout {
                     spacing: 4px;
                     HorizontalLayout {
-                        Text { text: "Brightness"; color: Theme.text; opacity: 0.75; font-family: Theme.mono-font; font-size: 10px; horizontal-stretch: 1; }
-                        Text { text: round(Desk.tc-wheel-v * 100) + "%"; color: Theme.text; opacity: 0.75; font-family: Theme.mono-font; font-size: 10px; }
+                        Text { text: "Brightness"; color: Theme.text; opacity: 0.75; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; horizontal-stretch: 1; }
+                        Text { text: round(Desk.tc-wheel-v * 100) + "%"; color: Theme.text; opacity: 0.75; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; }
                     }
                     Rectangle {
                         height: 16px;
@@ -5076,7 +5287,7 @@ export component DesktopView inherits Rectangle {
         }
     }
 
-    if Desk.modal == "config": ModalShell {
+    if Desk.shown-modal == "config": ModalShell {
         box-w: 672px;
         box-h: min(self.height * 0.85, cfv.preferred-height);
         close => { Desk.cfg-action("close"); }
@@ -5087,8 +5298,8 @@ export component DesktopView inherits Rectangle {
                 spacing: 16px;
                 HorizontalLayout {
                     spacing: 10px;
-                    VerticalLayout { alignment: center; Icon { source: @image-url("icons/sliders.svg"); tint: #c084fc; size: 24px; } }
-                    Text { text: Desk.t("modal.cfg.title"); color: Theme.text; font-family: Theme.display-font; font-size: 20px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Icon { source: @image-url("icons/sliders.svg"); tint: Theme.accent; size: 24px; } }
+                    Text { text: Desk.t("modal.cfg.title"); color: Theme.text; font-family: Theme.display-font; font-size: 20 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
@@ -5127,7 +5338,7 @@ export component DesktopView inherits Rectangle {
                             padding-right: 16px;
                             spacing: 8px;
                             VerticalLayout { alignment: center; Icon { size: 16px; tint: on ? Theme.accent : cta.has-hover ? #e2e8f0 : #94a3b8; source: tb.icon; } }
-                            Text { text: Desk.t(tb.key); color: on ? Theme.accent : cta.has-hover ? #e2e8f0 : #94a3b8; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: Desk.t(tb.key); color: on ? Theme.accent : cta.has-hover ? #e2e8f0 : #94a3b8; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                         }
                     }
                 }
@@ -5162,7 +5373,7 @@ export component DesktopView inherits Rectangle {
                                     accepted => { Desk.cfg-action("speed"); }
                                     changed focused => { if (!self.focused) { Desk.cfg-action("speed"); } }
                                 }
-                                Text { x: parent.width - self.width - 12px; text: "MB/s"; color: #94a3b8; font-size: 11px; vertical-alignment: center; height: parent.height; }
+                                Text { x: parent.width - self.width - 12px; text: "MB/s"; color: #94a3b8; font-size: 11 * Theme.fpx; vertical-alignment: center; height: parent.height; }
                             }
                         }
                         CfgCheck { title: Desk.t("modal.cfg.ge_notify"); desc: Desk.t("modal.cfg.ge_notify_desc"); checked <=> Desk.cfg-ge-notify; toggled => { Desk.cfg-action("geNotify"); } }
@@ -5181,7 +5392,7 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.language"); color: #ffffff; font-size: 14px; font-weight: 700; }
+                            Text { text: Desk.t("modal.cfg.language"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; }
                             DSelect { options: ["English (UK)", "Română"]; index <=> Desk.cfg-lang-index; picked(i) => { Desk.cfg-action("lang"); } }
                         }
                         VerticalLayout {
@@ -5191,8 +5402,8 @@ export component DesktopView inherits Rectangle {
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 2px;
-                                    Text { text: Desk.t("modal.cfg.updates"); color: #ffffff; font-size: 14px; font-weight: 600; }
-                                    Text { text: Desk.t("modal.cfg.current_version") + " " + Desk.version; color: #94a3b8; font-size: 12px; }
+                                    Text { text: Desk.t("modal.cfg.updates"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 600; }
+                                    Text { text: Desk.t("modal.cfg.current_version") + " " + Desk.version; color: #94a3b8; font-size: 12 * Theme.fpx; }
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -5206,16 +5417,16 @@ export component DesktopView inherits Rectangle {
                         CfgCheck { title: Desk.t("modal.cfg.global_gm"); desc: Desk.t("modal.cfg.global_gm_desc"); checked <=> Desk.cfg-global-gm; toggled => { Desk.cfg-action("globalGamemode"); } }
                         CfgCheck { title: Desk.t("modal.cfg.global_mh"); desc: Desk.t("modal.cfg.global_mh_desc"); checked <=> Desk.cfg-global-mh; toggled => { Desk.cfg-action("globalMangohud"); } }
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.shader_compile"); color: #ffffff; font-size: 14px; font-weight: 700; wrap: word-wrap; }
-                            Text { text: Desk.t("modal.cfg.shader_desc"); color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+                            Text { text: Desk.t("modal.cfg.shader_compile"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; wrap: word-wrap; }
+                            Text { text: Desk.t("modal.cfg.shader_desc"); color: #94a3b8; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             DSelect { options: [Desk.t("modal.cfg.shader_enabled"), Desk.t("modal.cfg.shader_disabled")]; index <=> Desk.cfg-shader-index; picked(i) => { Desk.cfg-action("shaderAsync"); } }
                         }
                     }
                     if Desk.cfg-tab == "paths": VerticalLayout {
                         spacing: 16px;
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.default_games_dir"); color: #ffffff; font-size: 14px; font-weight: 700; }
-                            Text { text: Desk.t("modal.cfg.default_games_dir_desc"); color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+                            Text { text: Desk.t("modal.cfg.default_games_dir"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; }
+                            Text { text: Desk.t("modal.cfg.default_games_dir_desc"); color: #94a3b8; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 8px;
                                 Field {
@@ -5230,8 +5441,8 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.backup_dir"); color: #ffffff; font-size: 14px; font-weight: 700; }
-                            Text { text: Desk.t("modal.cfg.backup_dir_desc"); color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+                            Text { text: Desk.t("modal.cfg.backup_dir"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; }
+                            Text { text: Desk.t("modal.cfg.backup_dir_desc"); color: #94a3b8; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 8px;
                                 Field { horizontal-stretch: 1; height: 34px; enabled: false; fg: #94a3b8; text: Desk.cfg-backup-dir; }
@@ -5253,8 +5464,8 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.default_prefix_dir"); color: #ffffff; font-size: 14px; font-weight: 700; }
-                            Text { text: Desk.t("modal.cfg.default_prefix_dir_desc"); color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+                            Text { text: Desk.t("modal.cfg.default_prefix_dir"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; }
+                            Text { text: Desk.t("modal.cfg.default_prefix_dir_desc"); color: #94a3b8; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 8px;
                                 Field {
@@ -5274,11 +5485,11 @@ export component DesktopView inherits Rectangle {
                         CfgCheck { title: Desk.t("modal.cfg.glass"); desc: Desk.t("modal.cfg.glass_desc"); checked <=> Desk.cfg-glass; toggled => { Desk.cfg-action("glassmorphism"); } }
                         CfgCheck { title: Desk.t("modal.cfg.res_mon"); desc: Desk.t("modal.cfg.res_mon_desc"); checked <=> Desk.cfg-monitor; toggled => { Desk.cfg-action("resourceMonitor"); } }
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.font_size"); color: #ffffff; font-size: 14px; font-weight: 700; }
+                            Text { text: Desk.t("modal.cfg.font_size"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; }
                             DSelect { options: [Desk.t("modal.cfg.font_sm"), Desk.t("modal.cfg.font_base"), Desk.t("modal.cfg.font_lg"), Desk.t("modal.cfg.font_xl")]; index <=> Desk.cfg-font-index; picked(i) => { Desk.cfg-action("fontSize"); } }
                         }
                         CfgBox {
-                            Text { text: Desk.t("modal.cfg.ui_scale"); color: #ffffff; font-size: 14px; font-weight: 700; }
+                            Text { text: Desk.t("modal.cfg.ui_scale"); color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; }
                             DSelect { options: ["90%", Desk.t("modal.cfg.scale_default"), "110%", "125%"]; index <=> Desk.cfg-scale-index; picked(i) => { Desk.cfg-action("uiScale"); } }
                         }
                     }
@@ -5294,7 +5505,7 @@ export component DesktopView inherits Rectangle {
                         radius: 12px;
                         pad-x: 24px;
                         weight: 700;
-                        font-size: 14px;
+                        font-size: 14 * Theme.fpx;
                         fill: #10b981;
                         fill-hover: #34d399;
                         stroke: transparent;
@@ -5309,7 +5520,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ Dashboard (#dashboard-modal)
-    if Desk.modal == "dash": ModalShell {
+    if Desk.shown-modal == "dash": ModalShell {
         box-w: 768px;
         box-h: min(self.height * 0.88, dsv.preferred-height);
         close => { Desk.dash-action("close"); }
@@ -5320,7 +5531,7 @@ export component DesktopView inherits Rectangle {
                 title: Desk.t("dash.title");
                 below: Desk.t("dash.subtitle");
                 icon: @image-url("icons/bar-chart-3.svg");
-                icon-tint: #22d3ee;
+                icon-tint: Theme.accent;
                 close => { Desk.dash-action("close"); }
             }
             HorizontalLayout {
@@ -5334,7 +5545,7 @@ export component DesktopView inherits Rectangle {
                 if Desk.dash-tab == "storage": DashTab {
                     h: 28px;
                     pad: 12px;
-                    font-size: 11px;
+                    font-size: 11 * Theme.fpx;
                     on: true;
                     icon: @image-url("icons/refresh-cw.svg");
                     has-icon: true;
@@ -5358,7 +5569,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 10px;
                             for st in Desk.dash-stats: StatTile {
                                 height: Desk.dash-any-sub ? 74px : 62px;
-                                value-size: 20px;
+                                value-size: 20 * Theme.fpx;
                                 stat: st;
                                 active: st.range > 0 && st.range == Desk.dash-range;
                                 pick(r) => { Desk.dash-action("range:" + r); }
@@ -5370,8 +5581,8 @@ export component DesktopView inherits Rectangle {
                                 spacing: 0px;
                                 HorizontalLayout {
                                     padding-bottom: 8px;
-                                    Text { text: Desk.dash-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 12px; font-weight: 700; horizontal-stretch: 1; }
-                                    Text { text: Desk.t("dash.sessions_note"); color: Theme.text2; font-size: 10px; vertical-alignment: center; }
+                                    Text { text: Desk.dash-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: Desk.t("dash.sessions_note"); color: Theme.text2; font-size: 10 * Theme.fpx; vertical-alignment: center; }
                                 }
                                 dchart := Rectangle {
                                     height: 96px;
@@ -5389,6 +5600,18 @@ export component DesktopView inherits Rectangle {
                                         border-top-right-radius: n > 10 ? 3px : 4px;
                                         background: b.today ? Theme.accent : Theme.accent.with-alpha(0.55);
                                     }
+                                                                    property <int> hov: -1;
+                                    for b[i] in Desk.dash-bars: TouchArea {
+                                        x: i * (dchart.slot + dchart.bgap);
+                                        width: dchart.slot;
+                                        changed has-hover => { if (self.has-hover) { dchart.hov = i; } else if (dchart.hov == i) { dchart.hov = -1; } }
+                                    }
+                                    if hov >= 0 && hov < n: Tip {
+                                        text: Desk.dash-bars[hov].tip;
+                                        ax: hov * (dchart.slot + dchart.bgap) + dchart.slot / 2;
+                                        ay: dchart.height - max(0px, Desk.dash-bars[hov].frac > 0 ? max(0.05, Desk.dash-bars[hov].frac) * dchart.height : 0px);
+                                        limit: dchart.width;
+                                    }
                                 }
                                 Rectangle {
                                     height: 20px;
@@ -5398,7 +5621,7 @@ export component DesktopView inherits Rectangle {
                                         width: 80px;
                                         text: b.label;
                                         color: Theme.text2;
-                                        font-size: 10px;
+                                        font-size: 10 * Theme.fpx;
                                         horizontal-alignment: center;
                                     }
                                 }
@@ -5419,8 +5642,8 @@ export component DesktopView inherits Rectangle {
                                         spacing: 2px;
                                         HorizontalLayout {
                                             spacing: 8px;
-                                            Text { text: tp.title; color: Theme.text; font-size: 11px; overflow: elide; horizontal-stretch: 1; }
-                                            Text { text: tp.value; color: Theme.text2; font-size: 11px; }
+                                            Text { text: tp.title; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; horizontal-stretch: 1; }
+                                            Text { text: tp.value; color: Theme.text2; font-size: 11 * Theme.fpx; }
                                         }
                                         Rectangle {
                                             height: 4px;
@@ -5429,7 +5652,7 @@ export component DesktopView inherits Rectangle {
                                             Rectangle { x: 0; width: parent.width * tp.frac; border-radius: 2px; background: Theme.accent; }
                                         }
                                     }
-                                    if Desk.dash-top.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 11px; wrap: word-wrap; }
+                                    if Desk.dash-top.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                                 }
                             }
                             VerticalLayout {
@@ -5443,7 +5666,7 @@ export component DesktopView inherits Rectangle {
                                         spacing: 4px;
                                         DashH { text: Desk.t("dash.top_month"); }
                                         for kv in Desk.dash-month: DashKV { k: kv.key; v: kv.val; }
-                                        if Desk.dash-month.length == 0: Text { text: Desk.t("dash.no_sessions"); color: Theme.text2; font-size: 11px; wrap: word-wrap; }
+                                        if Desk.dash-month.length == 0: Text { text: Desk.t("dash.no_sessions"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                                     }
                                 }
                                 DashCard {
@@ -5452,7 +5675,7 @@ export component DesktopView inherits Rectangle {
                                         spacing: 4px;
                                         DashH { text: Desk.t("dash.recent"); }
                                         for kv in Desk.dash-recent: DashKV { k: kv.key; v: kv.val; }
-                                        if Desk.dash-recent.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 11px; wrap: word-wrap; }
+                                        if Desk.dash-recent.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                                     }
                                 }
                             }
@@ -5474,7 +5697,7 @@ export component DesktopView inherits Rectangle {
                     if Desk.dash-tab == "storage" && !Desk.dash-has-report: Text {
                         text: Desk.dash-storage-msg;
                         color: Theme.text2;
-                        font-size: 11px;
+                        font-size: 11 * Theme.fpx;
                         horizontal-alignment: center;
                         wrap: word-wrap;
                         height: self.preferred-height + 48px;
@@ -5495,9 +5718,9 @@ export component DesktopView inherits Rectangle {
                                     spacing: 2px;
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        Text { text: g.title; color: Theme.text; font-size: 11px; overflow: elide; horizontal-stretch: 1; }
-                                        Text { text: g.size; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; }
-                                        if g.note != "": Text { text: g.note; color: Theme.text2.with-alpha(0.7); font-family: Theme.mono-font; font-size: 11px; }
+                                        Text { text: g.title; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: g.size; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; }
+                                        if g.note != "": Text { text: g.note; color: Theme.text2.with-alpha(0.7); font-family: Theme.mono-font; font-size: 11 * Theme.fpx; }
                                     }
                                     Rectangle {
                                         height: 4px;
@@ -5508,7 +5731,7 @@ export component DesktopView inherits Rectangle {
                                         Rectangle { x: parent.width * g.f1; width: parent.width * g.f2; background: Theme.accent2.with-alpha(0.7); }
                                     }
                                 }
-                                if Desk.dash-no-installs: Text { text: Desk.t("dash.no_installs"); color: Theme.text2; font-size: 11px; }
+                                if Desk.dash-no-installs: Text { text: Desk.t("dash.no_installs"); color: Theme.text2; font-size: 11 * Theme.fpx; }
                             }
                         }
                         for sec in Desk.dash-secs: DashCard {
@@ -5517,10 +5740,10 @@ export component DesktopView inherits Rectangle {
                                 spacing: 4px;
                                 HorizontalLayout {
                                     DashH { text: sec.title; horizontal-stretch: 1; }
-                                    Text { text: sec.total; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; }
+                                    Text { text: sec.total; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; }
                                 }
-                                Text { text: sec.hint; color: Theme.text2; font-size: 10px; wrap: word-wrap; }
-                                if sec.empty != "": Text { text: sec.empty; color: Theme.text2; font-size: 11px; }
+                                Text { text: sec.hint; color: Theme.text2; font-size: 10 * Theme.fpx; wrap: word-wrap; }
+                                if sec.empty != "": Text { text: sec.empty; color: Theme.text2; font-size: 11 * Theme.fpx; }
                                 for it[i] in sec.items: Rectangle {
                                     height: icl.preferred-height;
                                     icl := HorizontalLayout {
@@ -5533,12 +5756,12 @@ export component DesktopView inherits Rectangle {
                                             HorizontalLayout {
                                                 spacing: 6px;
                                                 alignment: start;
-                                                Text { text: it.name; color: Theme.text; font-size: 11px; overflow: elide; vertical-alignment: center; }
+                                                Text { text: it.name; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: center; }
                                                 if it.chip != "": DashChip { text: it.chip; }
                                             }
-                                            Text { text: it.path; color: Theme.text2; font-size: 10px; overflow: elide; }
+                                            Text { text: it.path; color: Theme.text2; font-size: 10 * Theme.fpx; overflow: elide; }
                                         }
-                                        Text { text: it.size; color: Theme.text2; font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
+                                        Text { text: it.size; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; vertical-alignment: center; }
                                         VerticalLayout {
                                             alignment: center;
                                             if it.in-use: DashChip { text: Desk.t("dash.in_use"); }
@@ -5550,7 +5773,7 @@ export component DesktopView inherits Rectangle {
                                                 border-width: 1px;
                                                 border-color: #ef444459;
                                                 dla := TouchArea { mouse-cursor: pointer; clicked => { Desk.dash-action("delete:" + it.kind + ":" + it.path); } }
-                                                dlt := Text { text: Desk.t("dash.delete"); color: #f87171; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                                dlt := Text { text: Desk.t("dash.delete"); color: #f87171; font-size: 10 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                                             }
                                         }
                                     }
@@ -5565,7 +5788,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ Runner Manager (#runners-modal)
-    if Desk.modal == "runners": ModalShell {
+    if Desk.shown-modal == "runners": ModalShell {
         box-w: 672px;
         box-h: min(self.height * 0.85, rmv.preferred-height);
         close => { Desk.rm-action("close"); }
@@ -5576,7 +5799,7 @@ export component DesktopView inherits Rectangle {
                 title: Desk.t("modal.runners.title");
                 below: Desk.t("modal.runners.subtitle");
                 icon: @image-url("icons/cpu.svg");
-                icon-tint: #22d3ee;
+                icon-tint: Theme.accent;
                 close => { Desk.rm-action("close"); }
             }
             HorizontalLayout {
@@ -5590,10 +5813,10 @@ export component DesktopView inherits Rectangle {
                     border-width: 1px;
                     border-color: on ? Theme.accent.with-alpha(0.4) : transparent;
                     tba := TouchArea { mouse-cursor: pointer; clicked => { Desk.rm-action("tab:" + tb.id); } }
-                    tbt := Text { text: Desk.t(tb.key); color: on ? Theme.accent : tba.has-hover ? #e2e8f0 : #94a3b8; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    tbt := Text { text: Desk.t(tb.key); color: on ? Theme.accent : tba.has-hover ? #e2e8f0 : #94a3b8; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: Desk.t("modal.runners.default_label"); color: #94a3b8; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                Text { text: Desk.t("modal.runners.default_label"); color: #94a3b8; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                 VerticalLayout {
                     alignment: center;
                     DSelect {
@@ -5614,7 +5837,7 @@ export component DesktopView inherits Rectangle {
                 HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
-                    Text { text: Desk.rm-banner; color: #ffffff; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: Desk.rm-banner; color: #ffffff; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
@@ -5622,7 +5845,7 @@ export component DesktopView inherits Rectangle {
                             width: ipt.preferred-width + 20px;
                             border-radius: 10px;
                             background: #06b6d4;
-                            ipt := Text { text: Desk.t("modal.runners.in_progress"); color: #020617; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            ipt := Text { text: Desk.t("modal.runners.in_progress"); color: #020617; font-size: 11 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                 }
@@ -5638,7 +5861,7 @@ export component DesktopView inherits Rectangle {
                     if Desk.rm-msg != "" && !(Desk.rm-empty && Desk.rm-tab == "installed"): Text {
                         text: Desk.rm-msg;
                         color: #94a3b8;
-                        font-size: 12px;
+                        font-size: 12 * Theme.fpx;
                         horizontal-alignment: center;
                         wrap: word-wrap;
                         height: self.preferred-height + 48px;
@@ -5654,7 +5877,7 @@ export component DesktopView inherits Rectangle {
                             padding: 24px;
                             spacing: 12px;
                             alignment: center;
-                            Text { text: Desk.t("modal.runners.none_found"); color: #94a3b8; font-size: 12px; horizontal-alignment: center; wrap: word-wrap; }
+                            Text { text: Desk.t("modal.runners.none_found"); color: #94a3b8; font-size: 12 * Theme.fpx; horizontal-alignment: center; wrap: word-wrap; }
                             HorizontalLayout {
                                 alignment: center;
                                 DButton { h: 32px; pad-x: 16px; weight: 700; has-icon: false; fill: Theme.accent; fill-hover: Theme.accent.brighter(0.12); stroke: transparent; fg: #ffffff; text: Desk.t("modal.runners.download_now"); clicked => { Desk.rm-action("tab:online"); } }
@@ -5678,12 +5901,12 @@ export component DesktopView inherits Rectangle {
                                     HorizontalLayout {
                                         spacing: 8px;
                                         alignment: start;
-                                        Text { text: r.name; color: #ffffff; font-size: 14px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                                        Text { text: r.name; color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; vertical-alignment: center; overflow: elide; }
                                         RmBadge { text: r.kind; fg: #cbd5e1; bg: Theme.bg2; line: Theme.border; }
-                                        if r.custom: RmBadge { text: "NexusDeck"; fg: #22d3ee; bg: #083344cc; line: #06b6d44d; }
+                                        if r.custom: RmBadge { text: "NexusDeck"; fg: Theme.accent; bg: #083344cc; line: #06b6d44d; }
                                         if r.is-default: RmBadge { text: Desk.t("modal.runners.default_badge"); fg: #34d399; bg: #022c22cc; line: #10b9814d; }
                                     }
-                                    Text { text: r.path; color: #94a3b8; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+                                    Text { text: r.path; color: #94a3b8; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
                                 }
                                 if !r.is-default: VerticalLayout {
                                     alignment: center;
@@ -5713,15 +5936,15 @@ export component DesktopView inherits Rectangle {
                                     HorizontalLayout {
                                         spacing: 8px;
                                         alignment: start;
-                                        Text { text: r.tag; color: #ffffff; font-size: 14px; font-weight: 700; vertical-alignment: center; }
-                                        Text { text: "• " + r.date; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
-                                        Text { text: "• " + r.size; color: #22d3ee; font-family: Theme.mono-font; font-size: 11px; vertical-alignment: center; }
+                                        Text { text: r.tag; color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: "• " + r.date; color: #94a3b8; font-size: 11 * Theme.fpx; vertical-alignment: center; }
+                                        Text { text: "• " + r.size; color: Theme.accent; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; vertical-alignment: center; }
                                     }
-                                    Text { text: r.asset; color: #94a3b8; font-family: Theme.mono-font; font-size: 11px; overflow: elide; }
+                                    Text { text: r.asset; color: #94a3b8; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
                                 }
                                 VerticalLayout {
                                     alignment: center;
-                                    if r.installed: RmBadge { h: 28px; pad: 12px; size: 12px; text: Desk.t("modal.runners.installed_badge"); fg: #34d399; bg: #022c22cc; line: #10b9814d; }
+                                    if r.installed: RmBadge { h: 28px; pad: 12px; size: 12 * Theme.fpx; text: Desk.t("modal.runners.installed_badge"); fg: #34d399; bg: #022c22cc; line: #10b9814d; }
                                     if !r.installed: DButton {
                                         h: 28px;
                                         radius: 8px;
@@ -5755,7 +5978,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ Emulator Manager (#emulator-manager-modal)
-    if Desk.modal == "emus": ModalShell {
+    if Desk.shown-modal == "emus": ModalShell {
         box-w: 768px;
         box-h: min(self.height * 0.88, emv.preferred-height);
         close => { Desk.emu-action("close"); }
@@ -5771,12 +5994,12 @@ export component DesktopView inherits Rectangle {
             }
             VerticalLayout {
                 spacing: 6px;
-                Text { text: Desk.t("emu.rom_root"); color: #cbd5e1; font-size: 12px; font-weight: 600; }
+                Text { text: Desk.t("emu.rom_root"); color: #cbd5e1; font-size: 12 * Theme.fpx; font-weight: 600; }
                 HorizontalLayout {
                     spacing: 8px;
                     Field {
                         horizontal-stretch: 1;
-                        fg: #22d3ee;
+                        fg: Theme.accent;
                         text <=> Desk.emu-root;
                         accepted => { Desk.emu-action("root"); }
                         changed focused => {
@@ -5824,7 +6047,7 @@ export component DesktopView inherits Rectangle {
                                         source: chip.state == 0 ? @image-url("icons/check-circle-2.svg") : chip.state == 1 ? @image-url("icons/info.svg") : chip.state == 3 ? @image-url("icons/loader-2.svg") : @image-url("icons/download.svg");
                                     }
                                 }
-                                Text { text: chip.label; color: c; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                Text { text: chip.label; color: c; font-size: 11 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                             }
                         }
                         Rectangle {
@@ -5878,7 +6101,7 @@ export component DesktopView inherits Rectangle {
                                         border-radius: 6px;
                                         border-width: 1px;
                                         border-color: #fb923c73;
-                                        Text { text: sys.short.to-uppercase(); color: #fb923c; font-size: 10px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                                        Text { text: sys.short.to-uppercase(); color: #fb923c; font-size: 10 * Theme.fpx; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                                     }
                                 }
                                 VerticalLayout {
@@ -5887,24 +6110,24 @@ export component DesktopView inherits Rectangle {
                                     spacing: 2px;
                                     HorizontalLayout {
                                         spacing: 6px;
-                                        Text { text: sys.name; color: #e2e8f0; font-size: 12px; font-weight: 700; overflow: elide; }
-                                        Text { text: sys.count; color: #64748b; font-family: Theme.mono-font; font-size: 10px; vertical-alignment: center; horizontal-stretch: 1; }
+                                        Text { text: sys.name; color: #e2e8f0; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; }
+                                        Text { text: sys.count; color: #64748b; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; vertical-alignment: center; horizontal-stretch: 1; }
                                     }
                                     Rectangle {
                                         height: 14px;
-                                        fl := Text { x: 0; width: min(parent.width, self.preferred-width); text: sys.folder; color: sys.folder-ok ? #94a3b8 : #64748b; font-family: Theme.mono-font; font-size: 10px; overflow: elide; vertical-alignment: center; }
+                                        fl := Text { x: 0; width: min(parent.width, self.preferred-width); text: sys.folder; color: sys.folder-ok ? #94a3b8 : #64748b; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; overflow: elide; vertical-alignment: center; }
                                         if !sys.folder-ok: Rectangle { x: 0; width: fl.width; height: 1px; background: #64748b; }
                                     }
                                     if sys.warn != "": HorizontalLayout {
                                         spacing: 8px;
                                         padding-top: 2px;
                                         alignment: start;
-                                        Text { text: sys.warn; color: #fbbf24; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: sys.warn; color: #fbbf24; font-size: 10 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                                         if sys.core == 1: OrangeMini { text: Desk.t("emu.install_core"); clicked => { Desk.emu-action("core:" + sys.id); } }
                                         if sys.core == 2: HorizontalLayout {
                                             spacing: 4px;
                                             VerticalLayout { alignment: center; Icon { size: 12px; tint: #fb923c; source: @image-url("icons/loader-2.svg"); } }
-                                            Text { text: Desk.t("emu.core_installing"); color: #fb923c; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                            Text { text: Desk.t("emu.core_installing"); color: #fb923c; font-size: 10 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                                         }
                                         if sys.bios-btn: OrangeMini { icon: @image-url("icons/file-up.svg"); has-icon: true; text: Desk.t("emu.import_bios"); clicked => { Desk.emu-action("bios:" + sys.id); } }
                                     }
@@ -5918,13 +6141,13 @@ export component DesktopView inherits Rectangle {
                                             Text {
                                                 text: Desk.t("emu.bios_how");
                                                 color: hta.has-hover ? #e2e8f0 : #94a3b8;
-                                                font-size: 10px;
+                                                font-size: 10 * Theme.fpx;
                                                 font-weight: 600;
                                                 hta := TouchArea { mouse-cursor: pointer; clicked => { help-open = !help-open; } }
                                             }
                                         }
-                                        if help-open: Text { text: Desk.t("emu.bios_legal"); color: #64748b; font-size: 10px; wrap: word-wrap; }
-                                        if help-open: Text { text: sys.bios-names; color: #94a3b8; font-family: Theme.mono-font; font-size: 10px; wrap: word-wrap; }
+                                        if help-open: Text { text: Desk.t("emu.bios_legal"); color: #64748b; font-size: 10 * Theme.fpx; wrap: word-wrap; }
+                                        if help-open: Text { text: sys.bios-names; color: #94a3b8; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; wrap: word-wrap; }
                                     }
                                 }
                                 VerticalLayout {
@@ -5949,7 +6172,7 @@ export component DesktopView inherits Rectangle {
                 Rectangle { height: 1px; background: Theme.border; }
                 HorizontalLayout {
                     spacing: 12px;
-                    Text { text: Desk.emu-status; color: #94a3b8; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: Desk.emu-status; color: #94a3b8; font-size: 12 * Theme.fpx; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                     DButton {
                         h: 32px;
                         radius: 12px;
@@ -5972,7 +6195,7 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ instalatorul de .exe (installer-modal)
-    if Desk.modal == "wizard": ModalShell {
+    if Desk.shown-modal == "wizard": ModalShell {
         box-w: 512px;
         box-h: wzl.preferred-height;
         close => { Desk.modal = ""; }
@@ -5990,14 +6213,14 @@ export component DesktopView inherits Rectangle {
                 VerticalLayout {
                     spacing: 4px;
                     FieldLabel { text: Desk.t("modal.wiz.name"); }
-                    Field { height: 40px; mono: false; font-size: 14px; text <=> Desk.wiz-title; placeholder: Desk.t("modal.install.title_placeholder"); }
+                    Field { height: 40px; mono: false; font-size: 14 * Theme.fpx; text <=> Desk.wiz-title; placeholder: Desk.t("modal.install.title_placeholder"); }
                 }
                 VerticalLayout {
                     spacing: 4px;
                     FieldLabel { text: Desk.t("modal.wiz.exe"); }
                     HorizontalLayout {
                         spacing: 8px;
-                        Field { horizontal-stretch: 1; fg: #22d3ee; text <=> Desk.wiz-exe; placeholder: Desk.t("modal.install.setup_placeholder"); }
+                        Field { horizontal-stretch: 1; fg: Theme.accent; text <=> Desk.wiz-exe; placeholder: Desk.t("modal.install.setup_placeholder"); }
                         DButton {
                             h: 38px;
                             radius: 8px;
@@ -6029,7 +6252,7 @@ export component DesktopView inherits Rectangle {
                         radius: 12px;
                         pad-x: 24px;
                         weight: 700;
-                        font-size: 14px;
+                        font-size: 14 * Theme.fpx;
                         fill: #10b981;
                         fill-hover: #34d399;
                         stroke: transparent;
@@ -6044,7 +6267,8 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ confirmarea (confirmDialog)
-    if Desk.confirm-open: ModalShell {
+    if Desk.confirm-shown: ModalShell {
+        top: true;
         box-w: 448px;
         box-h: cfl.preferred-height;
         close => { Desk.confirm-done(false); }
@@ -6056,11 +6280,11 @@ export component DesktopView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     VerticalLayout { alignment: center; Icon { source: Desk.confirm-danger ? @image-url("icons/alert-triangle.svg") : @image-url("icons/help-circle.svg"); tint: Desk.confirm-danger ? #f87171 : Theme.accent; size: 20px; } }
-                    Text { text: Desk.confirm-title; color: Theme.text; font-family: Theme.display-font; font-size: 16px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: Desk.confirm-title; color: Theme.text; font-family: Theme.display-font; font-size: 16 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                 }
                 Rectangle { height: 1px; background: Theme.border; }
             }
-            Text { text: Desk.confirm-msg; color: Theme.text; font-size: 14px; wrap: word-wrap; }
+            Text { text: Desk.confirm-msg; color: Theme.text; font-size: 14 * Theme.fpx; wrap: word-wrap; }
             VerticalLayout {
                 spacing: 12px;
                 Rectangle { height: 1px; background: Theme.border; }
@@ -6111,8 +6335,8 @@ export component DesktopView inherits Rectangle {
                 VerticalLayout {
                     spacing: 2px;
                     horizontal-stretch: 1;
-                    Text { text: Desk.ge-title; color: #ffffff; font-size: 14px; font-weight: 700; wrap: word-wrap; }
-                    Text { text: Desk.ge-desc; color: #94a3b8; font-size: 11px; wrap: word-wrap; }
+                    Text { text: Desk.ge-title; color: #ffffff; font-size: 14 * Theme.fpx; font-weight: 700; wrap: word-wrap; }
+                    Text { text: Desk.ge-desc; color: #94a3b8; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                 }
                 VerticalLayout {
                     alignment: start;
@@ -6132,7 +6356,7 @@ export component DesktopView inherits Rectangle {
                         padding-top: 2px;
                         Rectangle { width: 16px; height: 16px; CheckBox { checked: Desk.ge-make-default; on-color: Theme.accent; } }
                     }
-                    Text { text: Desk.t("ge.make_default"); color: #cbd5e1; font-size: 11px; wrap: word-wrap; horizontal-stretch: 1; }
+                    Text { text: Desk.t("ge.make_default"); color: #cbd5e1; font-size: 11 * Theme.fpx; wrap: word-wrap; horizontal-stretch: 1; }
                 }
                 TouchArea { mouse-cursor: pointer; clicked => { Desk.ge-make-default = !Desk.ge-make-default; } }
             }
@@ -6174,11 +6398,11 @@ export component DesktopView inherits Rectangle {
                 alignment: center;
                 Icon {
                     size: 16px;
-                    tint: Desk.toast-kind == 1 ? #34d399 : Desk.toast-kind == 2 ? #f87171 : Desk.toast-kind == 3 ? #fbbf24 : #818cf8;
+                    tint: Desk.toast-kind == 1 ? #34d399 : Desk.toast-kind == 2 ? #f87171 : Desk.toast-kind == 3 ? #fbbf24 : Theme.accent;
                     source: Desk.toast-kind == 1 ? @image-url("icons/check-circle.svg") : Desk.toast-kind == 2 ? @image-url("icons/alert-circle.svg") : Desk.toast-kind == 3 ? @image-url("icons/alert-triangle.svg") : @image-url("icons/info.svg");
                 }
             }
-            Text { text: Desk.toast; color: #f1f5f9; font-size: 12px; font-weight: 600; wrap: word-wrap; vertical-alignment: center; max-width: 380px; }
+            Text { text: Desk.toast; color: #f1f5f9; font-size: 12 * Theme.fpx; font-weight: 600; wrap: word-wrap; vertical-alignment: center; max-width: 380px; }
         }
     }
 

@@ -29,6 +29,13 @@ export global Theme {
     in-out property <color> pad-y-color: #fbbf24;
     in-out property <string> pad-select: "VIEW";
 
+    // Mărimea textului din vederea desktop (Launcher Config → Font Size); 1.1 = „Mediu”, puțin
+    // peste px-ii CSS, cum arată textul în WebKitGTK
+    in-out property <float> fs: 1.1;
+    out property <length> fpx: 1px * fs;
+    // Glassmorphism (Launcher Config): fundalurile translucide și blur-ul din spatele ferestrelor
+    in-out property <bool> glass: true;
+
     out property <string> display-font: "Chakra Petch";
     // Fontul monospațiat al sistemului (fc-match monospace), setat din Rust
     in-out property <string> mono-font: "monospace";

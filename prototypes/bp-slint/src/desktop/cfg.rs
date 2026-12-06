@@ -151,14 +151,23 @@ pub fn action(ui: &AppWindow, action: &str) {
             change_backup(ui, Some(path));
         }),
         "backup-default" => change_backup(ui, None),
-        "glassmorphism" => save_key(ui, UI_KEY, "glassmorphism", json!(d.get_cfg_glass())),
+        "glassmorphism" => {
+            save_key(ui, UI_KEY, "glassmorphism", json!(d.get_cfg_glass()));
+            crate::apply_ui_prefs(ui, &Value::Object(read_json(UI_KEY)));
+        }
         "resourceMonitor" => {
             let on = d.get_cfg_monitor();
             d.set_show_stats(on);
             save_key(ui, UI_KEY, "resourceMonitor", json!(on));
         }
-        "fontSize" => save_key(ui, UI_KEY, "fontSize", json!(FONT_SIZES[d.get_cfg_font_index().clamp(0, 3) as usize])),
-        "uiScale" => save_key(ui, UI_KEY, "uiScale", json!(UI_SCALES[d.get_cfg_scale_index().clamp(0, 3) as usize])),
+        "fontSize" => {
+            save_key(ui, UI_KEY, "fontSize", json!(FONT_SIZES[d.get_cfg_font_index().clamp(0, 3) as usize]));
+            crate::apply_ui_prefs(ui, &Value::Object(read_json(UI_KEY)));
+        }
+        "uiScale" => {
+            save_key(ui, UI_KEY, "uiScale", json!(UI_SCALES[d.get_cfg_scale_index().clamp(0, 3) as usize]));
+            crate::apply_ui_prefs(ui, &Value::Object(read_json(UI_KEY)));
+        }
         "lang" => {
             let lang = if d.get_cfg_lang_index() == 1 { "ro" } else { "en" };
             match ui_settings::set("nexus_language", Some(lang)) {

@@ -9,6 +9,7 @@
 //          cargo run --release -- --theme cyber-crimson --lang ro
 slint::include_modules!();
 
+mod backdrop;
 mod desktop;
 mod installs;
 mod lucide;
@@ -982,14 +983,16 @@ fn update_hero(ui: &AppWindow, state: &mut State) {
     state.hero_for = hero_key.clone();
     match state.heroes.get(&hero_key) {
         Some(Some(img)) => show_background(ui, state, img.clone()),
-        Some(None) => {}
-        None => {
-            if let Some(url) = state.game(&hero_key).and_then(hero_of) {
+        // jocul nu are nicio imagine: fundalul se golește, nu rămâne cel al jocului anterior
+        Some(None) => show_background(ui, state, Image::default()),
+        None => match state.game(&hero_key).and_then(hero_of) {
+            Some(url) => {
                 if state.requested.insert((hero_key.clone(), Kind::Hero)) {
                     let _ = state.hero_tx.send(Job { key: hero_key, url, kind: Kind::Hero });
                 }
             }
-        }
+            None => show_background(ui, state, Image::default()),
+        },
     }
 }
 
@@ -1039,8 +1042,8 @@ fn image_arrived(ui: &slint::Weak<AppWindow>, key: String, kind: Kind, pixels: O
                 }
             }
             state.heroes.insert(key.clone(), img.clone());
-            if let (Some(img), true) = (img, state.hero_for == key) {
-                show_background(&ui, state, img);
+            if state.hero_for == key {
+                show_background(&ui, state, img.unwrap_or_default());
             }
         }
     });
@@ -1229,6 +1232,45 @@ fn install(ui: &AppWindow, id: &str) {
     } else if !installs::start(ui, &g) {
         toast(ui, &format!("{}: install it from the NexusDeck app", g.title));
     }
+}
+
+thread_local! {
+    /// Factorul „Interface Scaling” aplicat acum peste scara sistemului
+    static UI_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// Launcher Config: mărimea textului (fontSize), Interface Scaling (uiScale, ca `zoom` din
+/// aplicație) și glassmorphism
+pub fn apply_ui_prefs(ui: &AppWindow, cfg: &Value) {
+    let theme = ui.global::<Theme>();
+    theme.set_fs(match cfg.get("fontSize").and_then(Value::as_str).unwrap_or("base") {
+        "sm" => 1.0,
+        "lg" => 1.22,
+        "xl" => 1.35,
+        _ => 1.1,
+    });
+    theme.set_glass(cfg.get("glassmorphism").and_then(Value::as_bool) != Some(false));
+    let pct: f32 = match cfg.get("uiScale") {
+        Some(Value::String(s)) => s.parse().unwrap_or(100.0),
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(100.0) as f32,
+        _ => 100.0,
+    };
+    let factor = (pct / 100.0).clamp(0.5, 2.0);
+    // După ce fereastra există (scara sistemului e cunoscută abia atunci)
+    let weak = ui.as_weak();
+    Timer::single_shot(Duration::from_millis(30), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let applied = UI_SCALE.with(|c| c.get());
+        if (applied - factor).abs() < 0.001 {
+            return;
+        }
+        let system = ui.window().scale_factor() / applied;
+        UI_SCALE.with(|c| c.set(factor));
+        ui.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: system * factor });
+        // Mărimea logică a ferestrei se schimbă odată cu scara
+        let size = ui.window().size();
+        ui.window().dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(system * factor) });
+    });
 }
 
 /// Evenimentele din nexusdeck-core ajung pe firul UI
@@ -2501,6 +2543,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_night_light(state.quick.night_light);
     // Launcher Config: monitorul de resurse și limita de viteză a descărcărilor
     ui.global::<Desk>().set_show_stats(flag(&ui_cfg, "resourceMonitor"));
+    apply_ui_prefs(&ui, &ui_cfg);
     let speed_mb = ui_cfg.get("speedLimitMb").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
     nexusdeck_core::throttle::set_limit((speed_mb * 1024.0 * 1024.0).round() as u64);
     ui.set_fps_overlay(state.quick.fps_overlay);
