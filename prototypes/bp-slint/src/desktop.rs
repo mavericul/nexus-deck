@@ -225,8 +225,24 @@ fn hex(c: u32) -> Color {
     Color::from_argb_encoded(c)
 }
 
+thread_local! {
+    /// Tema curentă e deschisă: badge-urile folosesc nuanțe mai închise (contrast pe alb)
+    static LIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// getSourceBadgeClass (culoarea textului)
 fn source_color(tag: &str, accent: Color) -> Color {
+    if LIGHT.with(|l| l.get()) {
+        return match tag {
+            "STEAM" => hex(0xff0284c7),
+            "EMULATOR" => hex(0xffc2410c),
+            "LUTRIS" => hex(0xffb45309),
+            "EPIC" => hex(0xff9333ea),
+            "GOG" => hex(0xffdb2777),
+            "HEROIC" | "" => accent,
+            _ => hex(0xff047857),
+        };
+    }
     match tag {
         "STEAM" => hex(0xff38bdf8),
         "EMULATOR" => hex(0xfffb923c),
@@ -381,6 +397,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     }
     let d = ui.global::<Desk>();
     let accent = ui.global::<Theme>().get_accent();
+    LIGHT.with(|l| l.set(ui.global::<Theme>().get_light()));
     let valid: Vec<usize> = (0..state.games.len()).filter(|&i| !is_tool(&state.games[i])).collect();
     let gs = &state.games;
     let visible: Vec<usize> = valid.iter().copied().filter(|&i| gs[i].hidden != Some(true)).collect();
