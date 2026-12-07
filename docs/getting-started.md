@@ -4,8 +4,13 @@
 
 Download the latest release from the [Releases](https://github.com/mavericul/nexus-deck/releases) page:
 
-- **Linux**: the `.AppImage`. Make it executable (`chmod +x NexusDeck_*.AppImage`) and run it.
-- **Windows**: the `-setup.exe` installer.
+- **Linux**: the `.AppImage`. Make it executable (`chmod +x NexusDeck-*.AppImage`) and run it. It adds
+  itself to the application menu (turn this off in **Launcher Config → General**).
+- **Arch / CachyOS**: the `PKGBUILD` attached to the release (`makepkg -si`), or the `.tar.gz` archive.
+- **Windows 10 / 11**: the `-setup.exe` installer (Start Menu entry, uninstaller), or the portable `.zip`.
+
+Coming from NexusDeck 1.x: install 2.0 next to it. On the first start, 2.0 finds your library and
+playtime (and on Linux your theme and settings too). 1.x doesn't update itself to 2.0.
 
 NexusDeck allows only one running instance. Starting it again brings the existing window to the front.
 
@@ -48,7 +53,8 @@ NexusDeck checks GitHub Releases for new versions. Open **Launcher Config → Ge
 Updates** (or **Settings → System** in Big Picture), then choose **Download & Install**. NexusDeck
 restarts with the new version.
 
-On Linux, automatic updates work for the AppImage.
+Download & Install works for the Linux AppImage and for the Windows version installed with the setup.
+The `.tar.gz`, the PKGBUILD and the portable Windows `.zip` open the release page instead.
 
 ## Where NexusDeck stores data
 

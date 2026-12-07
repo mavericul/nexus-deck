@@ -23,11 +23,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Rust / Tauri build artifacts (heavy)
-src-tauri/target/
+# Rust build artifacts (heavy)
+target/
 
-# Node dependencies (heavy)
+# Leftovers of the 1.x Tauri app (archived in the tauri-legacy branch)
 node_modules/
+src-tauri/
 
 # Logs & OS temp files
 *.log

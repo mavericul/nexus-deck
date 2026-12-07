@@ -96,13 +96,6 @@ GameMode can't reach into Flatpak apps through `gamemoderun`; RetroArch has its 
 - Your user needs read access to the controller (`/dev/input/event*`). On desktop distributions this is
   granted automatically for game controllers.
 
-### The interface runs at 60 FPS on a high refresh rate monitor (Linux)
-
-The interface is drawn by WebKitGTK, the web engine Tauri uses on Linux. NexusDeck already removes
-WebKitGTK's own preference for 60 FPS, but WebKitGTK falls back to a fixed 60 FPS timer when it can't sync
-with your display (for example with NVIDIA's proprietary driver, or when it can't match the monitor on
-Wayland). On Windows the interface follows the monitor's refresh rate.
-
 ### The interface feels slow
 
 Turn off **Glassmorphism Visual Effects** in **Launcher Config → Interface**.

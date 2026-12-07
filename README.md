@@ -2,9 +2,17 @@
   <h1>🎮 NexusDeck</h1>
   <p><strong>All your gaming in one place.</strong></p>
   <p>
-    A fast, lightweight, cross-platform game launcher built with <strong>Tauri v2 (Rust)</strong> and <strong>Tailwind CSS</strong>, featuring both a sleek Desktop library and a console-style <strong>Big Picture Mode (NexusTV)</strong>.
+    A fast, native game launcher for <strong>Linux</strong> and <strong>Windows</strong>, written in <strong>Rust</strong> with a <a href="https://slint.dev">Slint</a> interface (no WebView), featuring both a sleek Desktop library and a console-style <strong>Big Picture</strong> mode.
   </p>
 </div>
+
+---
+
+## 🚀 NexusDeck 2
+
+NexusDeck 2.0 replaces the Tauri (WebView) app with a native interface drawn by the GPU, on top of the same Rust core (`crates/nexusdeck-core`). Same library, same themes, same features, with a much smaller download, a faster start and a fraction of the memory. Your library, playtime, themes and settings carry over on the first start.
+
+The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) branch; its releases (`v1.x`) stay on the Releases page.
 
 ---
 
@@ -13,20 +21,22 @@
 ### 📚 Unified Game Library
 * **Steam Integration**: Automatically detects installed and uninstalled Steam games, enriches missing titles/artwork, and displays live **ProtonDB** compatibility badges on Linux.
 * **Epic Games Integration**: Full login and library sync powered by [`legendary`](https://github.com/derrod/legendary), including disk-space verification, pause/resume downloads, progress tracking, and clean uninstallation.
-* **Lutris & Custom Games**: Auto-scans existing Lutris libraries, installs Windows `.exe` setups via the built-in **Installer Wizard**, or lets you add custom native/Windows executables manually.
+* **GOG Integration**: Log in, sync your GOG library, install and update games, with cloud save sync.
+* **Emulation**: Emulator Manager with ROM folders, per-system emulators and RetroArch cores, BIOS import and ROM scanning.
+* **Lutris & Custom Games** (Linux): Auto-scans existing Lutris libraries, installs Windows `.exe` setups via the built-in **Installer Wizard**, or lets you add custom native/Windows executables manually.
 * **Collections, Favorites & Search**: Organize games with custom tags, filter by store or status, hide titles, and track playtime automatically.
 * **Dashboard**: Weekly and monthly play statistics, most played games, disk usage per game, and one-click cleanup of unused runners and orphaned Wine prefixes.
 * **Download Queue**: Queue up to 3 Epic / GOG downloads, with an optional speed limit for GOG and GE-Proton downloads.
 * **Shortcuts**: Create desktop shortcuts (`.desktop` / `.lnk`) or add any game to Steam as a non-Steam game, with artwork.
 
-### 📺 Big Picture Mode (`NexusTV`)
-* Fullscreen, couch-friendly interface designed for **Gamepad / Controller** and keyboard (`WASD` / Arrow keys / `Q` & `E`) navigation.
-* Built-in **On-Screen Keyboard (OSK)** for searching your library directly with a controller.
-* Live system status widgets (**Wi-Fi / Ethernet** signal & **Battery** level) and quick per-game launch properties.
+### 📺 Big Picture Mode
+* Fullscreen, couch-friendly interface designed for **Gamepad / Controller** and keyboard (`WASD` / Arrow keys / `Q` & `E`) navigation, with Xbox, PlayStation and Nintendo button glyphs.
+* Built-in **On-Screen Keyboard** for searching your library directly with a controller.
+* Quick Settings, live system status (**Wi-Fi / Ethernet**, **battery**, controller battery) and per-game launch properties.
 
 ### 🐧 Linux Compatibility & Runner Management
 * **Runner Manager**: Auto-detects system Wine, Lutris Wine, and Steam Proton installations, and lets you download and manage **GE-Proton** releases directly inside NexusDeck, with a notification and one-click install when a new GE-Proton is released.
-* **Per-Game Tweaks**: Toggle **Feral GameMode**, **MangoHud**, **DXVK**, **Esync**, **Fsync**, **FSR Upscaling**, **BattlEye**, and **Easy Anti-Cheat**, or configure custom **DLL overrides** and **environment variables**.
+* **Per-Game Tweaks**: Toggle **Feral GameMode**, **MangoHud**, **DXVK**, **VKD3D**, **Esync**, **Fsync**, **FSR Upscaling**, **Gamescope**, **BattlEye**, and **Easy Anti-Cheat**, or configure custom **DLL overrides** and **environment variables**.
 * **Wine Prefix Utilities**: Launch `.exe` mods/patches inside a game's prefix or open `winetricks`, `winecfg`, `regedit`, `taskmgr`, `control`, or a terminal with one click.
 
 ### 💾 Save Backups & Shareable Profiles
@@ -38,17 +48,20 @@
 * **Blur effects** with toggleable Glassmorphism effects, UI scaling, and font-size controls.
 * **System Tray Support**: Minimize on game launch, close to tray, or start in the background.
 * **Multi-Language UI**: Full support for **English** and **Română**.
-* **In-App Updater**: Automatic update checks and installation via GitHub Releases.
+* **In-App Updater**: Automatic update checks; the AppImage and the Windows installer update themselves from GitHub Releases.
 * *...plus a hidden 🐧 Easter Egg waiting to be discovered!*
 
 ---
 
 ## 📦 Installation
 
-Download the latest release for your operating system from the [**Releases**](../../releases) page:
+Download the latest release from the [**Releases**](../../releases) page:
 
-* **Linux**: `.AppImage`
-* **Windows**: `.msi` or `.exe` installer
+* **Linux, any distribution**: `NexusDeck-<version>-x86_64.AppImage` (make it executable and run it; it adds itself to the application menu)
+* **Arch / CachyOS**: the `PKGBUILD` attached to the release (`makepkg -si`), or the `.tar.gz` archive
+* **Windows 10 / 11**: `NexusDeck-<version>-x64-setup.exe`, or the portable `.zip`
+
+Every file has a `.sha256` checksum next to it.
 
 ### Optional Runtime Dependencies (Linux)
 For full functionality on Linux, having the following packages installed on your system is recommended:
@@ -57,32 +70,29 @@ For full functionality on Linux, having the following packages installed on your
 * `gamemode` — required for per-game/global Feral GameMode optimizations
 * `mangohud` — required for the in-game FPS & hardware overlay
 
+On Windows, Epic Games needs `legendary` too (`pip install legendary-gl`).
+
 ---
 
 ## 🛠️ Building from Source
 
 ### Prerequisites
 * [Rust & Cargo](https://rustup.rs/) (latest stable)
-* [Node.js](https://nodejs.org/) (v18+) or Tauri CLI (`cargo install tauri-cli --version "^2.0.0"`)
-* Platform-specific Tauri v2 dependencies (see the [Tauri Prerequisites Guide](https://v2.tauri.app/start/prerequisites/))
+* Linux: GTK 3 and libayatana-appindicator (tray), fontconfig, libxkbcommon, Wayland / X11 and ALSA development packages
+  (Arch: `pacman -S gtk3 libayatana-appindicator fontconfig freetype2 libxkbcommon wayland libglvnd alsa-lib`)
 
 ### Steps
 ```bash
-# 1. Clone the repository
-git clone https://github.com/mavericul/NexusDeck.git
-cd NexusDeck
-
-# 2. Run in development mode
-cargo tauri dev
-
-# 3. Build production release bundles
-cargo tauri build
+git clone https://github.com/mavericul/nexus-deck.git
+cd nexus-deck
+cargo run --release --manifest-path app/Cargo.toml
 ```
+
+`-- --bp` starts directly in Big Picture. More details (packaging, the release workflow, every screen) are in [`app/README.md`](app/README.md) (in Romanian).
 
 ---
 
 ### 🗺️ Coming Next
-* **NexusDeck 2.0: a native UI.** The interface is being rebuilt in Rust with [Slint](https://slint.dev), with no WebView, on top of the same core (`crates/nexusdeck-core`). Expect a faster start, smooth animations at your monitor's refresh rate, lower memory use and a much smaller download than today's AppImage with WebKitGTK. Big Picture comes first: a working prototype already lives in `prototypes/bp-slint`, with the same themes, fonts, languages and features as the current one. The desktop view follows. Until 2.0, the current app stays and keeps getting updates.
 * Additional store integrations and community refinements
 * More QOL improvements in the UI
 

@@ -158,6 +158,35 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .lb-close svg{width:18px;height:18px}
 .lb-close:hover{border-color:var(--indigo)}
 
+/* NexusDeck 2: comparația cu 1.7 */
+.v2{border-top:1px solid var(--line);background:radial-gradient(70% 60% at 85% 0%,rgba(34,211,238,.08),transparent 70%)}
+.v2-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:start}
+@media (max-width:900px){.v2-grid{grid-template-columns:minmax(0,1fr);gap:32px}}
+.cmp{padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:18px;font:500 12px var(--mono);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{width:14px;height:8px;border-radius:2px}
+.metric+.metric{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.metric-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+.metric-head h3{font-size:16px}
+.gain{font:600 13px var(--mono);color:var(--ok);white-space:nowrap}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) 76px;gap:10px;align-items:center}
+.row+.row{margin-top:6px}
+.row .who{font:500 12px var(--mono);color:var(--faint)}
+.track-bar{height:14px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.track-bar i{display:block;height:100%;border-radius:4px}
+.old i{background:#4b5374}
+.new i{background:linear-gradient(90deg,var(--indigo),var(--cyan))}
+.row .val{font:500 13px var(--mono);text-align:right;color:var(--muted)}
+.row.new .val{color:var(--fg)}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.facts span{font:12px var(--mono);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.facts b{color:var(--fg);font-weight:500}
+.method{margin-top:16px;font-size:13px;color:var(--faint);line-height:1.55}
+.upgrade{margin-top:28px;padding:18px 20px;border-radius:14px;border:1px solid rgba(99,102,241,.45);background:rgba(99,102,241,.08)}
+.upgrade h3{font-size:16px;margin-bottom:6px}
+.upgrade p{font-size:14px;color:var(--muted)}
+
 /* privacy */
 .privacy{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surface)}
 .priv-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px}
@@ -212,7 +241,7 @@ footer .word{font-size:16px}
   <div class="wrap">
     <a class="brand" href="#top" aria-label="NexusDeck home"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></a>
     <nav aria-label="Sections">
-      <a href="#library">Library</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a>
+      <a href="#native">What's new</a><a href="#library">Library</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a>
     </nav>
     <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download</a>
   </div>
@@ -221,15 +250,66 @@ footer .word{font-size:16px}
 <main id="top">
   <section class="hero">
     <div class="wrap">
-      <div class="eyebrow">Game launcher · Linux &amp; Windows</div>
+      <div class="eyebrow">NexusDeck 2.0 · Linux &amp; Windows · Native</div>
       <h1>All your games. <em>One launcher.</em></h1>
       <p class="lead">Steam, Epic, GOG, Lutris and your retro collection in one library, with Proton tuned per game, a couch mode for the TV and saves you can always roll back.</p>
       <div class="ctas">
-        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 1.7.3</a>
+        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 2.0</a>
         <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">View source on GitHub</a>
       </div>
       <p class="meta">Free and open source · MIT licensed · No account needed</p>
       <div class="shot"><img src="shots/library.jpg" alt="NexusDeck library: a Continue playing row with four recent games above a grid of installed games from Steam, Epic and GOG with ProtonDB ratings and playtime" width="2160" height="1350"></div>
+    </div>
+  </section>
+
+  <section id="native" class="v2">
+    <div class="wrap v2-grid">
+      <div class="text">
+        <div class="eyebrow">New in 2.0</div>
+        <h2>Rebuilt native. Same NexusDeck.</h2>
+        <p class="lead" style="margin-top:16px">NexusDeck 2.0 drops the web view. The interface is drawn straight on your GPU by Rust and Slint, on top of the same core that finds, installs and launches your games. Everything from 1.7 is still here: the library, Big Picture, themes, per-game settings, playtime.</p>
+        <ul class="points">
+          <li><span><b>Smaller</b>: one 24 MB AppImage, no WebKitGTK inside</span></li>
+          <li><span><b>Lighter</b>: one process instead of three, less than half the memory</span></li>
+          <li><span><b>Smooth</b> animations at your monitor's refresh rate</span></li>
+          <li><span><b>Windows</b> gets an installer with a Start Menu entry and in-app updates</span></li>
+        </ul>
+        <div class="upgrade">
+          <h3>Coming from 1.7?</h3>
+          <p>Download 2.0 once; 1.7 doesn't update itself to it. On the first start, 2.0 picks up your library and playtime by itself, and on Linux your themes and settings too. 1.7 keeps working until you remove it.</p>
+        </div>
+      </div>
+      <div class="cmp" role="group" aria-label="NexusDeck 1.7 compared with 2.0">
+        <div class="legend" aria-hidden="true"><span><i style="background:#4b5374"></i>1.7 · Tauri + WebKitGTK</span><span><i style="background:linear-gradient(90deg,var(--indigo),var(--cyan))"></i>2.0 · native Slint</span></div>
+
+        <div class="metric">
+          <div class="metric-head"><h3>Download</h3><span class="gain">4.6× smaller</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">108.3 MB</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:21.8%"></i></span><span class="val">23.6 MB</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-head"><h3>Space on disk</h3><span class="gain">5.1× smaller</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">313.8 MB</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:19.7%"></i></span><span class="val">61.7 MB</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-head"><h3>Memory, library open</h3><span class="gain">2.6× less</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">557 MB</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:37.9%"></i></span><span class="val">211 MB</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-head"><h3>Start, until the library is on screen</h3><span class="gain">1.9× faster</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">0.91 s</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:52.7%"></i></span><span class="val">0.48 s</span></div>
+        </div>
+
+        <div class="facts">
+          <span>Processes <b>3 → 1</b></span>
+          <span>Threads <b>62 → 22</b></span>
+          <span>Web engine <b>WebKitGTK → none</b></span>
+        </div>
+        <p class="method">Linux x86_64 at 1920×1080, the same 9-game library, no GPU acceleration for either app. Download and disk: the 1.7.3 and 2.0 (beta 5) AppImages from GitHub Releases, packed and unpacked. Memory: proportional set size of all the app's processes after 20 s idle. Start: median of three warm starts. 1.7 was built from source against the system's WebKitGTK 2.52 for the runtime numbers.</p>
+      </div>
     </div>
   </section>
 
@@ -262,7 +342,7 @@ footer .word{font-size:16px}
     <div class="wrap">
       <div class="wide-head">
         <div>
-          <div class="eyebrow">New in 1.7</div>
+          <div class="eyebrow">Game page</div>
           <h2>A page for every game</h2>
           <p class="lead" style="margin-top:16px">Open a game and see everything about it in one place: its artwork, how much you play it, what it is about and the saves you have kept. Your last four games wait in a Continue playing row at the top of the library.</p>
         </div>
@@ -272,7 +352,7 @@ footer .word{font-size:16px}
           <li><span><b>Save backups</b> right next to the Launch button</span></li>
         </ul>
       </div>
-      <div class="shot"><img src="shots/gamepage.jpg" alt="Game page for Baldur's Gate 3: hero artwork with Launch and Settings buttons, play time tiles and a 7-day bar chart, an About panel with developer, publisher, release date and genres, and a list of save backups" loading="lazy" width="2160" height="1350"></div>
+      <div class="shot"><img src="shots/gamepage.jpg" alt="Game page for ELDEN RING: hero artwork with Launch and Settings buttons, play time tiles and a 7-day bar chart, an About panel with developer, publisher, release date and genres, and the save backups panel" loading="lazy" width="2160" height="1350"></div>
     </div>
   </section>
 
@@ -291,7 +371,7 @@ footer .word{font-size:16px}
           <li><span><b>Navigation sounds</b>, and the keyboard works too</span></li>
         </ul>
       </div>
-      <div class="shot wide"><img src="shots/bigpicture.jpg" alt="Big Picture mode on a 1080p screen: ELDEN RING selected in a Continue row with its artwork blurred behind, a Favorites row below, controller battery and Wi-Fi at the top and Xbox button hints at the bottom" loading="lazy" width="2400" height="1350"></div>
+      <div class="shot wide"><img src="shots/bigpicture.jpg" alt="Big Picture mode: ELDEN RING selected in a Continue row with its artwork blurred behind, a Favorites row below, the network and the clock at the top and button hints at the bottom" loading="lazy" width="2400" height="1350"></div>
     </div>
   </section>
 
@@ -444,7 +524,7 @@ footer .word{font-size:16px}
       <h2>Bring your games home</h2>
       <p class="lead">Free, for Linux and Windows.</p>
       <div class="ctas">
-        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 1.7.3</a>
+        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 2.0</a>
         <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">Star on GitHub</a>
       </div>
     </div>
@@ -454,7 +534,7 @@ footer .word{font-size:16px}
 <footer>
   <div class="wrap">
     <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></span>
-    <span>Version 1.7.3 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
+    <span>Version 2.0.0 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
   </div>
 </footer>
 

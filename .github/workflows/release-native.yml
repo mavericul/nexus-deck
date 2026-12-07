@@ -1,7 +1,8 @@
-name: Release NexusDeck (native)
+name: Release NexusDeck
 
-# NexusDeck cu interfața Slint (prototypes/bp-slint). Separat de release.yml (aplicația Tauri,
-# tag-uri v*): se pornește cu un tag native-v<versiunea din Cargo.toml>, de ex. native-v2.0.0-beta.1.
+# NexusDeck 2 (interfața nativă Slint, din app/). Se pornește cu un tag native-v<versiunea din
+# Cargo.toml>, de ex. native-v2.0.0. Tag-urile v* sunt ale aplicației Tauri (1.x, arhivată în
+# branch-ul tauri-legacy). Rulat manual, fără tag, păstrează build-urile ca artifacte.
 on:
   push:
     tags:
@@ -20,7 +21,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: prototypes/bp-slint
+        working-directory: app
 
     steps:
       - name: Install build dependencies
@@ -56,35 +57,37 @@ jobs:
           install -m755 target/release/nexusdeck "dist/$NAME/nexusdeck"
           install -m644 packaging/nexusdeck.desktop "dist/$NAME/"
           install -m644 assets/icons/* "dist/$NAME/icons/"
-          install -m644 ../../LICENSE "dist/$NAME/"
+          install -m644 ../LICENSE "dist/$NAME/"
           tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
           (cd dist && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
           cp packaging/PKGBUILD dist/PKGBUILD
           echo "PRERELEASE=$([[ $VER == *-* ]] && echo true || echo false)" >> "$GITHUB_ENV"
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
 
       - name: Upload to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
-          name: "NexusDeck ${{ github.ref_name }} (native)"
+          name: "NexusDeck ${{ env.VERSION }}"
           body: |
             NexusDeck with the native Slint interface (no WebView).
-            Any distribution: download the AppImage, make it executable (chmod +x) and run it.
-            Arch / CachyOS: use the PKGBUILD (makepkg -si). Or extract the archive and run ./nexusdeck.
+            Linux, any distribution: download the AppImage, make it executable (chmod +x) and run it.
+            Arch / CachyOS: use the PKGBUILD (makepkg -si). Or extract the .tar.gz and run ./nexusdeck.
+            Windows 10/11: run NexusDeck-<version>-x64-setup.exe, or extract the portable .zip.
           prerelease: ${{ env.PRERELEASE }}
           fail_on_unmatched_files: true
           files: |
-            prototypes/bp-slint/dist/*.tar.gz
-            prototypes/bp-slint/dist/*.sha256
-            prototypes/bp-slint/dist/PKGBUILD
+            app/dist/*.tar.gz
+            app/dist/*.sha256
+            app/dist/PKGBUILD
 
       - name: Keep the build (manual run)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: nexusdeck-linux
-          path: prototypes/bp-slint/dist/
+          path: app/dist/
 
   # AppImage: construit pe Ubuntu 22.04 (glibc 2.35), ca să ruleze și pe distribuțiile mai vechi
   appimage:
@@ -93,7 +96,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: prototypes/bp-slint
+        working-directory: app
 
     steps:
       - uses: actions/checkout@v4
@@ -143,34 +146,35 @@ jobs:
           mv NexusDeck-*.AppImage "dist/NexusDeck-$VER-x86_64.AppImage"
           (cd dist && sha256sum "NexusDeck-$VER-x86_64.AppImage" > "NexusDeck-$VER-x86_64.AppImage.sha256")
           echo "PRERELEASE=$([[ $VER == *-* ]] && echo true || echo false)" >> "$GITHUB_ENV"
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
 
       - name: Upload to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
-          name: "NexusDeck ${{ github.ref_name }} (native)"
+          name: "NexusDeck ${{ env.VERSION }}"
           prerelease: ${{ env.PRERELEASE }}
           fail_on_unmatched_files: true
           files: |
-            prototypes/bp-slint/dist/*.AppImage
-            prototypes/bp-slint/dist/*.AppImage.sha256
+            app/dist/*.AppImage
+            app/dist/*.AppImage.sha256
 
       - name: Keep the build (manual run)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: nexusdeck-appimage
-          path: prototypes/bp-slint/dist/
+          path: app/dist/
 
-  # Windows: nexusdeck.exe (fără consolă, cu iconiță), într-o arhivă .zip
+  # Windows: installer Inno Setup (Start Menu, dezinstalare) + varianta portabilă .zip
   windows:
     runs-on: windows-latest
 
     defaults:
       run:
         shell: bash
-        working-directory: prototypes/bp-slint
+        working-directory: app
 
     steps:
       - uses: actions/checkout@v4
@@ -195,25 +199,37 @@ jobs:
           NAME="nexusdeck-$VER-x86_64-windows"
           mkdir -p "dist/$NAME"
           cp target/release/nexusdeck.exe "dist/$NAME/NexusDeck.exe"
-          cp ../../LICENSE "dist/$NAME/"
+          cp ../LICENSE "dist/$NAME/"
           (cd dist && 7z a -tzip "$NAME.zip" "$NAME" > /dev/null && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
           echo "PRERELEASE=$([[ $VER == *-* ]] && echo true || echo false)" >> "$GITHUB_ENV"
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
+
+      - name: Installer (Inno Setup)
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress; fi
+          # MSYS_NO_PATHCONV: altfel bash transformă /DAppVersion=... într-o cale
+          MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DAppVersion=$VERSION" "/DAppVersionNum=${VERSION%%-*}" packaging/windows/nexusdeck.iss
+          SETUP="NexusDeck-$VERSION-x64-setup.exe"
+          (cd dist && sha256sum "$SETUP" > "$SETUP.sha256")
 
       - name: Upload to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
-          name: "NexusDeck ${{ github.ref_name }} (native)"
+          name: "NexusDeck ${{ env.VERSION }}"
           prerelease: ${{ env.PRERELEASE }}
           fail_on_unmatched_files: true
           files: |
-            prototypes/bp-slint/dist/*.zip
-            prototypes/bp-slint/dist/*.zip.sha256
+            app/dist/*.zip
+            app/dist/*.zip.sha256
+            app/dist/*-setup.exe
+            app/dist/*-setup.exe.sha256
 
       - name: Keep the build (manual run)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: nexusdeck-windows
-          path: prototypes/bp-slint/dist/
+          path: app/dist/
