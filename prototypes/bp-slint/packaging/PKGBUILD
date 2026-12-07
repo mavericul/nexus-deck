@@ -1,11 +1,11 @@
 # Maintainer: mavericul
 #
 # NexusDeck (interfața nativă Slint). Se construiește din sursele etichetei native-v<versiune>
-# din GitHub. Versiunea din Cargo.toml (2.0.0-beta.3) devine aici 2.0.0beta.3, ca pacman să o
+# din GitHub. Versiunea din Cargo.toml (2.0.0-beta.4) devine aici 2.0.0beta.4, ca pacman să o
 # o vadă mai veche decât 2.0.0.
 
 pkgname=nexusdeck
-_ver=2.0.0-beta.3
+_ver=2.0.0-beta.4
 pkgver=${_ver//-/}
 pkgrel=1
 pkgdesc="Native game launcher for Linux: Steam, Epic, GOG, Proton/Wine and emulators, with Big Picture"
