@@ -66,7 +66,7 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
 
 ## Instalare și pachete
 
-Versiunea e cea din `Cargo.toml` (acum `2.0.0-beta.4`), afișată și în bara de sus.
+Versiunea e cea din `Cargo.toml` (acum `2.0.0-beta.5`), afișată și în bara de sus.
 
 - **Local, fără pachet**: `bash prototypes/bp-slint/packaging/install-local.sh` (din rădăcina
   repo-ului) pune binarul în `~/.local/bin`, intrarea din meniu și iconițele în `~/.local/share`.
@@ -74,7 +74,7 @@ Versiunea e cea din `Cargo.toml` (acum `2.0.0-beta.4`), afișată și în bara d
 - **Arch / CachyOS**: `packaging/PKGBUILD` construiește din tag-ul `native-v<versiune>`
   (`makepkg -si`). Pachetul se numește `nexusdeck` și nu intră în conflict cu AppImage-ul
   aplicației Tauri.
-- **Release pe GitHub**: un tag `native-v2.0.0-beta.4` pornește
+- **Release pe GitHub**: un tag `native-v2.0.0-beta.5` pornește
   `.github/workflows/release-native.yml`, care testează `nexusdeck-core`, construiește binarul
   într-un container Arch și atașează la release arhiva (binar, `.desktop`, iconițe), suma
   SHA-256 și PKGBUILD-ul. Release-urile aplicației Tauri (`v*`) rămân neschimbate.

@@ -144,10 +144,8 @@ fn hero_of(g: &Game) -> Option<String> {
 }
 
 fn load_library() -> (Vec<Game>, bool) {
+    // O bibliotecă goală rămâne goală (un utilizator nou nu trebuie să vadă jocuri demo)
     let mut games = library::load_games().unwrap_or_default();
-    if games.is_empty() {
-        return (demo_library(), true);
-    }
     // „Continue” are sens din prima zi: ultima rulare și orele din Steam (doar în memorie)
     let history = steam::play_history();
     for g in games.iter_mut() {
@@ -156,46 +154,6 @@ fn load_library() -> (Vec<Game>, bool) {
         }
     }
     (games, false)
-}
-
-/// Câteva jocuri Steam, ca prototipul să arate ceva și fără NexusDeck instalat
-fn demo_library() -> Vec<Game> {
-    let now = now_ms() as f64;
-    let list: [(&str, u32, u64, f64, bool, bool); 12] = [
-        ("ELDEN RING", 1245620, 8650, 1.0, true, true),
-        ("Baldur's Gate 3", 1086940, 6120, 24.0, true, true),
-        ("The Witcher 3: Wild Hunt", 292030, 4300, 50.0, false, true),
-        ("Hades", 1145360, 2240, 75.0, false, true),
-        ("Red Dead Redemption 2", 1174180, 3900, 0.0, false, true),
-        ("Cyberpunk 2077", 1091500, 2880, 0.0, false, true),
-        ("Hollow Knight", 367520, 1730, 0.0, false, true),
-        ("Stardew Valley", 413150, 2610, 0.0, true, true),
-        ("Sekiro: Shadows Die Twice", 814380, 1320, 0.0, false, false),
-        ("Celeste", 504230, 610, 0.0, false, false),
-        ("Hades II", 1145350, 920, 0.0, false, false),
-        ("Portal 2", 620, 760, 0.0, false, true),
-    ];
-    list.iter()
-        .filter_map(|(title, id, pt, hours_ago, fav, inst)| {
-            let mut v = json!({
-                "id": format!("steam_{id}"),
-                "title": title,
-                "source": "steam",
-                "exe_path": if *inst { format!("steam://rungameid/{id}") } else { format!("steam://install/{id}") },
-                "runner_path": "steam",
-                "cover_url": format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_600x900.jpg"),
-                "steam_app_id": id.to_string(),
-                "playtime_minutes": pt,
-                "favorite": fav,
-                "is_installed": inst,
-                "protondb_tier": if *id == 1245620 { "gold" } else { "platinum" },
-            });
-            if *hours_ago > 0.0 {
-                v["last_played"] = json!(now - hours_ago * 3600e3);
-            }
-            serde_json::from_value(v).ok()
-        })
-        .collect()
 }
 
 /// formatPlaytime: „144h 10m” / „25m”
@@ -2943,6 +2901,8 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         ui.show()?;
     }
+    // AppImage: intrarea din meniul de aplicații (nume și iconiță în meniu, bara de activități, System Monitor)
+    desktop::menuentry::startup();
     // Verificarea actualizărilor, la 4 s după pornire (checkForAppUpdates(true))
     {
         let weak = ui.as_weak();

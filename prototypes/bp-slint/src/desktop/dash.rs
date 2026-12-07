@@ -35,6 +35,10 @@ fn fmt_bytes(bytes: u64) -> String {
 /// fmtDuration
 fn fmt_duration(seconds: f64) -> String {
     let m = (seconds / 60.0).round() as u64;
+    // câteva secunde jucate: „<1 min”, nu „0 min” (graficul are totuși o bară)
+    if m == 0 && seconds > 0.0 {
+        return tv("dash.minutes", &[("n", "<1")]);
+    }
     if m < 60 {
         return tv("dash.minutes", &[("n", &m.to_string())]);
     }

@@ -285,7 +285,7 @@ component GameCard inherits Rectangle {
                 font-size: 11px;
                 weight: 700;
                 letter-spacing: 1px;
-                fg: card.status == "installing" ? #67e8f9 : card.status == "playing" ? #34d399 : #fbbf24;
+                fg: card.status == "installing" ? (Theme.light ? #0e7490 : #67e8f9) : card.status == "playing" ? (Theme.light ? #047857 : #34d399) : (Theme.light ? #b45309 : #fbbf24);
                 stroke: card.status == "installing" ? #06b6d4 : card.status == "playing" ? #10b981 : #f59e0b;
                 fill: Theme.bg.with-alpha(0.88);
             }
@@ -400,7 +400,7 @@ component SetItemView inherits Rectangle {
     in property <SetItem> item;
     in property <bool> focused;
     callback clicked();
-    property <color> fg: focused ? #ffffff : item.tone == "danger" ? #fda4af : item.tone == "warn" ? #fcd34d : Theme.text;
+    property <color> fg: focused ? #ffffff : item.tone == "danger" ? (Theme.light ? #e11d48 : #fda4af) : item.tone == "warn" ? (Theme.light ? #b45309 : #fcd34d) : Theme.text;
     height: lay.preferred-height;
     border-radius: 16px;
     border-width: 1px;
@@ -437,7 +437,7 @@ component SetItemView inherits Rectangle {
                     width: 48px;
                     height: 24px;
                     border-radius: 12px;
-                    background: item.on ? (focused ? #00000059 : Theme.accent) : #ffffff24;
+                    background: item.on ? (focused ? #00000059 : Theme.accent) : focused ? #ffffff40 : Theme.light ? #0f172a2e : #ffffff24;
                     Rectangle {
                         x: item.on ? 26px : 2px;
                         y: 2px;
@@ -451,8 +451,8 @@ component SetItemView inherits Rectangle {
             }
             if item.kind == "theme": HorizontalLayout {
                 spacing: 8px;
-                VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 7px; background: item.sw-a; border-width: 1px; border-color: #ffffff40; } }
-                VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 7px; background: item.sw-b; border-width: 1px; border-color: #ffffff40; } }
+                VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 7px; background: item.sw-a; border-width: 1px; border-color: Theme.light ? #0f172a33 : #ffffff40; } }
+                VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 7px; background: item.sw-b; border-width: 1px; border-color: Theme.light ? #0f172a33 : #ffffff40; } }
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
@@ -462,7 +462,7 @@ component SetItemView inherits Rectangle {
                         background: item.active ? #10b98133 : transparent;
                         border-width: item.active ? 1px : 0px;
                         border-color: #10b98166;
-                        bt := Text { text: item.badge; color: item.active && !focused ? #34d399 : fg; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        bt := Text { text: item.badge; color: item.active && !focused ? (Theme.light ? #059669 : #34d399) : fg; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }
@@ -471,7 +471,7 @@ component SetItemView inherits Rectangle {
         if item.kind == "slider": Rectangle {
             height: 10px;
             border-radius: 5px;
-            background: focused ? #00000047 : #ffffff1f;
+            background: focused ? #00000047 : Theme.light ? #0f172a1a : #ffffff1f;
             Rectangle {
                 x: 0;
                 width: parent.width * item.value / 100;
@@ -1010,7 +1010,7 @@ export component AppWindow inherits Window {
                     drop-shadow-color: hero-button == "play" || hero-button == "open" ? #10b98159 : hero-button == "playing" ? #f59e0b40 : #00000040;
                     property <color> fg: hero-button == "play" || hero-button == "open" ? #022c22
                         : hero-button == "playing" ? #020617
-                        : hero-button == "installing" ? #67e8f9 : Theme.text;
+                        : hero-button == "installing" ? (Theme.light ? #0e7490 : #67e8f9) : Theme.text;
                     if hero-progress >= 0: Rectangle {
                         x: 0;
                         width: parent.width * clamp(hero-progress, 0, 1);
@@ -1314,7 +1314,7 @@ export component AppWindow inherits Window {
                                     border-color: #10b98166;
                                     tog := Text {
                                         text: r.value;
-                                        color: r.on ? (i == props-sel ? #6ee7b7 : #10b981) : (i == props-sel ? #ffffff : Theme.text2);
+                                        color: r.on ? (i == props-sel ? #6ee7b7 : Theme.light ? #047857 : #10b981) : (i == props-sel ? #ffffff : Theme.text2);
                                         font-size: 13px;
                                         font-weight: 800;
                                         horizontal-alignment: center;

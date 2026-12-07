@@ -53,6 +53,8 @@ pub fn open(ui: &AppWindow) {
     let speed = cfg.get("speedLimitMb").and_then(Value::as_f64).unwrap_or(0.0);
     d.set_cfg_speed(if speed > 0.0 { format!("{speed}") } else { String::new() }.into());
     d.set_cfg_ge_notify(b(&cfg, "geNotify", true));
+    d.set_cfg_is_appimage(appupdate::appimage_path().is_some());
+    d.set_cfg_appimage_menu(b(&cfg, menuentry::SETTING, true));
     d.set_cfg_global_gm(b(&sys, "globalGamemode", true));
     d.set_cfg_global_mh(b(&sys, "globalMangohud", true));
     d.set_cfg_shader_index(if b(&cfg, "shaderAsync", true) { 0 } else { 1 });
@@ -115,6 +117,14 @@ pub fn action(ui: &AppWindow, action: &str) {
             save_key(ui, UI_KEY, "minimizeOnLaunch", json!(on));
         }
         "geNotify" => save_key(ui, UI_KEY, "geNotify", json!(d.get_cfg_ge_notify())),
+        "appimageMenu" => {
+            save_key(ui, UI_KEY, menuentry::SETTING, json!(d.get_cfg_appimage_menu()));
+            stores::bg(ui, menuentry::sync, |ui, res| {
+                if let Err(e) = res {
+                    dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2);
+                }
+            });
+        }
         "speed" => {
             let mb = d.get_cfg_speed().trim().replace(',', ".").parse::<f64>().unwrap_or(0.0).max(0.0);
             d.set_cfg_speed(if mb > 0.0 { format!("{mb}") } else { String::new() }.into());

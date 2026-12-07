@@ -44,11 +44,12 @@ export global Theme {
 
     // Culoarea etichetei sursei (getSourceBadgeClass din aplicație)
     public pure function source-color(tag: string) -> color {
-        if (tag == "STEAM") { return #38bdf8; }
-        if (tag == "EMULATOR") { return #fb923c; }
-        if (tag == "LUTRIS") { return #fbbf24; }
         if (tag == "EPIC" || tag == "HEROIC" || tag == "") { return accent; }
-        return #34d399;
+        // pe temele deschise: nuanțe închise, ca pe desktop (contrast pe fundal alb)
+        if (tag == "STEAM") { return light ? #0284c7 : #38bdf8; }
+        if (tag == "EMULATOR") { return light ? #c2410c : #fb923c; }
+        if (tag == "LUTRIS") { return light ? #b45309 : #fbbf24; }
+        return light ? #047857 : #34d399;
     }
 }
 

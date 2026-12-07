@@ -9,6 +9,7 @@ use nexusdeck_core::metadata;
 
 pub mod appupdate;
 mod cfg;
+pub mod menuentry;
 mod dash;
 mod deps;
 mod emus;
@@ -270,6 +271,19 @@ fn proton_badge(g: &Game) -> Option<(String, Color, Color, Color)> {
         "bronze" => (0xfffb923c, 0xe6431407, 0x66f97316),
         "borked" => (0xfff87171, 0xe6450a0a, 0x66ef4444),
         _ => return None,
+    };
+    // pe temele deschise: fundal pastel și text închis (ca etichetele de sursă)
+    let (fg, bg) = if LIGHT.with(|l| l.get()) {
+        match tier.as_str() {
+            "native" => (0xff047857, 0xf2d1fae5),
+            "platinum" => (0xff0e7490, 0xf2cffafe),
+            "gold" => (0xffb45309, 0xf2fef3c7),
+            "silver" => (0xff475569, 0xf2f1f5f9),
+            "bronze" => (0xffc2410c, 0xf2ffedd5),
+            _ => (0xffdc2626, 0xf2fee2e2),
+        }
+    } else {
+        (fg, bg)
     };
     Some((tier.to_uppercase(), hex(fg), hex(bg), hex(border)))
 }

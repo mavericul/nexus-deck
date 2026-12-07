@@ -565,6 +565,9 @@ export global Desk {
     in-out property <bool> cfg-start-bg;
     in-out property <string> cfg-speed;
     in-out property <bool> cfg-ge-notify;
+    // AppImage: „Adaugă în meniul de aplicații” (doar când rulează ca AppImage)
+    in property <bool> cfg-is-appimage;
+    in-out property <bool> cfg-appimage-menu;
     in-out property <int> cfg-lang-index;
     in-out property <bool> cfg-global-gm;
     in-out property <bool> cfg-global-mh;
@@ -971,15 +974,20 @@ component TinyBadge inherits Rectangle {
     in property <bool> clickable: false;
     // tooltip la hover (doar pentru badge-urile clickabile)
     in property <string> tip;
+    // pe cardurile înguste (font mare), al doilea badge se scurtează în loc să iasă din card
+    in property <length> max-w: 1000px;
     callback clicked();
     // py-0.5 + înălțimea rândului moștenită din body (24px) + chenarul
     height: 24 * Theme.fpx + 6px;
-    width: tb.preferred-width + 14px;
+    width: min(tb.preferred-width + 14px, max(max-w, 24px));
     border-radius: 6px;
     background: bg;
     border-width: 1px;
     border-color: stroke;
     tb := Text {
+        x: 7px;
+        width: parent.width - 14px;
+        overflow: elide;
         text: root.text;
         color: fg;
         font-size: 9 * Theme.fpx;
@@ -1050,6 +1058,9 @@ component GridCard inherits Rectangle {
     clip: true;
     property <bool> dim: !card.installed && card.status != "installing";
     property <bool> hover: ta.has-hover;
+    // locul pentru tag-uri în rândul de jos: lățimea fără padding, textul (min 40px) și „+N”
+    property <length> tag-room: root.width - 28px - 44px - (card.tags.length > 1 ? 22 * Theme.fpx : 0px);
+    property <int> tags-shown: tag-room >= 100px ? 2 : tag-room >= 44px ? 1 : 0;
     opacity: dim && !hover ? 0.6 : 1;
     animate opacity { duration: 300ms; }
 
@@ -1080,9 +1091,20 @@ component GridCard inherits Rectangle {
         if !card.has-cover: VerticalLayout {
             alignment: center;
             padding: 16px;
+            // loc pentru badge-urile de jos, ca titlul lung să nu treacă peste ele
+            padding-bottom: 24 * Theme.fpx + 22px;
             spacing: 8px;
             HorizontalLayout { alignment: center; Icon { source: @image-url("icons/gamepad-2.svg"); tint: Theme.text2.with-alpha(0.45); size: 40px; } }
-            Text { font-family: Theme.display-font; text: card.title; color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+            Rectangle {
+                // cât încape deasupra badge-urilor; restul se taie cu „…”
+                property <length> room: max(0px, cover-h - 40px - 8px - 16px - 24 * Theme.fpx - 22px);
+                height: min(ph.preferred-height, room - mod(room, 15 * Theme.fpx));
+                clip: true;
+                // sub overlay-ul de hover (Play / Details) nu se mai vede
+                opacity: hover ? 0 : 1;
+                animate opacity { duration: 150ms; }
+                ph := Text { width: parent.width; height: parent.height; font-family: Theme.display-font; text: card.title; color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
+            }
         }
         if card.status != "installing": HorizontalLayout {
             x: 10px;
@@ -1093,8 +1115,8 @@ component GridCard inherits Rectangle {
             alignment: start;
             opacity: hover ? 0 : 1;
             animate opacity { duration: 150ms; }
-            TinyBadge { text: card.badge; fg: card.badge-fg; }
-            if card.tier != "": TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; clickable: true; clicked => { Desk.open-protondb(card.id); } }
+            src-badge := TinyBadge { text: card.badge; fg: card.badge-fg; max-w: root.width - 22px; }
+            if card.tier != "": TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; clickable: true; max-w: root.width - 22px - src-badge.width - 6px; clicked => { Desk.open-protondb(card.id); } }
         }
         // Starea neobișnuită, sus-stânga (pornește / rulează / neinstalat / update)
         if card.status != "" && card.status != "installing": Rectangle {
@@ -1319,17 +1341,17 @@ component GridCard inherits Rectangle {
             Text { text: card.meta; color: Theme.text2; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; min-width: 40px; }
             for tag[ti] in card.tags: VerticalLayout {
               alignment: end;
-              // cel mult două, restul ca „+N”
-              if ti < 2: Rectangle {
+              // cel mult două (câte încap lângă text), restul ca „+N”
+              if ti < tags-shown: Rectangle {
                 height: 16 * Theme.fpx + 6px;
-                width: min(tt.preferred-width + 14px, 96px);
+                width: min(tt.preferred-width + 14px, 96px, tag-room / max(tags-shown, 1) - 4px);
                 border-radius: 4px;
                 background: (Theme.light ? #fce7f3 : #500724cc);
                 border-width: 1px;
                 border-color: #be185d80;
                 tt := Text { text: tag; color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
               }
-              if ti == 2: Text { text: "+" + (card.tags.length - 2); color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; font-weight: 700; height: 16 * Theme.fpx + 6px; vertical-alignment: center; }
+              if ti == tags-shown: Text { text: "+" + (card.tags.length - tags-shown); color: (Theme.light ? #be185d : #f9a8d4); font-size: 9 * Theme.fpx; font-weight: 700; height: 16 * Theme.fpx + 6px; vertical-alignment: center; }
             }
         }
     }
@@ -1591,7 +1613,7 @@ component SectionHeader inherits Rectangle {
             Icon {
                 size: 20px;
                 source: sec.kind == 1 ? @image-url("icons/download-cloud.svg") : sec.kind == 2 ? @image-url("icons/cloud.svg") : sec.kind == 4 ? @image-url("icons/folder-plus.svg") : @image-url("icons/joystick.svg");
-                tint: sec.kind == 1 ? #34d399 : sec.kind == 2 || sec.kind == 4 ? Theme.text2 : Theme.accent;
+                tint: sec.kind == 1 ? (Theme.light ? #059669 : #34d399) : sec.kind == 2 || sec.kind == 4 ? Theme.text2 : Theme.accent;
             }
         }
         Text { font-family: Theme.display-font; text: sec.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 900; letter-spacing: 1.2px; vertical-alignment: center; }
@@ -2613,7 +2635,8 @@ export component DesktopView inherits Rectangle {
                     alignment: center;
                     // flex-1 max-w-md
                     preferred-width: 448px;
-                    min-width: 160px;
+                    // se poate strânge mult: la fontul mare și fereastra îngustă, butoanele din dreapta au loc
+                    min-width: 90px;
                     Rectangle {
                         height: 34px;
                         border-radius: 17px;
@@ -2879,7 +2902,7 @@ export component DesktopView inherits Rectangle {
                                 width: 18px;
                                 opacity: tta.has-hover || eta.has-hover || dta.has-hover ? 1 : 0;
                                 eta := TouchArea { mouse-cursor: pointer; clicked => { Desk.tag-action("rename", tag.name); } }
-                                Icon { source: @image-url("icons/pencil.svg"); tint: eta.has-hover ? #a5b4fc : Theme.text2; size: 12px; }
+                                Icon { source: @image-url("icons/pencil.svg"); tint: eta.has-hover ? Theme.accent : Theme.text2; size: 12px; }
                             }
                             Rectangle {
                                 width: 18px;
@@ -3357,8 +3380,8 @@ export component DesktopView inherits Rectangle {
                                     padding-left: 28px;
                                     padding-right: 28px;
                                     spacing: 10px;
-                                    VerticalLayout { alignment: center; Spinner { size: 16px; tint: #67e8f9; } }
-                                    Text { text: Desk.p-action-label; color: #67e8f9; font-size: 14 * Theme.fpx; font-weight: 900; vertical-alignment: center; }
+                                    VerticalLayout { alignment: center; Spinner { size: 16px; tint: (Theme.light ? #0e7490 : #67e8f9); } }
+                                    Text { text: Desk.p-action-label; color: (Theme.light ? #0e7490 : #67e8f9); font-size: 14 * Theme.fpx; font-weight: 900; vertical-alignment: center; }
                                 }
                             }
                             if Desk.p-action != "installing": DButton {
@@ -3579,7 +3602,7 @@ export component DesktopView inherits Rectangle {
                                                 text: Desk.t("backup_restore_btn");
                                                 font-size: 11 * Theme.fpx;
                                                 weight: 700;
-                                                fg: #6ee7b7;
+                                                fg: (Theme.light ? #047857 : #6ee7b7);
                                                 fill: #10b98126;
                                                 fill-hover: #10b9814d;
                                                 stroke: #10b98166;
@@ -4232,8 +4255,8 @@ export component DesktopView inherits Rectangle {
                                             alignment: center;
                                             HorizontalLayout {
                                                 spacing: 6px;
-                                                TinyButton { text: Desk.t("backup_restore_btn"); c: #10b981; fg: #6ee7b7; clicked => { Desk.gm-backup("restore", b.id); } }
-                                                TinyButton { text: Desk.t("backup_delete_btn"); c: #ef4444; fg: #f87171; clicked => { Desk.gm-backup("delete", b.id); } }
+                                                TinyButton { text: Desk.t("backup_restore_btn"); c: #10b981; fg: (Theme.light ? #047857 : #6ee7b7); clicked => { Desk.gm-backup("restore", b.id); } }
+                                                TinyButton { text: Desk.t("backup_delete_btn"); c: #ef4444; fg: (Theme.light ? #dc2626 : #f87171); clicked => { Desk.gm-backup("delete", b.id); } }
                                             }
                                         }
                                     }
@@ -4952,7 +4975,7 @@ export component DesktopView inherits Rectangle {
                     }
                     HorizontalLayout {
                         Text { text: Desk.t("modal.epic_inst.avail_space"); color: eim.muted; font-size: 12 * Theme.fpx; horizontal-stretch: 1; }
-                        Text { text: Desk.ei-avail; color: Desk.ei-enough ? #34d399 : #f87171; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 700; }
+                        Text { text: Desk.ei-avail; color: Desk.ei-enough ? (Theme.light ? #059669 : #34d399) : (Theme.light ? #dc2626 : #f87171); font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 700; }
                     }
                     if !Desk.ei-enough: Text { text: Desk.t("modal.epic_inst.no_space"); color: (Theme.light ? #dc2626 : #f87171); font-size: 11 * Theme.fpx; font-weight: 600; wrap: word-wrap; }
                 }
@@ -5747,6 +5770,7 @@ export component DesktopView inherits Rectangle {
                         CfgCheck { title: Desk.t("modal.cfg.min_launch"); desc: Desk.t("modal.cfg.min_launch_desc"); checked <=> Desk.cfg-min-launch; toggled => { Desk.cfg-action("minimizeOnLaunch"); } }
                         CfgCheck { title: Desk.t("modal.cfg.close_tray"); desc: Desk.t("modal.cfg.close_tray_desc"); checked <=> Desk.cfg-close-tray; }
                         CfgCheck { title: Desk.t("modal.cfg.start_bg"); desc: Desk.t("modal.cfg.start_bg_desc"); checked <=> Desk.cfg-start-bg; }
+                        if Desk.cfg-is-appimage: CfgCheck { title: Desk.t("modal.cfg.appimage_menu"); desc: Desk.t("modal.cfg.appimage_menu_desc"); checked <=> Desk.cfg-appimage-menu; toggled => { Desk.cfg-action("appimageMenu"); } }
                         CfgRow {
                             title: Desk.t("modal.cfg.speed_limit");
                             desc: Desk.t("modal.cfg.speed_limit_desc");
