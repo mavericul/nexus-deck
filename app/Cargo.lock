@@ -3306,7 +3306,7 @@ dependencies = [
 
 [[package]]
 name = "nexusdeck"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
@@ -4903,6 +4903,7 @@ dependencies = [
  "const-field-offset",
  "i-slint-backend-linuxkms",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",

@@ -2393,8 +2393,17 @@ fn apply_pad_layout(ui: &AppWindow, name: &str, vendor: Option<u16>) -> &'static
     layout
 }
 
+/// Controller-ul comandă aplicația doar cât fereastra e la vedere și are focusul (ca Gamepad API
+/// în browser): cu un joc pornit în prim-plan, A nu trebuie să ajungă la Big Picture
+fn window_active(ui: &AppWindow) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    let win = ui.window();
+    win.is_visible() && !win.is_minimized() && win.with_winit_window(|w| w.has_focus()).unwrap_or(true)
+}
+
 fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
     use gilrs::{Axis, Button, EventType};
+    let active = window_active(ui);
     while let Some(ev) = gilrs.next_event() {
         if rep.layout.is_empty() || matches!(ev.event, EventType::Connected) {
             let pad = gilrs.gamepad(ev.id);
@@ -2410,6 +2419,10 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
                 toast(ui, &trv("toast.controller_connected", &[("id", &name)]));
             }
             _ => {}
+        }
+        // Fereastra în fundal: evenimentele se consumă fără efect (nu rămân în coadă)
+        if !active {
+            continue;
         }
         // În vederea desktop controller-ul nu navighează (ca în aplicație); doar Start / Options
         // deschide Big Picture, cât timp fereastra e la vedere și nu rulează niciun joc
@@ -2438,6 +2451,10 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             EventType::ButtonPressed(Button::RightTrigger, _) => on_tab(ui, 1),
             _ => {}
         }
+    }
+    if !active {
+        rep.dir = (0, 0);
+        return;
     }
     let mut dir = (0, 0);
     for (_, pad) in gilrs.gamepads() {
@@ -2491,6 +2508,10 @@ fn system_mono_font() -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+thread_local! {
+    static PATTERN_KEY: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
 fn apply_theme(ui: &AppWindow, c: &ui_settings::ThemeColors) {
     let th = ui.global::<Theme>();
     let mode_changed = th.get_light() != c.light;
@@ -2507,12 +2528,17 @@ fn apply_theme(ui: &AppWindow, c: &ui_settings::ThemeColors) {
     th.set_logo1(parse_color(&c.logo[0]));
     th.set_logo2(parse_color(&c.logo[1]));
     th.set_logo3(parse_color(&c.logo[2]));
-    match pattern::image(&c.pattern, &c.accent2, &c.glow, &c.pattern_icons) {
-        Some(img) => {
-            th.set_pattern(img);
-            th.set_has_pattern(true);
+    // Imaginea pattern-ului se reface doar când se schimbă: o imagine nouă la fiecare apel
+    // reface și captura pentru blur, care scoate focusul din câmpurile ferestrei deschise
+    let key = format!("{}|{}|{}|{}", c.pattern, c.accent2, c.glow, c.pattern_icons.join(","));
+    if PATTERN_KEY.with(|k| k.replace(key.clone())) != key {
+        match pattern::image(&c.pattern, &c.accent2, &c.glow, &c.pattern_icons) {
+            Some(img) => {
+                th.set_pattern(img);
+                th.set_has_pattern(true);
+            }
+            None => th.set_has_pattern(false),
         }
-        None => th.set_has_pattern(false),
     }
     // Culorile badge-urilor (sursă, ProtonDB) depind de temă deschisă / închisă: lista se reface
     // după apelul curent, ca să nu se suprapună cu un with_state deja deschis

@@ -1,6 +1,6 @@
 [package]
 name = "nexusdeck"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 description = "NexusDeck: launcher de jocuri pentru Linux cu interfață nativă (Slint), fără WebView"
 license = "MIT"
@@ -10,7 +10,7 @@ publish = false
 [workspace]
 
 [dependencies]
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
 gilrs = "0.11"
 ureq = "3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

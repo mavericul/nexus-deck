@@ -611,9 +611,14 @@ pub fn action(ui: &AppWindow, action: &str) {
             render_gallery(ui);
             dtoast(ui, &t("toast.theme_deleted"), 0);
         }
+        // Numele nu schimbă culorile: nu se reaplică tema (ar reface captura pentru blur și
+        // câmpul ar pierde focusul după fiecare literă), se actualizează doar previzualizarea
         "name" => {
-            with_state(|st| st.desk.tc.name = d.get_tc_name().to_string());
-            changed(ui);
+            with_state(|st| {
+                st.desk.tc.name = d.get_tc_name().to_string();
+                st.desk.tc.dirty = true;
+            });
+            push_studio(ui);
         }
         "mode" => {
             with_state(|st| st.desk.tc.light = arg == "1");
