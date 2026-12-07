@@ -21,7 +21,7 @@ fn check() -> Option<DependenciesCheckResult> {
 
 /// La pornire, în vederea desktop: doar dacă lipsește ceva și nu s-a cerut să nu mai apară
 pub fn startup(ui: &AppWindow) {
-    if cfg!(windows) || crate::ui_settings::load().get(SKIP_KEY) == Some("true") {
+    if crate::win_ui() || crate::ui_settings::load().get(SKIP_KEY) == Some("true") {
         return;
     }
     let weak = ui.as_weak();

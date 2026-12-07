@@ -259,7 +259,7 @@ fn source_color(tag: &str, accent: Color) -> Color {
 
 /// getProtonDbBadgeHtml: (text, fg, bg, border)
 fn proton_badge(g: &Game) -> Option<(String, Color, Color, Color)> {
-    if cfg!(windows) || !matches!(source_tag(g), "STEAM" | "EPIC" | "GOG") {
+    if crate::win_ui() || !matches!(source_tag(g), "STEAM" | "EPIC" | "GOG") {
         return None;
     }
     let tier = g.protondb_tier.as_deref().unwrap_or("").to_lowercase();
@@ -734,10 +734,10 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     if !is_emulated(&g) {
         chips.push(DChip { text: state.runner_label(&g).into(), kind: 3, ..Default::default() });
     }
-    if g.use_gamemode && !cfg!(windows) {
+    if g.use_gamemode && !crate::win_ui() {
         chips.push(DChip { text: "GameMode".into(), ..Default::default() });
     }
-    if g.use_mangohud && !cfg!(windows) {
+    if g.use_mangohud && !crate::win_ui() {
         chips.push(DChip { text: "MangoHud".into(), ..Default::default() });
     }
     for tag in g.tags.iter().flatten() {
@@ -1003,7 +1003,7 @@ fn open_folder(ui: &AppWindow) {
     };
     match dir.filter(|d| d.is_dir()) {
         Some(d) => {
-            let _ = std::process::Command::new("xdg-open").arg(d).spawn();
+            let _ = crate::opener().arg(d).spawn();
         }
         // Fără folder pe disc: aceeași căutare ca „Răsfoiește fișierele” (prefixul, folderul jocului)
         None => browse_files(ui, &g),
@@ -1172,13 +1172,13 @@ pub fn wire(ui: &AppWindow) {
     on!(on_about_open, |_ui| {
         let url = with_state(|s| s.desk.page.as_ref().and_then(|id| s.desk.about.get(id).cloned().flatten()).map(|i| i.url)).flatten();
         if let Some(url) = url.filter(|u| u.starts_with("http")) {
-            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+            let _ = crate::opener().arg(url).spawn();
         }
     });
     on!(on_open_protondb, |_ui, id| {
         let app = with_state(|s| s.game(&id).and_then(|g| g.steam_id())).flatten();
         if let Some(app) = app {
-            if let Ok(mut c) = std::process::Command::new("xdg-open").arg(format!("https://www.protondb.com/app/{app}")).spawn() {
+            if let Ok(mut c) = crate::opener().arg(format!("https://www.protondb.com/app/{app}")).spawn() {
                 std::thread::spawn(move || c.wait());
             }
         }
@@ -1199,7 +1199,7 @@ pub fn wire(ui: &AppWindow) {
     // open_rom_folder: creează folderul sistemului dacă lipsește și îl deschide
     on!(on_open_rom_folder, |ui, id| {
         let res = nexusdeck_core::emulation::ensure_system_folder(&id).and_then(|folder| {
-            std::process::Command::new("xdg-open")
+            crate::opener()
                 .arg(&folder)
                 .spawn()
                 .map(|mut c| {
@@ -1303,7 +1303,7 @@ fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
     d.set_ctx_shortcut(can_shortcut);
     d.set_ctx_steam(can_shortcut && !g.id.starts_with("steam_"));
     // Jocurile emulate rulează nativ (emulatorul), fără prefix Wine
-    d.set_ctx_wine(!cfg!(windows) && tag != "STEAM" && tag != "NATIVE" && !is_emulated(&g));
+    d.set_ctx_wine(!crate::win_ui() && tag != "STEAM" && tag != "NATIVE" && !is_emulated(&g));
     d.set_ctx_x(x);
     d.set_ctx_y(y);
     d.set_ctx_open(true);
@@ -1668,7 +1668,7 @@ fn modal_action(ui: &AppWindow, action: &str) {
         }
         "log-open" => {
             if let Some(path) = with_state(|s| s.desk.log_path.clone()).flatten() {
-                let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+                let _ = crate::opener().arg(path).spawn();
             }
         }
         "prefix-browse" => {

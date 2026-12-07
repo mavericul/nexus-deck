@@ -76,7 +76,7 @@ pub fn login_action(ui: &AppWindow, action: &str) {
     let epic = d.get_login_store() == "epic";
     match action {
         "open" => {
-            let _ = std::process::Command::new("xdg-open").arg(if epic { EPIC_AUTH_URL } else { GOG_AUTH_URL }).spawn();
+            let _ = crate::opener().arg(if epic { EPIC_AUTH_URL } else { GOG_AUTH_URL }).spawn();
         }
         "submit" => {
             let code = d.get_login_code().trim().to_string();

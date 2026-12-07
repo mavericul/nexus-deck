@@ -58,6 +58,28 @@ pub fn start(ui: &AppWindow, start_hidden_allowed: bool) -> bool {
 
 /// „Pornește în fundal” înseamnă și pornirea odată cu sesiunea: ~/.config/autostart/nexusdeck.desktop
 /// (XDG autostart, îl citesc KDE, GNOME etc.). Exec e binarul care rulează acum.
+#[cfg(windows)]
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    // Pe Windows: HKCU\...\Run (pornirea odată cu sesiunea), prin reg.exe
+    use std::os::windows::process::CommandExt;
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new("reg");
+    if on {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        cmd.args(["add", KEY, "/v", "NexusDeck", "/t", "REG_SZ", "/f", "/d"]).arg(format!("\"{}\" --background", exe.display()));
+    } else {
+        cmd.args(["delete", KEY, "/v", "NexusDeck", "/f"]);
+    }
+    let out = cmd.creation_flags(NO_WINDOW).output().map_err(|e| e.to_string())?;
+    // ștergerea unei valori care nu există nu e o eroare
+    if on && !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
 pub fn set_autostart(on: bool) -> Result<(), String> {
     let Some(dir) = dirs::config_dir().map(|d| d.join("autostart")) else { return Ok(()) };
     let path = dir.join("nexusdeck.desktop");
@@ -203,7 +225,95 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+// Pe Windows, tray-icon merge pe firul principal: bucla de evenimente a ferestrei (winit) primește
+// și mesajele iconiței, deci nu e nevoie de un fir separat
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use std::cell::RefCell;
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+    thread_local! {
+        static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+        static LAST: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn available() -> bool {
+        TRAY.with(|t| t.borrow().is_some())
+    }
+
+    fn build_menu(list: &[(String, String)]) -> Menu {
+        let menu = Menu::new();
+        let quick = Submenu::new("Quick Launch", true);
+        if list.is_empty() {
+            let _ = quick.append(&MenuItem::with_id("tray_empty", "No installed games", false, None));
+        }
+        for (id, title) in list {
+            let _ = quick.append(&MenuItem::with_id(format!("quick_launch:{id}"), title, true, None));
+        }
+        let _ = menu.append(&MenuItem::with_id("tray_show", "Open NexusDeck", true, None));
+        let _ = menu.append(&quick);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&MenuItem::with_id("tray_quit", "Quit NexusDeck", true, None));
+        menu
+    }
+
+    fn icon() -> Option<tray_icon::Icon> {
+        let img = image::load_from_memory(include_bytes!("../assets/icons/64x64.png")).ok()?.to_rgba8();
+        let (w, h) = img.dimensions();
+        tray_icon::Icon::from_rgba(img.into_raw(), w, h).ok()
+    }
+
+    pub fn start(ui: &AppWindow, list: Vec<(String, String)>) {
+        let weak = ui.as_weak();
+        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+            let id = e.id().0.clone();
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    handle(&ui, &id);
+                }
+            });
+        }));
+        let weak = ui.as_weak();
+        TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        instance::show_window(&ui);
+                    }
+                });
+            }
+        }));
+        let mut b = TrayIconBuilder::new().with_menu(Box::new(build_menu(&list))).with_tooltip("NexusDeck Game Launcher").with_menu_on_left_click(false);
+        if let Some(i) = icon() {
+            b = b.with_icon(i);
+        }
+        match b.build() {
+            Ok(t) => TRAY.with(|c| *c.borrow_mut() = Some(t)),
+            // Ca în aplicație: fără tray, închiderea ferestrei oprește programul
+            Err(e) => eprintln!("[nexusdeck] tray indisponibil: {e}"),
+        }
+        LAST.with(|l| *l.borrow_mut() = list);
+    }
+
+    /// Meniul se reface doar dacă intrările s-au schimbat (apply_tray_entries)
+    pub fn update(list: Vec<(String, String)>) {
+        if LAST.with(|l| *l.borrow() == list) {
+            return;
+        }
+        TRAY.with(|t| {
+            if let Some(t) = t.borrow().as_ref() {
+                t.set_menu(Some(Box::new(build_menu(&list))));
+            }
+        });
+        LAST.with(|l| *l.borrow_mut() = list);
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 mod imp {
     use super::*;
     pub fn available() -> bool {

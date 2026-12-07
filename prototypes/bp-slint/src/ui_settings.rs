@@ -354,6 +354,13 @@ impl I18n {
     }
 
     pub fn t(&self, key: &str) -> String {
+        // Pe Windows, varianta „_win” a textului, unde există (data-i18n-win din aplicație)
+        if crate::win_ui() {
+            let win = format!("{key}_win");
+            if let Some(v) = self.lang.get(&win).or_else(|| self.en.get(&win)) {
+                return v.clone();
+            }
+        }
         self.lang.get(key).or_else(|| self.en.get(key)).cloned().unwrap_or_else(|| key.to_string())
     }
 

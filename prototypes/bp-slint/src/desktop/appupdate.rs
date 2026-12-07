@@ -260,7 +260,7 @@ pub fn open_page(url: &str) {
     }
     let url = url.to_string();
     std::thread::spawn(move || {
-        if let Ok(mut c) = std::process::Command::new("xdg-open").arg(&url).spawn() {
+        if let Ok(mut c) = crate::opener().arg(&url).spawn() {
             let _ = c.wait();
         }
     });
@@ -315,8 +315,11 @@ fn download_and_replace(url: &str, sha_url: &str, target: &Path, progress: impl 
         if got != expected {
             return Err("SHA-256 mismatch".into());
         }
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        }
         std::fs::rename(&tmp, target).map_err(|e| format!("{}: {e}", target.display()))
     })();
     if res.is_err() {

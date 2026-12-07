@@ -46,7 +46,7 @@ pub fn open(ui: &AppWindow) {
     reload(ui, move |ui| {
         if !busy {
             let flatpak = with_state(|s| s.emu.as_ref().map(|o| o.flatpak_available)).flatten().unwrap_or(true);
-            status(ui, &if flatpak { String::new() } else { t("emu.flatpak_missing") });
+            status(ui, &if flatpak || crate::win_ui() { String::new() } else { t("emu.flatpak_missing") });
         }
     });
 }
@@ -102,6 +102,9 @@ pub fn render(ui: &AppWindow) {
         let chip = if let Some(e) = inst {
             let kind = if e.manual { format!("{} · {}", kind_label(&e.kind), t("emu.manual_path")) } else { kind_label(&e.kind).to_string() };
             EmuChip { id: id.into(), label: format!("{name} · {kind}").into(), state: 0, manual: e.manual, enabled: true }
+        } else if crate::win_ui() {
+            // Pe Windows nu există Flathub: emulatorul e doar „negăsit”, cu alegerea manuală alături
+            EmuChip { id: id.into(), label: format!("{name} · {}", t("emu.not_found")).into(), state: 1, manual: false, enabled: true }
         } else if !ov.installable.contains(id) {
             EmuChip { id: id.into(), label: format!("{name} · {}", t("emu.manual")).into(), state: 1, manual: false, enabled: true }
         } else {

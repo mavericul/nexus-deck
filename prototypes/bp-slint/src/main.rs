@@ -7,6 +7,9 @@
 // Rulare:  cargo run --release                     (ecran complet)
 //          cargo run --release -- --windowed
 //          cargo run --release -- --theme cyber-crimson --lang ro
+// Pe Windows: aplicație cu fereastră, fără consola neagră alături
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 slint::include_modules!();
 
 mod backdrop;
@@ -132,6 +135,18 @@ fn usable_art(u: &str) -> bool {
 
 fn cover_of(g: &Game) -> Option<String> {
     g.cover_url.clone().filter(|u| usable_art(u))
+}
+
+/// Interfața de Windows: fără opțiunile care țin doar de Linux (Wine/Proton, GameMode, MangoHud,
+/// Flatpak...). NEXUSDECK_WINDOWS_UI o arată și pe Linux, pentru verificarea aspectului.
+pub fn win_ui() -> bool {
+    cfg!(windows) || std::env::var_os("NEXUSDECK_WINDOWS_UI").is_some()
+}
+
+/// Deschide un link, un folder sau un URI (steam://) cu aplicația implicită a sistemului:
+/// xdg-open pe Linux, explorer pe Windows
+pub fn opener() -> std::process::Command {
+    std::process::Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" })
 }
 
 /// Artwork-ul mare pentru fundal: bannerul, apoi eroul Steam, apoi coperta
@@ -542,7 +557,7 @@ impl State {
         let p = g.runner_path.as_str();
         if p == "steam" {
             self.tr.t("runner.steam")
-        } else if cfg!(windows) || p == "native" {
+        } else if win_ui() || p == "native" {
             self.tr.t("runner.native")
         } else if p.is_empty() || p == "/usr/bin/wine" {
             "System Wine".into()
@@ -879,7 +894,7 @@ fn update_hero(ui: &AppWindow, state: &mut State) {
                     chips.push(tr.tv("game.played_when", &[("when", &relative_time(last, &state.lang, tr))]));
                 }
                 if let Some(t) = g.protondb_tier.as_deref().map(str::to_lowercase).filter(|t| !t.is_empty() && t != "none" && t != "pending") {
-                    if !cfg!(windows) {
+                    if !win_ui() {
                         chips.push(format!("ProtonDB {}{}", t[..1].to_uppercase(), &t[1..]));
                     }
                 }
@@ -1256,7 +1271,7 @@ fn install(ui: &AppWindow, id: &str) {
     let tag = source_tag(&g);
     if tag == "STEAM" || g.id.starts_with("steam_") {
         let app_id = g.steam_id().unwrap_or_else(|| g.id.trim_start_matches("steam_").to_string());
-        let ok = std::process::Command::new("xdg-open").arg(format!("steam://install/{app_id}")).spawn().is_ok();
+        let ok = crate::opener().arg(format!("steam://install/{app_id}")).spawn().is_ok();
         toast(ui, &if ok { trv("toast.steam_installing", &[("title", &g.title)]) } else { trv("toast.error_generic", &[("err", "xdg-open")]) });
         if ok {
             installs::watch_steam(ui, &g.id, &app_id);
@@ -1905,7 +1920,7 @@ fn prop_rows(s: &State) -> Vec<(&'static str, PropRow)> {
             let core_text = if d.core.is_empty() { s.tr.tv("emu.default_option", &[("name", &first_core)]) } else { d.core.clone() };
             rows.push(cycle("core", t("emu.core"), core_text));
         }
-        if !cfg!(windows) {
+        if !win_ui() {
             rows.push(toggle("use_gamemode", t("modal.game.gamemode"), d.use_gamemode));
             rows.push(toggle("use_mangohud", t("modal.game.mangohud"), d.use_mangohud));
         }
@@ -1932,7 +1947,7 @@ fn prop_rows(s: &State) -> Vec<(&'static str, PropRow)> {
         save,
     ];
     // Pe Windows jocurile rulează nativ: runner-ul și ajustările Wine nu au sens
-    if cfg!(windows) {
+    if win_ui() {
         rows.retain(|(k, _)| *k == "launch_args" || *k == "save");
     }
     rows
@@ -2550,6 +2565,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     desktop::set_translations(&lang);
     let ui = AppWindow::new()?;
+    ui.global::<Theme>().set_windows(win_ui());
     ui.set_fullscreen_mode(start_bp && !windowed);
     ui.global::<Desk>().set_active(!start_bp);
     desktop::wire(&ui);

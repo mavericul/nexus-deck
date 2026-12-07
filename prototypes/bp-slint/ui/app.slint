@@ -619,7 +619,13 @@ export component AppWindow inherits Window {
     in property <int> settings-sel;
     in property <[SetItem]> settings-items;
     in property <string> hint-adjust: "ADJUST";
-    property <[image]> settings-icons: [
+    // Pe Windows nu există fila Rețea (Wi-Fi / Bluetooth prin nmcli / rfkill)
+    property <[image]> settings-icons: Theme.windows ? [
+        @image-url("icons/zap.svg"),
+        @image-url("icons/cpu.svg"),
+        @image-url("icons/palette.svg"),
+        @image-url("icons/power.svg"),
+    ] : [
         @image-url("icons/zap.svg"),
         @image-url("icons/wifi.svg"),
         @image-url("icons/cpu.svg"),

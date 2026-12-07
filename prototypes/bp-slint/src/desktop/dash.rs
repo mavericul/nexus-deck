@@ -413,12 +413,21 @@ fn render_storage(ui: &AppWindow) {
     let max = rows.iter().map(|x| x.1 + x.2).max().unwrap_or(0).max(1) as f32;
 
     let tile = |k: &str, v: u64| DStat { label: t(k).to_uppercase().into(), value: fmt_bytes(v).into(), sub: "".into(), range: 0 };
-    d.set_dash_tiles(ModelRc::new(VecModel::from(vec![
-        tile("dash.games_size", games_total),
-        tile("dash.prefixes_size", prefix_total),
-        tile("dash.runners_size", runners_total),
-        tile("dash.reclaimable", reclaim),
-    ])));
+    // Pe Windows nu există prefixe Wine și runneri: doar jocurile
+    let win = crate::win_ui();
+    d.set_dash_tiles(ModelRc::new(VecModel::from(if win {
+        vec![
+            tile("dash.games_size", games_total),
+            DStat { label: t("dash.games_measured").to_uppercase().into(), value: rows.len().to_string().into(), sub: "".into(), range: 0 },
+        ]
+    } else {
+        vec![
+            tile("dash.games_size", games_total),
+            tile("dash.prefixes_size", prefix_total),
+            tile("dash.runners_size", runners_total),
+            tile("dash.reclaimable", reclaim),
+        ]
+    })));
     let disk: Vec<DDiskRow> = rows
         .iter()
         .take(25)
@@ -448,6 +457,11 @@ fn render_storage(ui: &AppWindow) {
     };
     let none = |_: &CleanupItem| String::new();
     let mut secs = Vec::new();
+    if win {
+        d.set_dash_secs(ModelRc::new(VecModel::from(secs)));
+        d.set_dash_no_installs(rows.is_empty());
+        return;
+    }
     if !r.runners.is_empty() {
         secs.push(DSec { title: t("dash.runners").into(), total: "".into(), hint: t("dash.runners_hint").into(), empty: "".into(), items: items(&r.runners, "runner", &none) });
     }

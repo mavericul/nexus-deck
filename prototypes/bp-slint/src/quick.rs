@@ -16,6 +16,14 @@ const SET_TABS: [(&str, &str); 5] = [
     ("power", "bp.settings.tab.power"),
 ];
 
+/// Filele afișate: pe Windows fără Rețea (Wi-Fi / Bluetooth se controlează prin nmcli / rfkill)
+fn set_tabs() -> Vec<(&'static str, &'static str)> {
+    SET_TABS.iter().copied().filter(|(id, _)| !(crate::win_ui() && *id == "network")).collect()
+}
+
+/// Rândurile care țin doar de Linux (BP_LINUX_ONLY_ITEMS din aplicație)
+const LINUX_ONLY: [&str; 8] = ["brightness", "volume", "mute_audio", "global_mangohud", "global_gamemode", "wifi_toggle", "bt_toggle", "check_dependencies"];
+
 #[derive(Default)]
 pub struct QuickState {
     pub volume: u8,
@@ -58,6 +66,14 @@ fn item(kind: &str, label: String, sub: String) -> SetItem {
 }
 
 fn items(s: &State) -> Vec<(String, SetItem)> {
+    let mut v = all_items(s);
+    if crate::win_ui() {
+        v.retain(|(id, _)| !LINUX_ONLY.contains(&id.as_str()));
+    }
+    v
+}
+
+fn all_items(s: &State) -> Vec<(String, SetItem)> {
     let t = |k: &str| s.tr.t(k);
     let q = &s.quick;
     let Some(d) = s.drawer.as_ref() else { return Vec::new() };
@@ -74,7 +90,7 @@ fn items(s: &State) -> Vec<(String, SetItem)> {
         }
         (id.to_string(), it)
     };
-    match SET_TABS[d.tab].0 {
+    match set_tabs()[d.tab].0 {
         "quick" => {
             let mut v = Vec::new();
             if q.has_brightness {
@@ -184,7 +200,7 @@ pub fn render(ui: &AppWindow) {
         ui.set_settings_items(ModelRc::from(Rc::new(VecModel::from(list))));
         ui.set_settings_tab(tab as i32);
         ui.set_settings_sel(sel as i32);
-        ui.set_settings_tab_label(s.tr.t(SET_TABS[tab].1).to_uppercase().into());
+        ui.set_settings_tab_label(s.tr.t(set_tabs()[tab].1).to_uppercase().into());
         ui.set_settings_open(true);
     });
 }
@@ -275,7 +291,7 @@ pub fn nav(ui: &AppWindow, dx: i32, dy: i32) {
 pub fn switch_tab(ui: &AppWindow, dir: i32) {
     with_state(|s| {
         if let Some(d) = s.drawer.as_mut() {
-            d.tab = (d.tab as i32 + dir).rem_euclid(SET_TABS.len() as i32) as usize;
+            d.tab = (d.tab as i32 + dir).rem_euclid(set_tabs().len() as i32) as usize;
             d.sel = 0;
             d.armed = None;
         }
@@ -287,7 +303,7 @@ pub fn switch_tab(ui: &AppWindow, dir: i32) {
 pub fn tab_clicked(ui: &AppWindow, tab: usize) {
     with_state(|s| {
         if let Some(d) = s.drawer.as_mut() {
-            d.tab = tab.min(SET_TABS.len() - 1);
+            d.tab = tab.min(set_tabs().len() - 1);
             d.sel = 0;
             d.armed = None;
         }

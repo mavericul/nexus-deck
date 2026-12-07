@@ -162,3 +162,58 @@ jobs:
         with:
           name: nexusdeck-appimage
           path: prototypes/bp-slint/dist/
+
+  # Windows: nexusdeck.exe (fără consolă, cu iconiță), într-o arhivă .zip
+  windows:
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: prototypes/bp-slint
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check the tag against Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "native-v$VER" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag-ul $GITHUB_REF_NAME nu se potrivește cu versiunea $VER din Cargo.toml"
+            exit 1
+          fi
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          NAME="nexusdeck-$VER-x86_64-windows"
+          mkdir -p "dist/$NAME"
+          cp target/release/nexusdeck.exe "dist/$NAME/NexusDeck.exe"
+          cp ../../LICENSE "dist/$NAME/"
+          (cd dist && 7z a -tzip "$NAME.zip" "$NAME" > /dev/null && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
+          echo "PRERELEASE=$([[ $VER == *-* ]] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
+          name: "NexusDeck ${{ github.ref_name }} (native)"
+          prerelease: ${{ env.PRERELEASE }}
+          fail_on_unmatched_files: true
+          files: |
+            prototypes/bp-slint/dist/*.zip
+            prototypes/bp-slint/dist/*.zip.sha256
+
+      - name: Keep the build (manual run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexusdeck-windows
+          path: prototypes/bp-slint/dist/

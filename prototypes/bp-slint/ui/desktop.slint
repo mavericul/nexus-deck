@@ -2843,7 +2843,7 @@ export component DesktopView inherits Rectangle {
                         action-clicked => { Desk.source-action("gog"); }
                         right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "gog"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
                     }
-                    SourceItem {
+                    if !Theme.windows: SourceItem {
                         text: "Lutris / Wine";
                         icon: @image-url("icons/wine.svg");
                         tint: #fbbf24;
@@ -2917,7 +2917,7 @@ export component DesktopView inherits Rectangle {
                     spacing: 4px;
                     GroupLabel { text: Desk.t("sidebar.management"); }
                     ManageItem { text: Desk.t("sidebar.dashboard"); icon: @image-url("icons/bar-chart-3.svg"); clicked => { Desk.manage("dashboard"); } }
-                    ManageItem { text: Desk.t("sidebar.runner_manager"); icon: @image-url("icons/cpu.svg"); clicked => { Desk.manage("runners"); } }
+                    if !Theme.windows: ManageItem { text: Desk.t("sidebar.runner_manager"); icon: @image-url("icons/cpu.svg"); clicked => { Desk.manage("runners"); } }
                     ManageItem { text: Desk.t("sidebar.emulator_manager"); icon: @image-url("icons/joystick.svg"); clicked => { Desk.manage("emulators"); } }
                     ManageItem {
                         text: Desk.t("sidebar.launcher_config");
@@ -3678,7 +3678,8 @@ export component DesktopView inherits Rectangle {
             height: am.preferred-height;
             am := VerticalLayout {
                 padding: 6px;
-                MenuItem {
+                // instalatorul .exe rulează prin Wine: doar pe Linux
+                if !Theme.windows: MenuItem {
                     text: Desk.t("top.install_exe");
                     wrap: true;
                     weight: 600;
@@ -4033,7 +4034,10 @@ export component DesktopView inherits Rectangle {
                         el := VerticalLayout {
                             padding: 12px;
                             spacing: 8px;
-                            for row in [
+                            for row in Theme.windows ? [
+                                { k: Desk.t("modal.about.engine"), v: "Slint + Rust" },
+                                { k: Desk.t("modal.about.ui"), v: "Slint · FemtoVG" },
+                            ] : [
                                 { k: Desk.t("modal.about.engine"), v: "Slint + Rust" },
                                 { k: Desk.t("modal.about.ui"), v: "Slint · FemtoVG" },
                                 { k: Desk.t("modal.about.runner"), v: "Wine / Proton" },
@@ -4183,12 +4187,12 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                     }
-                    if !Desk.gm-emu: VerticalLayout {
+                    if !Desk.gm-emu && !Theme.windows: VerticalLayout {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.runner"); }
                         DSelect { options: Desk.gm-runners; index <=> Desk.gm-runner-index; }
                     }
-                    if !Desk.gm-emu: VerticalLayout {
+                    if !Desk.gm-emu && !Theme.windows: VerticalLayout {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.prefix"); }
                         Field { text <=> Desk.gm-prefix; placeholder: Desk.t("modal.game.exe_placeholder"); }
@@ -4274,7 +4278,8 @@ export component DesktopView inherits Rectangle {
                         FieldLabel { text: Desk.t("modal.game.cover"); }
                         Field { mono: false; text <=> Desk.gm-cover; placeholder: "https://..."; }
                     }
-                    VerticalLayout {
+                    // GameMode / MangoHud: doar pe Linux
+                    if !Theme.windows: VerticalLayout {
                         spacing: 8px;
                         Rectangle { height: 1px; background: Theme.border; }
                         HorizontalLayout {
@@ -4318,7 +4323,7 @@ export component DesktopView inherits Rectangle {
                         al := VerticalLayout {
                             padding: 14px;
                             spacing: 16px;
-                            if !Desk.gm-emu: GridLayout {
+                            if !Desk.gm-emu && !Theme.windows: GridLayout {
                                 spacing: 12px;
                                 Row {
                                     ToggleTile { text: Desk.t("bp.props.dxvk"); checked <=> Desk.gm-dxvk; }
@@ -4336,8 +4341,8 @@ export component DesktopView inherits Rectangle {
                                     ToggleTile { text: Desk.t("bp.props.eac"); checked <=> Desk.gm-eac; }
                                 }
                             }
-                            // Gamescope
-                            VerticalLayout {
+                            // Gamescope (doar pe Linux)
+                            if !Theme.windows: VerticalLayout {
                                 spacing: 8px;
                                 if !Desk.gm-emu: Rectangle { height: 1px; background: Theme.border.with-alpha(0.4); }
                                 SubTitle { text: Desk.t("gamescope.title").to-uppercase(); height: 20px; }
@@ -4360,8 +4365,8 @@ export component DesktopView inherits Rectangle {
                                     }
                                 }
                             }
-                            // Suprascrieri DLL
-                            if !Desk.gm-emu: VerticalLayout {
+                            // Suprascrieri DLL (Wine, doar pe Linux)
+                            if !Desk.gm-emu && !Theme.windows: VerticalLayout {
                                 spacing: 8px;
                                 Rectangle { height: 1px; background: Theme.border.with-alpha(0.4); }
                                 HorizontalLayout {
@@ -4399,9 +4404,9 @@ export component DesktopView inherits Rectangle {
                                 Text { text: Desk.t("modal.game.hooks_title").to-uppercase(); color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; letter-spacing: 0.6px; }
                                 Text { text: Desk.t("modal.game.hooks_desc"); color: Theme.text2.with-alpha(0.8); font-size: 11 * Theme.fpx; wrap: word-wrap; }
                                 FieldLabel { text: Desk.t("modal.game.pre_launch"); wrap: word-wrap; }
-                                Field { text <=> Desk.gm-pre; placeholder: "ex.: ~/scripts/mount-nas.sh"; }
+                                Field { text <=> Desk.gm-pre; placeholder: Theme.windows ? "e.g. C:\\Scripts\\mount-nas.bat" : "ex.: ~/scripts/mount-nas.sh"; }
                                 FieldLabel { text: Desk.t("modal.game.post_exit"); }
-                                Field { text <=> Desk.gm-post; placeholder: "ex.: notify-send \"$NEXUSDECK_GAME_TITLE closed\""; }
+                                Field { text <=> Desk.gm-post; placeholder: Theme.windows ? "e.g. echo %NEXUSDECK_GAME_TITLE% closed >> \"%USERPROFILE%\\games.log\"" : "ex.: notify-send \"$NEXUSDECK_GAME_TITLE closed\""; }
                             }
                             // Profilul jocului
                             VerticalLayout {
@@ -4940,7 +4945,7 @@ export component DesktopView inherits Rectangle {
                     padding: 14px;
                     spacing: 6px;
                     Text { text: Desk.ei-missing-text; color: (Theme.light ? #b45309 : #fcd34d); font-size: 12 * Theme.fpx; font-weight: 600; wrap: word-wrap; }
-                    Text { text: "sudo pacman -S legendary · pip install legendary-gl"; color: (Theme.light ? #92400e : #fde68a); font-family: Theme.mono-font; font-size: 11 * Theme.fpx; wrap: word-wrap; }
+                    Text { text: Theme.windows ? "pip install legendary-gl" : "sudo pacman -S legendary · pip install legendary-gl"; color: (Theme.light ? #92400e : #fde68a); font-family: Theme.mono-font; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                 }
             }
             VerticalLayout {
@@ -5731,7 +5736,12 @@ export component DesktopView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
-                    for tb in [
+                    // Performance (GameMode, MangoHud, DXVK async): doar pe Linux
+                    for tb in Theme.windows ? [
+                        { id: "general", key: "modal.cfg.tab.general", icon: @image-url("icons/settings.svg") },
+                        { id: "paths", key: "modal.cfg.tab.paths", icon: @image-url("icons/folder.svg") },
+                        { id: "ui", key: "modal.cfg.tab.ui", icon: @image-url("icons/palette.svg") },
+                    ] : [
                         { id: "general", key: "modal.cfg.tab.general", icon: @image-url("icons/settings.svg") },
                         { id: "performance", key: "modal.cfg.tab.performance", icon: @image-url("icons/zap.svg") },
                         { id: "paths", key: "modal.cfg.tab.paths", icon: @image-url("icons/folder.svg") },
@@ -5789,8 +5799,8 @@ export component DesktopView inherits Rectangle {
                                 Text { x: parent.width - self.width - 12px; text: "MB/s"; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; height: parent.height; }
                             }
                         }
-                        CfgCheck { title: Desk.t("modal.cfg.ge_notify"); desc: Desk.t("modal.cfg.ge_notify_desc"); checked <=> Desk.cfg-ge-notify; toggled => { Desk.cfg-action("geNotify"); } }
-                        CfgRow {
+                        if !Theme.windows: CfgCheck { title: Desk.t("modal.cfg.ge_notify"); desc: Desk.t("modal.cfg.ge_notify_desc"); checked <=> Desk.cfg-ge-notify; toggled => { Desk.cfg-action("geNotify"); } }
+                        if !Theme.windows: CfgRow {
                             title: Desk.t("modal.cfg.deps_title");
                             desc: Desk.t("modal.cfg.deps_desc");
                             ModalButton { h: 34px; stroke: Theme.border; text: Desk.t("modal.cfg.deps_btn"); clicked => { Desk.cfg-action("deps"); } }
@@ -5902,7 +5912,7 @@ export component DesktopView inherits Rectangle {
                                     horizontal-stretch: 1;
                                     height: 34px;
                                     text <=> Desk.cfg-games-dir;
-                                    placeholder: "~/Games";
+                                    placeholder: Theme.windows ? "C:\\Games" : "~/Games";
                                     accepted => { Desk.cfg-action("gamesDir"); }
                                     changed focused => { if (!self.focused) { Desk.cfg-action("gamesDir"); } }
                                 }
@@ -5932,7 +5942,7 @@ export component DesktopView inherits Rectangle {
                                 if !Desk.cfg-backup-default: ModalButton { h: 34px; radius: 8px; pad-x: 12px; stroke: Theme.border; text: Desk.t("modal.cfg.backup_dir_default"); clicked => { if (!Desk.cfg-backup-busy) { Desk.cfg-action("backup-default"); } } }
                             }
                         }
-                        CfgBox {
+                        if !Theme.windows: CfgBox {
                             Text { text: Desk.t("modal.cfg.default_prefix_dir"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 700; }
                             Text { text: Desk.t("modal.cfg.default_prefix_dir_desc"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             HorizontalLayout {
