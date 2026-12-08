@@ -66,14 +66,14 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
 
 ## Instalare și pachete
 
-Versiunea e cea din `Cargo.toml` (acum `2.0.1`), afișată și în bara de sus.
+Versiunea e cea din `Cargo.toml` (acum `2.0.2`), afișată și în bara de sus.
 
 - **Local, fără pachet**: `bash app/packaging/install-local.sh` (din rădăcina
   repo-ului) pune binarul în `~/.local/bin`, intrarea din meniu și iconițele în `~/.local/share`.
   `--remove` le șterge.
 - **Arch / CachyOS**: `packaging/PKGBUILD` construiește din tag-ul `native-v<versiune>`
   (`makepkg -si`). Pachetul se numește `nexusdeck`.
-- **Release pe GitHub**: un tag `native-v2.0.1` pornește `.github/workflows/release-native.yml`:
+- **Release pe GitHub**: un tag `native-v2.0.2` pornește `.github/workflows/release-native.yml`:
   testează `nexusdeck-core`; pe Linux construiește arhiva (binar, `.desktop`, iconițe) cu
   PKGBUILD-ul (container Arch) și AppImage-ul (Ubuntu 22.04); pe Windows installer-ul Inno Setup
   (`packaging/windows/nexusdeck.iss`) și varianta portabilă `.zip`. Fiecare fișier are suma
