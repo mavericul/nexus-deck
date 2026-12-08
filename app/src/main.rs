@@ -161,6 +161,21 @@ fn hero_of(g: &Game) -> Option<String> {
 fn load_library() -> (Vec<Game>, bool) {
     // O bibliotecă goală rămâne goală (un utilizator nou nu trebuie să vadă jocuri demo)
     let mut games = library::load_games().unwrap_or_default();
+    // Coperta unui joc Steam care e de fapt a altui joc Steam (căutarea veche după titlu lua
+    // primul rezultat, ex. editorul în loc de Football Manager 2024): coperta jocului însuși.
+    // Dacă adresa veche nu mai există, încărcarea o înlocuiește cu cea actuală.
+    let mut fixed = false;
+    for g in games.iter_mut() {
+        let Some(id) = g.steam_id() else { continue };
+        let other = g.cover_url.as_deref().and_then(nexusdeck_core::covers::steam_asset_in_url);
+        if matches!(other, Some((cid, nexusdeck_core::covers::SteamAsset::Capsule)) if cid != id) {
+            g.cover_url = Some(format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/library_600x900.jpg"));
+            fixed = true;
+        }
+    }
+    if fixed {
+        let _ = library::save_games(&games);
+    }
     // „Continue” are sens din prima zi: ultima rulare și orele din Steam (doar în memorie)
     let history = steam::play_history();
     for g in games.iter_mut() {
@@ -382,9 +397,33 @@ fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWin
                 },
                 Err(_) => return,
             };
-            let pixels = fetch(&job.url).and_then(|b| decode(&b, job.kind));
+            let mut pixels = fetch(&job.url).and_then(|b| decode(&b, job.kind));
+            // O imagine Steam care nu mai există la adresa veche (jocurile noi sau actualizate au
+            // imaginile sub o cale cu hash): cerem adresa actuală și, pentru copertă, o salvăm
+            let mut healed = None;
+            if pixels.is_none() {
+                if let Some((app_id, asset)) = nexusdeck_core::covers::steam_asset_in_url(&job.url) {
+                    if let Some(url) = nexusdeck_core::events::block_on(nexusdeck_core::covers::steam_asset_url(&app_id, asset)) {
+                        if url != job.url {
+                            pixels = fetch(&url).and_then(|b| decode(&b, job.kind));
+                            if pixels.is_some() && job.kind == Kind::Cover {
+                                healed = Some((job.url.clone(), url));
+                            }
+                        }
+                    }
+                }
+            }
             let ui = ui.clone();
-            let _ = slint::invoke_from_event_loop(move || image_arrived(&ui, job.key, job.kind, pixels));
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some((old, new)) = healed {
+                    let key = job.key.clone();
+                    let known = with_state(|s| s.games.iter().any(|g| g.id == key && g.cover_url.as_deref() == Some(old.as_str()))).unwrap_or(false);
+                    if known {
+                        update_game(&key, move |g| g.cover_url = Some(new.clone()));
+                    }
+                }
+                image_arrived(&ui, job.key, job.kind, pixels)
+            });
         });
     }
 }

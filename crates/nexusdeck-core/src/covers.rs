@@ -1,93 +1,345 @@
-//! Căutarea coperților (SteamGridDB / Steam).
+//! Căutarea coperților (Steam / SteamGridDB).
+//!
+//! Ordinea: App ID-ul Steam al jocului, dacă îl știm (cel mai sigur); SteamGridDB, cu o cheie;
+//! căutarea în magazinul Steam după titlu, acceptând doar un rezultat al cărui nume se potrivește
+//! cu titlul (nu editoare, coloane sonore, demo-uri). Orice adresă se verifică înainte să fie
+//! întoarsă, ca o copertă care nu există să nu fie raportată ca găsită.
 
+use serde_json::Value;
 
-pub async fn search_cover_art(
-    title: String,
-) -> Result<Option<String>, String> {
-    let clean_title = title
-    .split("v0.")
-    .next().unwrap_or(&title)
-    .split("v1.")
-    .next().unwrap_or(&title)
-    .trim();
+const STEAM_ASSETS: &str = "https://shared.akamai.steamstatic.com/store_item_assets/";
+const STEAM_CDN: &str = "https://cdn.cloudflare.steamstatic.com/steam/apps/";
 
-    // Poți folosi o cheie publică sau poți introduce propria cheie de SteamGridDB
-    // Notă: SteamGridDB oferă o cheie de test/publică sau utilizatorii își pot genera una gratuit.
-    // Cheia de mai jos era un placeholder: fiecare căutare făcea o cerere sortită eșecului (401)
-    // înainte de fallback-ul Steam. SteamGridDB se folosește doar cu o cheie reală.
-    let api_key = std::env::var("STEAMGRIDDB_API_KEY").unwrap_or_default();
+/// Imaginile Steam pe care le folosește aplicația
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SteamAsset {
+    /// Coperta verticală 600x900
+    Capsule,
+    /// Fundalul mare (library_hero)
+    Hero,
+    /// Bannerul orizontal din magazin
+    Header,
+}
 
-    // 1. Căutăm ID-ul jocului după titlu pe SteamGridDB
-    let search_url = format!(
-        "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
-        urlencoding::encode(clean_title)
-    );
+impl SteamAsset {
+    fn key(self) -> &'static str {
+        match self {
+            SteamAsset::Capsule => "library_capsule",
+            SteamAsset::Hero => "library_hero",
+            SteamAsset::Header => "header",
+        }
+    }
+    fn legacy_file(self) -> &'static str {
+        match self {
+            SteamAsset::Capsule => "library_600x900.jpg",
+            SteamAsset::Hero => "library_hero.jpg",
+            SteamAsset::Header => "header.jpg",
+        }
+    }
+}
 
-    let client = &crate::http::api_client();
-
-    let req = if api_key.trim().is_empty() {
-        Err(())
+/// App ID-ul Steam dintr-o adresă de imagine Steam (…/steam/apps/<id>/…) și imaginea cerută
+pub fn steam_asset_in_url(url: &str) -> Option<(String, SteamAsset)> {
+    let rest = &url[url.find("/steam/apps/")? + "/steam/apps/".len()..];
+    let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if id.is_empty() {
+        return None;
+    }
+    let file = rest.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
+    let kind = if file.starts_with("library_600x900") || file.starts_with("library_capsule") {
+        SteamAsset::Capsule
+    } else if file.starts_with("library_hero") {
+        SteamAsset::Hero
+    } else if file.starts_with("header") {
+        SteamAsset::Header
     } else {
-        client.get(&search_url)
-    .header("Authorization", format!("Bearer {}", api_key))
-    .send()
-    .await
-    .map_err(|_| ())
+        return None;
     };
+    Some((id, kind))
+}
 
-    if let Ok(res) = req {
-        if let Ok(json) = res.json::<serde_json::Value>().await {
-            if let Some(data) = json.get("data").and_then(|d| d.as_array()) {
-                if let Some(first_game) = data.first() {
-                    if let Some(game_id) = first_game.get("id").and_then(|id| id.as_i64()) {
+/// App ID-ul Steam al unui joc: câmpul steam_app_id sau adresa steam://rungameid/<id>
+pub fn steam_app_id_of(steam_app_id: Option<&str>, exe_path: &str, id: &str) -> Option<String> {
+    let digits = |s: &str| -> Option<String> {
+        let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        (!d.is_empty()).then_some(d)
+    };
+    steam_app_id
+        .and_then(|s| digits(s.trim()))
+        .or_else(|| exe_path.strip_prefix("steam://rungameid/").and_then(digits))
+        .or_else(|| id.strip_prefix("steam_").and_then(digits))
+}
 
-                        // 2. Dacă am găsit jocul, cerem cea mai bună posteră/ocopertă (Grid 600x900)
-                        let grids_url = format!(
-                            "https://www.steamgriddb.com/api/v2/grids/game/{}?dimensions=600x900",
-                            game_id
-                        );
-
-                        if let Ok(grid_res) = client.get(&grids_url)
-                            .header("Authorization", format!("Bearer {}", api_key))
-                            .send()
-                            .await
-                            {
-                                if let Ok(grid_json) = grid_res.json::<serde_json::Value>().await {
-                                    if let Some(grids_data) = grid_json.get("data").and_then(|d| d.as_array()) {
-                                        if let Some(first_grid) = grids_data.first() {
-                                            if let Some(url) = first_grid.get("url").and_then(|u| u.as_str()) {
-                                                return Ok(Some(url.to_string()));
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                    }
-                }
-            }
-        }
-    }
-
-    // Fallback: Dacă SteamGridDB nu întoarce nimic, încercăm vechea metodă prin Steam Store API
-    let fallback_url = format!(
-        "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
-        urlencoding::encode(clean_title)
+/// Adresa actuală a unei imagini Steam. Steam ține imaginile jocurilor mai noi (sau actualizate)
+/// sub o cale cu hash, iar adresa veche …/steam/apps/<id>/library_600x900.jpg dă 404 pentru ele;
+/// IStoreBrowseService/GetItems întoarce numele real al fișierului.
+pub async fn steam_asset_url(app_id: &str, asset: SteamAsset) -> Option<String> {
+    let input = serde_json::json!({
+        "ids": [{ "appid": app_id.parse::<u64>().ok()? }],
+        "context": { "language": "english", "country_code": "US" },
+        "data_request": { "include_assets": true }
+    });
+    let url = format!(
+        "https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={}",
+        urlencoding::encode(&input.to_string())
     );
-
-    if let Ok(res) = client.get(&fallback_url).send().await {
-        if let Ok(json) = res.json::<serde_json::Value>().await {
-            if let Some(items) = json.get("items").and_then(|i| i.as_array()) {
-                if let Some(first) = items.first() {
-                    if let Some(id) = first.get("id").and_then(|id| id.as_i64()) {
-                        return Ok(Some(format!(
-                            "https://cdn.cloudflare.steamstatic.com/steam/apps/{}/library_600x900.jpg",
-                            id
-                        )));
-                    }
+    let client = crate::http::api_client();
+    if let Ok(res) = client.get(&url).send().await {
+        if let Ok(json) = res.json::<Value>().await {
+            let assets = &json["response"]["store_items"][0]["assets"];
+            let format = assets["asset_url_format"].as_str();
+            let file = assets[asset.key()].as_str();
+            if let (Some(format), Some(file)) = (format, file) {
+                let candidate = format!("{STEAM_ASSETS}{}", format.replace("${FILENAME}", file));
+                if url_alive(&candidate).await {
+                    return Some(candidate);
                 }
             }
         }
     }
+    // API-ul nu a răspuns sau nu are imaginea: adresa veche, dacă există
+    let legacy = format!("{STEAM_CDN}{app_id}/{}", asset.legacy_file());
+    url_alive(&legacy).await.then_some(legacy)
+}
 
+/// Adresa răspunde cu o imagine (HEAD; unele servere nu-l acceptă, atunci GET)
+pub async fn url_alive(url: &str) -> bool {
+    let client = crate::http::api_client();
+    let ok = |res: &reqwest::Response| {
+        res.status().is_success()
+            && res
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_none_or(|t| t.starts_with("image/") || t.starts_with("application/octet-stream"))
+    };
+    match client.head(url).send().await {
+        Ok(res) if ok(&res) => true,
+        Ok(res) if res.status() == reqwest::StatusCode::NOT_FOUND => false,
+        _ => matches!(client.get(url).send().await, Ok(res) if ok(&res)),
+    }
+}
+
+/// Coperta unui joc, după titlu
+pub async fn search_cover_art(title: String) -> Result<Option<String>, String> {
+    find_cover(title, None).await
+}
+
+/// Coperta unui joc: întâi după App ID-ul Steam (dacă îl știm), apoi după titlu
+pub async fn find_cover(title: String, steam_app_id: Option<String>) -> Result<Option<String>, String> {
+    if let Some(id) = steam_app_id.as_deref().filter(|s| !s.is_empty()) {
+        if let Some(url) = steam_asset_url(id, SteamAsset::Capsule).await {
+            return Ok(Some(url));
+        }
+    }
+
+    let clean = clean_title(&title);
+    if clean.is_empty() {
+        return Ok(None);
+    }
+
+    if let Some(url) = steamgriddb(&clean).await {
+        return Ok(Some(url));
+    }
+
+    // Magazinul Steam: doar un rezultat cu același nume
+    let search = format!(
+        "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+        urlencoding::encode(&clean)
+    );
+    let client = crate::http::api_client();
+    let items: Vec<(String, String)> = match client.get(&search).send().await {
+        Ok(res) => res
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|j| j.get("items").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|it| Some((it.get("id")?.as_i64()?.to_string(), it.get("name")?.as_str()?.to_string())))
+            .collect(),
+        Err(e) => return Err(e.to_string()),
+    };
+    if let Some(id) = best_match(&clean, &items) {
+        if let Some(url) = steam_asset_url(&id, SteamAsset::Capsule).await {
+            return Ok(Some(url));
+        }
+    }
     Ok(None)
+}
+
+/// SteamGridDB, doar cu o cheie reală (STEAMGRIDDB_API_KEY); primul rezultat cu nume potrivit
+async fn steamgriddb(title: &str) -> Option<String> {
+    let key = std::env::var("STEAMGRIDDB_API_KEY").unwrap_or_default();
+    if key.trim().is_empty() {
+        return None;
+    }
+    let client = crate::http::api_client();
+    let auth = format!("Bearer {}", key.trim());
+    let url = format!("https://www.steamgriddb.com/api/v2/search/autocomplete/{}", urlencoding::encode(title));
+    let json: Value = client.get(&url).header("Authorization", &auth).send().await.ok()?.json().await.ok()?;
+    let games: Vec<(String, String)> = json["data"]
+        .as_array()?
+        .iter()
+        .filter_map(|g| Some((g.get("id")?.as_i64()?.to_string(), g.get("name")?.as_str()?.to_string())))
+        .collect();
+    let id = best_match(title, &games)?;
+    let grids = format!("https://www.steamgriddb.com/api/v2/grids/game/{id}?dimensions=600x900");
+    let json: Value = client.get(&grids).header("Authorization", &auth).send().await.ok()?.json().await.ok()?;
+    for g in json["data"].as_array()?.iter().take(5) {
+        if let Some(u) = g["url"].as_str() {
+            if url_alive(u).await {
+                return Some(u.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Titlul fără sufixe de versiune (ex. „Joc v1.2.3”) și fără spații în plus
+fn clean_title(title: &str) -> String {
+    let mut t = title.trim();
+    for sep in [" v0.", " v1.", " v2.", " - v", " (v"] {
+        if let Some(i) = t.find(sep) {
+            t = &t[..i];
+        }
+    }
+    t.trim().to_string()
+}
+
+/// Forma de comparat: litere mici, fără ™®©, „&” → „and”, doar litere și cifre între spații
+fn normalize(s: &str) -> String {
+    let s = s.to_lowercase().replace('&', " and ");
+    let mapped: String = s
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Cuvintele care marchează altceva decât jocul (editor, coloană sonoră, demo…)
+const EXTRAS: [&str; 22] = [
+    "editor", "soundtrack", "ost", "demo", "dlc", "artbook", "art book", "season pass", "playtest", "server",
+    "sdk", "benchmark", "bonus", "wallpaper", "wallpapers", "upgrade", "pack", "expansion", "tools", "tool",
+    "trailer", "prologue",
+];
+
+fn has_extra(name: &str, query: &str) -> bool {
+    let n = format!(" {name} ");
+    let q = format!(" {query} ");
+    EXTRAS.iter().any(|w| n.contains(&format!(" {w} ")) && !q.contains(&format!(" {w} ")))
+}
+
+/// Cel mai bun rezultat pentru titlu: numele identic sau aproape identic (ex. „Hades” față de
+/// „Hades II” nu se potrivesc; „Witcher 3 Wild Hunt” față de „The Witcher 3: Wild Hunt” da)
+fn best_match(query: &str, items: &[(String, String)]) -> Option<String> {
+    let q = normalize(query);
+    if q.is_empty() {
+        return None;
+    }
+    let stop = ["the", "a", "an", "of", "edition", "game"];
+    let tokens = |s: &str| -> Vec<String> { s.split(' ').filter(|w| !stop.contains(w)).map(String::from).collect() };
+    let qt = tokens(&q);
+    let mut best: Option<(f64, &String)> = None;
+    for (id, name) in items {
+        let n = normalize(name);
+        if n.is_empty() || has_extra(&n, &q) {
+            continue;
+        }
+        let score = if n == q {
+            1.0
+        } else {
+            let nt = tokens(&n);
+            if nt.is_empty() || qt.is_empty() {
+                continue;
+            }
+            // toate cuvintele trebuie să fie în ambele titluri (ordinea nu contează),
+            // cu toleranță doar pentru sufixe de ediție
+            let common = qt.iter().filter(|w| nt.contains(w)).count();
+            let missing_q = qt.len() - common;
+            let extra_n: Vec<&String> = nt.iter().filter(|w| !qt.contains(w)).collect();
+            let edition_words = ["definitive", "goty", "year", "complete", "remastered", "enhanced", "directors", "cut", "deluxe", "ultimate", "anniversary"];
+            if missing_q == 0 && extra_n.iter().all(|w| edition_words.contains(&w.as_str())) {
+                0.9 - 0.02 * extra_n.len() as f64
+            } else if qt.len() >= 2 && nt.len() > qt.len() && nt.ends_with(&qt) {
+                // prefixul seriei în fața titlului („The Elder Scrolls V: Skyrim Special Edition”)
+                0.7
+            } else {
+                continue;
+            }
+        };
+        if best.is_none_or(|(s, _)| score > s) {
+            best = Some((score, id));
+        }
+    }
+    best.map(|(_, id)| id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn items(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn rejects_editor_and_other_games() {
+        // Football Manager 2024 nu se mai vinde: căutarea întoarce doar editorul
+        assert_eq!(best_match("Football Manager 2024", &items(&[("2473420", "Football Manager 2024 In-game Editor")])), None);
+        assert_eq!(best_match("Hades", &items(&[("1145350", "Hades II"), ("1145360", "Hades")])), Some("1145360".into()));
+        assert_eq!(best_match("Hades", &items(&[("1145350", "Hades II")])), None);
+        assert_eq!(best_match("Portal 2", &items(&[("620", "Portal 2"), ("323180", "Portal 2 Sixense Perceptual Pack")])), Some("620".into()));
+    }
+
+    #[test]
+    fn accepts_close_names() {
+        assert_eq!(best_match("Witcher 3 Wild Hunt", &items(&[("292030", "The Witcher® 3: Wild Hunt")])), Some("292030".into()));
+        assert_eq!(best_match("Cyberpunk 2077", &items(&[("2138330", "Cyberpunk 2077: Phantom Liberty"), ("1091500", "Cyberpunk 2077")])), Some("1091500".into()));
+        assert_eq!(best_match("Skyrim Special Edition", &items(&[("489830", "The Elder Scrolls V: Skyrim Special Edition")])), Some("489830".into()));
+        assert_eq!(best_match("Elden Ring", &items(&[("1245620", "ELDEN RING")])), Some("1245620".into()));
+        assert_eq!(best_match("Batman Arkham Knight", &items(&[("208650", "Batman™: Arkham Knight"), ("1", "Batman: Arkham Knight Season Pass")])), Some("208650".into()));
+    }
+
+    #[test]
+    fn steam_ids() {
+        assert_eq!(steam_app_id_of(None, "steam://rungameid/2252570", "x"), Some("2252570".into()));
+        assert_eq!(steam_app_id_of(Some("620"), "", ""), Some("620".into()));
+        assert_eq!(steam_app_id_of(None, "/games/x.exe", "steam_413150"), Some("413150".into()));
+        assert_eq!(steam_app_id_of(None, "/games/x.exe", "custom_1"), None);
+        assert_eq!(
+            steam_asset_in_url("https://cdn.cloudflare.steamstatic.com/steam/apps/3527290/library_600x900.jpg"),
+            Some(("3527290".into(), SteamAsset::Capsule))
+        );
+        assert_eq!(
+            steam_asset_in_url("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/abc/library_hero.jpg?t=1"),
+            Some(("620".into(), SteamAsset::Hero))
+        );
+        assert_eq!(steam_asset_in_url("https://example.com/cover.jpg"), None);
+    }
+
+    #[test]
+    fn version_suffix() {
+        assert_eq!(clean_title("Some Game v1.2.3"), "Some Game");
+        assert_eq!(clean_title("  Celeste  "), "Celeste");
+    }
+}
+
+#[cfg(test)]
+mod live {
+    // cargo test --release covers::live -- --ignored --nocapture (cere rețea)
+    #[test]
+    #[ignore]
+    fn live_lookup() {
+        use super::*;
+        let run = |t: &str, id: Option<&str>| crate::events::block_on(find_cover(t.into(), id.map(String::from)));
+        println!("FM24 id   {:?}", run("Football Manager 2024", Some("2252570")));
+        println!("FM24 name {:?}", run("Football Manager 2024", None));
+        println!("PEAK id   {:?}", run("PEAK", Some("3527290")));
+        println!("PEAK name {:?}", run("PEAK", None));
+        println!("Witcher   {:?}", run("Witcher 3 Wild Hunt", None));
+        println!("Hades     {:?}", run("Hades", None));
+        println!("Skyrim    {:?}", run("Skyrim Special Edition", None));
+        println!("Nonsense  {:?}", run("Qwzx Nonexistent Game 9000", None));
+    }
 }

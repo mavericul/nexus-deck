@@ -1845,7 +1845,9 @@ fn fetch_cover(ui: &AppWindow, g: Game) {
     dtoast(ui, &tv("toast.searching_cover", &[("title", &g.title)]), 0);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let res = nexusdeck_core::events::block_on(nexusdeck_core::covers::search_cover_art(g.title.clone()));
+        // jocurile Steam: după App ID (sigur); celelalte: după titlu, doar cu un nume potrivit
+        let app_id = nexusdeck_core::covers::steam_app_id_of(g.steam_app_id.as_deref(), &g.exe_path, &g.id);
+        let res = nexusdeck_core::events::block_on(nexusdeck_core::covers::find_cover(g.title.clone(), app_id));
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
             match res {
