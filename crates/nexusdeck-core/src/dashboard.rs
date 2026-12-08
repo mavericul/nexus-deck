@@ -468,17 +468,39 @@ fn prefix_base(custom: Option<&str>) -> PathBuf {
 /// Mărimea instalărilor Epic din installed.json al legendary (fără să parcurgem folderele).
 fn legendary_installs() -> HashMap<String, (String, u64)> {
     let mut map = HashMap::new();
-    let Some(home) = dirs::home_dir() else { return map };
-    let Ok(raw) = fs::read_to_string(home.join(".config/legendary/installed.json")) else { return map };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else { return map };
-    if let Some(obj) = json.as_object() {
+    // Configurația folosită de NexusDeck, apoi cele ale lui Heroic (jocurile instalate din Heroic)
+    let mut dirs_: Vec<PathBuf> = crate::epic_cloud::legendary_config_dir().into_iter().collect();
+    if let Some(home) = dirs::home_dir() {
+        dirs_.push(home.join(".config/legendary"));
+    }
+    dirs_.extend(crate::epic::heroic_legendary_dirs());
+    for dir in dirs_ {
+        let Ok(raw) = fs::read_to_string(dir.join("installed.json")) else { continue };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
+        let Some(obj) = json.as_object() else { continue };
         for (app, rec) in obj {
             let path = rec["install_path"].as_str().unwrap_or_default().to_string();
+            if path.is_empty() || map.contains_key(app) {
+                continue;
+            }
             let size = rec["install_size"].as_u64().unwrap_or(0);
             map.insert(app.clone(), (path, size));
         }
     }
     map
+}
+
+/// O cale Windows (`C:\Games\X`) devine calea din prefix (`<prefix>/drive_c/Games/X`).
+fn win_path_in_prefix(p: &str, prefix: Option<&Path>) -> Option<PathBuf> {
+    let b = p.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !(b[2] == b'\\' || b[2] == b'/') {
+        return None;
+    }
+    let prefix = prefix?;
+    let drive = format!("drive_{}", (b[0] as char).to_ascii_lowercase());
+    let root = [prefix.join("pfx").join(&drive), prefix.join(&drive)].into_iter().find(|r| r.is_dir())?;
+    let rest: PathBuf = p[3..].split(['\\', '/']).filter(|s| !s.is_empty()).collect();
+    Some(root.join(rest))
 }
 
 /// SizeOnDisk din appmanifest_<id>.acf (folderul jocului e <steamapps>/common/<installdir>).
@@ -586,20 +608,26 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
                     }
                 }
             }
-            if install_dir.is_none() {
-                if let Some(dir) = g.install_dir.as_deref().filter(|s| !s.is_empty()).map(expand).map(unreal_root) {
-                    if dir.is_dir() && is_measurable_dir(&dir) {
-                        game_bytes = sized(&dir);
-                        install_dir = Some(dir);
-                    }
-                }
-            }
             prefix = g
                 .wine_prefix
                 .as_deref()
                 .filter(|s| !s.is_empty())
                 .map(expand)
                 .filter(|p| p.is_dir() && is_measurable_dir(p));
+            if install_dir.is_none() {
+                let dir = g
+                    .install_dir
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(|d| win_path_in_prefix(d, prefix.as_deref()).unwrap_or_else(|| expand(d)))
+                    .map(unreal_root);
+                if let Some(dir) = dir {
+                    if dir.is_dir() && is_measurable_dir(&dir) {
+                        game_bytes = sized(&dir);
+                        install_dir = Some(dir);
+                    }
+                }
+            }
         }
 
         let prefix_total_bytes = match &prefix {
@@ -803,6 +831,19 @@ pub fn delete_item(path: &str, kind: &str, prefix_base_custom: Option<String>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_paths_map_into_prefix() {
+        let tmp = std::env::temp_dir().join(format!("nd_winpath_{}", std::process::id()));
+        let game = tmp.join("pfx/drive_c/Program Files/Rockstar Games/Red Dead Redemption 2");
+        fs::create_dir_all(&game).unwrap();
+        let got = win_path_in_prefix(r"C:\Program Files\Rockstar Games\Red Dead Redemption 2", Some(&tmp));
+        assert_eq!(got, Some(game));
+        assert_eq!(win_path_in_prefix("/home/x/Games", Some(&tmp)), None);
+        assert_eq!(win_path_in_prefix(r"D:\Games", Some(&tmp)), None);
+        assert_eq!(win_path_in_prefix(r"C:\Games", None), None);
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn only_real_steam_appids_are_listed() {

@@ -242,6 +242,7 @@ fn resync_gog(ui: &AppWindow) {
                 let added = merge_gog(list);
                 library_changed(ui);
                 dtoast(ui, &tv("gog.resynced", &[("count", &added.to_string())]), 1);
+                super::check_gog_updates(ui);
             }
             Err(e) => {
                 dtoast(ui, &e, 2);

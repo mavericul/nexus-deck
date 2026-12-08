@@ -1902,6 +1902,7 @@ pub fn check_gog_updates(ui: &AppWindow) {
         move |ui, res| {
             let Ok(versions) = res else { return };
             let mut found = 0;
+            let mut fresh = false;
             let mut first_seen: Vec<(String, String)> = Vec::new();
             with_state(|s| {
                 for (id, pid, _, installed) in &candidates {
@@ -1909,7 +1910,9 @@ pub fn check_gog_updates(ui: &AppWindow) {
                     if installed.is_empty() {
                         first_seen.push((id.clone(), available.clone()));
                     } else if installed != available {
-                        s.desk.updates.insert(id.clone());
+                        if s.desk.updates.insert(id.clone()) {
+                            fresh = true;
+                        }
                         found += 1;
                     } else {
                         s.desk.updates.remove(id);
@@ -1926,7 +1929,7 @@ pub fn check_gog_updates(ui: &AppWindow) {
                 });
             }
             refresh(ui);
-            if found > 0 {
+            if found > 0 && fresh {
                 dtoast(ui, &tv("gog.updates_found", &[("count", &found.to_string())]), 0);
             }
         },
@@ -2050,12 +2053,16 @@ pub fn check_epic_updates(ui: &AppWindow) {
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
             let n = ids.len();
-            with_state(|s| {
+            // La verificările periodice anunțăm doar actualizările noi
+            let fresh = with_state(|s| {
+                let fresh = ids.iter().any(|id| !s.desk.updates.contains(id));
                 s.desk.updates.retain(|k| !k.starts_with("epic_"));
                 s.desk.updates.extend(ids);
-            });
+                fresh
+            })
+            .unwrap_or(false);
             refresh(&ui);
-            if n > 0 {
+            if n > 0 && fresh {
                 dtoast(&ui, &tv("epic.updates_found", &[("count", &n.to_string())]), 0);
             }
         });

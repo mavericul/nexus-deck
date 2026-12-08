@@ -287,7 +287,8 @@ fn install_dir_for(g: &Game) -> Option<String> {
     if g.id.starts_with("gog_") {
         return Some(extra_str(g, "gog_install_path").to_string()).filter(|s| !s.is_empty());
     }
-    if g.id.starts_with("steam_") || g.id.starts_with("epic_") {
+    // Epic: folderul din installed.json al legendary are prioritate; exe-ul e doar rezerva
+    if g.id.starts_with("steam_") {
         return None;
     }
     let exe = g.exe_path.as_str();
@@ -395,13 +396,21 @@ fn render_storage(ui: &AppWindow) {
             .sum();
         bytes.saturating_sub(nested)
     };
-    let mut rows: Vec<(String, u64, u64)> = r
+    // Câte jocuri folosesc fiecare prefix (ex. Ubisoft Connect și jocurile lui)
+    let mut users: HashMap<String, usize> = HashMap::new();
+    for g in &r.games {
+        if let Some(p) = &g.prefix {
+            *users.entry(norm(p)).or_default() += 1;
+        }
+    }
+    let mut rows: Vec<(String, u64, u64, bool)> = r
         .games
         .iter()
         .map(|g| {
             let gb = row_game(&g.install_dir, g.game_bytes);
             let pb = g.prefix.as_ref().map(|p| prefix_net.get(&norm(p)).copied().unwrap_or(g.prefix_bytes)).unwrap_or(0);
-            (g.title.clone(), gb, pb)
+            let shared = g.prefix.as_ref().is_some_and(|p| users.get(&norm(p)).copied().unwrap_or(0) > 1);
+            (g.title.clone(), gb, pb, shared)
         })
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.1 + r.2));
@@ -431,10 +440,15 @@ fn render_storage(ui: &AppWindow) {
     let disk: Vec<DDiskRow> = rows
         .iter()
         .take(25)
-        .map(|(title, gb, pb)| DDiskRow {
+        .map(|(title, gb, pb, shared)| DDiskRow {
             title: title.clone().into(),
             size: fmt_bytes(gb + pb).into(),
-            note: if *pb > 0 { format!("({})", tv("dash.prefix_part", &[("size", &fmt_bytes(*pb))])).into() } else { "".into() },
+            note: if *pb > 0 {
+                let key = if *shared { "dash.prefix_shared" } else { "dash.prefix_part" };
+                format!("({})", tv(key, &[("size", &fmt_bytes(*pb))])).into()
+            } else {
+                "".into()
+            },
             f1: *gb as f32 / max,
             f2: *pb as f32 / max,
         })

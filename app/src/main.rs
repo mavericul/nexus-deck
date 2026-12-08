@@ -2750,6 +2750,16 @@ fn main() -> Result<(), slint::PlatformError> {
                 desktop::check_gog_updates(&ui);
             }
         });
+        // Aplicația poate sta zile întregi în tray: verificăm din nou la fiecare 6 ore
+        let weak = ui.as_weak();
+        let periodic = slint::Timer::default();
+        periodic.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(6 * 3600), move || {
+            if let Some(ui) = weak.upgrade() {
+                desktop::check_epic_updates(&ui);
+                desktop::check_gog_updates(&ui);
+            }
+        });
+        std::mem::forget(periodic);
         let weak = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
             if let Some(ui) = weak.upgrade() {

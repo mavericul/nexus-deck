@@ -5,6 +5,38 @@
 import { Theme, Icon, Logo } from "common.slint";
 import { ListView } from "std-widgets.slint";
 
+// Zonă derulabilă cu bară de derulare subțire (ca în WebKitGTK), pentru ferestre și liste
+component ScrollArea inherits Rectangle {
+    in property <length> content-height;
+    // Ca un Flickable: vrea înălțimea conținutului, dar se poate strânge până la 0
+    min-height: 0px;
+    preferred-height: root.content-height;
+    property <bool> overflow: root.content-height > root.height + 1px;
+    // Conținutul lasă mereu loc barei în dreapta (dacă ar depinde de derulare, lățimea ar schimba
+    // înălțimea textelor, care ar schimba derularea)
+    fl := Flickable {
+        width: root.width - 8px;
+        height: root.height;
+        content-height: root.content-height;
+        @children
+    }
+    if overflow: Rectangle {
+        x: root.width - 5px;
+        width: 5px;
+        height: max(32px, root.height * root.height / root.content-height);
+        y: (root.height - self.height) * (-fl.content-y / (root.content-height - root.height));
+        border-radius: 2.5px;
+        background: Theme.text2.with-alpha(bar.has-hover || bar.pressed ? 0.6 : 0.3);
+        bar := TouchArea {
+            moved => {
+                if (self.pressed) {
+                    fl.content-y = max(root.height - root.content-height, min(0px, fl.content-y - (self.mouse-y - self.pressed-y) * root.content-height / root.height));
+                }
+            }
+        }
+    }
+}
+
 export struct DCard {
     id: string,
     title: string,
@@ -566,8 +598,6 @@ export global Desk {
     in-out property <string> cfg-speed;
     in-out property <bool> cfg-ge-notify;
     // AppImage: „Adaugă în meniul de aplicații” (doar când rulează ca AppImage)
-    in property <bool> cfg-is-appimage;
-    in-out property <bool> cfg-appimage-menu;
     in-out property <int> cfg-lang-index;
     in-out property <bool> cfg-global-gm;
     in-out property <bool> cfg-global-mh;
@@ -1943,9 +1973,10 @@ component CheckBox inherits Rectangle {
     width: 16px;
     height: 16px;
     border-radius: 4px;
-    background: checked ? on-color : #ffffff;
+    // Debifat: fundalul și chenarul temei (ca la câmpurile de text); bifat: neschimbat
+    background: checked ? on-color : Theme.bg.with-alpha(0.72);
     border-width: 1px;
-    border-color: checked ? on-color : #767676;
+    border-color: checked ? on-color : Theme.text2.with-alpha(0.45);
     if checked: Icon { source: @image-url("icons/check.svg"); tint: #ffffff; size: 12px; }
 }
 
@@ -2045,7 +2076,7 @@ component DSelect inherits Rectangle {
             drop-shadow-blur: 40px;
             drop-shadow-color: #0000008c;
             clip: true;
-            Flickable {
+            ScrollArea {
                 content-height: ol.preferred-height;
                 ol := VerticalLayout {
                     padding: 5px;
@@ -3866,7 +3897,7 @@ export component DesktopView inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 clip: true;
-                lf := Flickable {
+                lf := ScrollArea {
                     x: 16px;
                     y: 16px;
                     width: parent.width - 32px;
@@ -3993,7 +4024,7 @@ export component DesktopView inherits Rectangle {
                 }
                 Rectangle { height: 1px; background: Theme.border; }
             }
-            Flickable {
+            ScrollArea {
                 vertical-stretch: 1;
                 content-height: ab.preferred-height;
                 ab := VerticalLayout {
@@ -4121,7 +4152,7 @@ export component DesktopView inherits Rectangle {
         box-w: 576px;
         box-h: min(root.height * 0.9, gl.preferred-height);
         close => { Desk.modal = ""; }
-        Flickable {
+        ScrollArea {
             content-height: gl.preferred-height;
             gl := VerticalLayout {
                 width: parent.width;
@@ -4232,7 +4263,7 @@ export component DesktopView inherits Rectangle {
                             height: 28px;
                             vertical-alignment: center;
                         }
-                        if Desk.gm-backups.length > 0: Flickable {
+                        if Desk.gm-backups.length > 0: ScrollArea {
                             height: min(176px, bkl.preferred-height);
                             content-height: bkl.preferred-height;
                             bkl := VerticalLayout {
@@ -4780,7 +4811,7 @@ export component DesktopView inherits Rectangle {
                 Rectangle { height: 1px; background: Theme.border; }
             }
             Text { text: Desk.t("modal.deps.intro"); color: Theme.text; font-size: 12 * Theme.fpx; wrap: word-wrap; }
-            Flickable {
+            ScrollArea {
                 preferred-height: min(256px, dpl.preferred-height);
                 content-height: dpl.preferred-height;
                 dpl := VerticalLayout {
@@ -5118,7 +5149,7 @@ export component DesktopView inherits Rectangle {
             }
             Rectangle { height: 1px; background: Theme.border; }
 
-            Flickable {
+            ScrollArea {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: tcb.preferred-height;
@@ -5766,21 +5797,89 @@ export component DesktopView inherits Rectangle {
                 }
                 Rectangle { height: 1px; background: Theme.border.with-alpha(0.8); }
             }
-            Flickable {
+            ScrollArea {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: cfc.preferred-height;
                 content-height: cfc.preferred-height;
                 cfc := VerticalLayout {
                     spacing: 16px;
-                    padding-right: 4px;
                     if Desk.cfg-tab == "general": VerticalLayout {
                         spacing: 16px;
+                        CfgBox {
+                                HorizontalLayout {
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text { text: Desk.t("modal.cfg.updates"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 600; }
+                                        Text { text: Desk.t("modal.cfg.current_version") + " " + Desk.version; color: Theme.text2; font-size: 12 * Theme.fpx; }
+                                        if Desk.cfg-upd-status != "": Text {
+                                            text: Desk.cfg-upd-status;
+                                            color: Desk.cfg-upd-state == 1 ? (Theme.light ? #059669 : #34d399) : Desk.cfg-upd-state == 3 ? (Theme.light ? #dc2626 : #f87171) : Theme.text2;
+                                            font-size: 12 * Theme.fpx;
+                                            font-weight: Desk.cfg-upd-state == 1 ? 600 : 400;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 6px;
+                                        DButton { h: 30px; radius: 8px; pad-x: 12px; weight: 600; has-icon: false; fill: Theme.accent; fill-hover: Theme.accent.brighter(0.12); stroke: transparent; fg: #ffffff; text: Desk.cfg-upd-busy ? Desk.t("modal.cfg.checking_updates") : Desk.t("modal.cfg.check_updates"); clicked => { Desk.cfg-action("updates"); } }
+                                    }
+                                }
+                                // #updater-panel: versiunea nouă, notele, Download & Install și progresul
+                                if Desk.app-update != "": Rectangle {
+                                    border-radius: 12px;
+                                    background: Theme.bg2.with-alpha(0.8);
+                                    border-width: 1px;
+                                    border-color: Theme.accent.with-alpha(0.3);
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 10px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: Desk.t1("modal.cfg.update_ready", "version", Desk.app-update); color: Theme.accent; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                                            DButton {
+                                                h: 28px;
+                                                radius: 8px;
+                                                pad-x: 12px;
+                                                weight: 600;
+                                                has-icon: false;
+                                                fill: Desk.cfg-upd-installing ? #05966999 : #059669;
+                                                fill-hover: Desk.cfg-upd-installing ? #05966999 : #10b981;
+                                                stroke: transparent;
+                                                fg: #ffffff;
+                                                text: Desk.cfg-upd-installing ? Desk.t("modal.cfg.downloading_update") : Desk.cfg-upd-failed ? Desk.t("modal.cfg.retry_install") : Desk.t("modal.cfg.download_install");
+                                                clicked => {
+                                                    if (!Desk.cfg-upd-installing) { Desk.cfg-action(Desk.cfg-upd-can-install ? "update-install" : "update-open"); }
+                                                }
+                                            }
+                                        }
+                                        Text { text: Desk.cfg-upd-notes; color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; max-height: 96px; overflow: elide; }
+                                        if Desk.cfg-upd-installing: VerticalLayout {
+                                            spacing: 4px;
+                                            Rectangle {
+                                                height: 8px;
+                                                border-radius: 4px;
+                                                background: Theme.border;
+                                                clip: true;
+                                                Rectangle {
+                                                    x: 0;
+                                                    width: parent.width * max(0, min(1, Desk.cfg-upd-progress));
+                                                    border-radius: 4px;
+                                                    background: #10b981;
+                                                    animate width { duration: 150ms; }
+                                                }
+                                            }
+                                            Text { text: Desk.cfg-upd-progress-label; color: Theme.text2; font-size: 11 * Theme.fpx; horizontal-alignment: right; }
+                                        }
+                                    }
+                                }
+                        }
                         CfgCheck { title: Desk.t("modal.cfg.start_bp"); desc: Desk.t("modal.cfg.start_bp_desc"); checked <=> Desk.cfg-start-bp; toggled => { Desk.cfg-action("startInBp"); } }
                         CfgCheck { title: Desk.t("modal.cfg.min_launch"); desc: Desk.t("modal.cfg.min_launch_desc"); checked <=> Desk.cfg-min-launch; toggled => { Desk.cfg-action("minimizeOnLaunch"); } }
                         CfgCheck { title: Desk.t("modal.cfg.close_tray"); desc: Desk.t("modal.cfg.close_tray_desc"); checked <=> Desk.cfg-close-tray; }
                         CfgCheck { title: Desk.t("modal.cfg.start_bg"); desc: Desk.t("modal.cfg.start_bg_desc"); checked <=> Desk.cfg-start-bg; }
-                        if Desk.cfg-is-appimage: CfgCheck { title: Desk.t("modal.cfg.appimage_menu"); desc: Desk.t("modal.cfg.appimage_menu_desc"); checked <=> Desk.cfg-appimage-menu; toggled => { Desk.cfg-action("appimageMenu"); } }
                         CfgRow {
                             title: Desk.t("modal.cfg.speed_limit");
                             desc: Desk.t("modal.cfg.speed_limit_desc");
@@ -5805,90 +5904,9 @@ export component DesktopView inherits Rectangle {
                             desc: Desk.t("modal.cfg.deps_desc");
                             ModalButton { h: 34px; stroke: Theme.border; text: Desk.t("modal.cfg.deps_btn"); clicked => { Desk.cfg-action("deps"); } }
                         }
-                        CfgRow {
-                            title: Desk.t("modal.cfg.appdata_title");
-                            desc: Desk.t("modal.cfg.appdata_desc");
-                            HorizontalLayout {
-                                spacing: 8px;
-                                ModalButton { h: 34px; stroke: Theme.border; text: Desk.t("modal.cfg.appdata_export"); clicked => { Desk.cfg-action("export"); } }
-                                ModalButton { h: 34px; stroke: Theme.border; text: Desk.t("modal.cfg.appdata_import"); clicked => { Desk.cfg-action("import"); } }
-                            }
-                        }
                         CfgBox {
                             Text { text: Desk.t("modal.cfg.language"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 700; }
                             DSelect { options: ["English (UK)", "Română"]; index <=> Desk.cfg-lang-index; picked(i) => { Desk.cfg-action("lang"); } }
-                        }
-                        VerticalLayout {
-                            spacing: 16px;
-                            Rectangle { height: 1px; background: Theme.border; }
-                            HorizontalLayout {
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 2px;
-                                    Text { text: Desk.t("modal.cfg.updates"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 600; }
-                                    Text { text: Desk.t("modal.cfg.current_version") + " " + Desk.version; color: Theme.text2; font-size: 12 * Theme.fpx; }
-                                    if Desk.cfg-upd-status != "": Text {
-                                        text: Desk.cfg-upd-status;
-                                        color: Desk.cfg-upd-state == 1 ? (Theme.light ? #059669 : #34d399) : Desk.cfg-upd-state == 3 ? (Theme.light ? #dc2626 : #f87171) : Theme.text2;
-                                        font-size: 12 * Theme.fpx;
-                                        font-weight: Desk.cfg-upd-state == 1 ? 600 : 400;
-                                        wrap: word-wrap;
-                                    }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 6px;
-                                    DButton { h: 30px; radius: 8px; pad-x: 12px; weight: 600; has-icon: false; fill: Theme.accent; fill-hover: Theme.accent.brighter(0.12); stroke: transparent; fg: #ffffff; text: Desk.cfg-upd-busy ? Desk.t("modal.cfg.checking_updates") : Desk.t("modal.cfg.check_updates"); clicked => { Desk.cfg-action("updates"); } }
-                                }
-                            }
-                            // #updater-panel: versiunea nouă, notele, Download & Install și progresul
-                            if Desk.app-update != "": Rectangle {
-                                border-radius: 12px;
-                                background: Theme.bg2.with-alpha(0.8);
-                                border-width: 1px;
-                                border-color: Theme.accent.with-alpha(0.3);
-                                VerticalLayout {
-                                    padding: 12px;
-                                    spacing: 10px;
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        Text { text: Desk.t1("modal.cfg.update_ready", "version", Desk.app-update); color: Theme.accent; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-                                        DButton {
-                                            h: 28px;
-                                            radius: 8px;
-                                            pad-x: 12px;
-                                            weight: 600;
-                                            has-icon: false;
-                                            fill: Desk.cfg-upd-installing ? #05966999 : #059669;
-                                            fill-hover: Desk.cfg-upd-installing ? #05966999 : #10b981;
-                                            stroke: transparent;
-                                            fg: #ffffff;
-                                            text: Desk.cfg-upd-installing ? Desk.t("modal.cfg.downloading_update") : Desk.cfg-upd-failed ? Desk.t("modal.cfg.retry_install") : Desk.t("modal.cfg.download_install");
-                                            clicked => {
-                                                if (!Desk.cfg-upd-installing) { Desk.cfg-action(Desk.cfg-upd-can-install ? "update-install" : "update-open"); }
-                                            }
-                                        }
-                                    }
-                                    Text { text: Desk.cfg-upd-notes; color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; max-height: 96px; overflow: elide; }
-                                    if Desk.cfg-upd-installing: VerticalLayout {
-                                        spacing: 4px;
-                                        Rectangle {
-                                            height: 8px;
-                                            border-radius: 4px;
-                                            background: Theme.border;
-                                            clip: true;
-                                            Rectangle {
-                                                x: 0;
-                                                width: parent.width * max(0, min(1, Desk.cfg-upd-progress));
-                                                border-radius: 4px;
-                                                background: #10b981;
-                                                animate width { duration: 150ms; }
-                                            }
-                                        }
-                                        Text { text: Desk.cfg-upd-progress-label; color: Theme.text2; font-size: 11 * Theme.fpx; horizontal-alignment: right; }
-                                    }
-                                }
-                            }
                         }
                     }
                     if Desk.cfg-tab == "performance": VerticalLayout {
@@ -5956,6 +5974,15 @@ export component DesktopView inherits Rectangle {
                                     changed focused => { if (!self.focused) { Desk.cfg-action("prefixDir"); } }
                                 }
                                 DButton { h: 34px; radius: 8px; pad-x: 12px; weight: 700; has-icon: false; fill: Theme.accent; fill-hover: Theme.accent.brighter(0.12); stroke: transparent; fg: #ffffff; text: Desk.t("modal.game.browse"); clicked => { Desk.cfg-action("browse:prefixDir"); } }
+                            }
+                        }
+                        CfgRow {
+                            title: Desk.t("modal.cfg.appdata_title");
+                            desc: Desk.t("modal.cfg.appdata_desc");
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ModalButton { h: 34px; stroke: Theme.border; text: Desk.t("modal.cfg.appdata_export"); clicked => { Desk.cfg-action("export"); } }
+                                ModalButton { h: 34px; stroke: Theme.border; text: Desk.t("modal.cfg.appdata_import"); clicked => { Desk.cfg-action("import"); } }
                             }
                         }
                     }
@@ -6033,14 +6060,13 @@ export component DesktopView inherits Rectangle {
                     clicked => { if (!Desk.dash-scanning) { Desk.dash-action("scan"); } }
                 }
             }
-            Flickable {
+            ScrollArea {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: dsc.preferred-height;
                 content-height: dsc.preferred-height;
                 dsc := VerticalLayout {
                     spacing: 10px;
-                    padding-right: 4px;
                     // ------------------------------ statisticile
                     if Desk.dash-tab == "stats": VerticalLayout {
                         spacing: 10px;
@@ -6329,14 +6355,13 @@ export component DesktopView inherits Rectangle {
                     }
                 }
             }
-            Flickable {
+            ScrollArea {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: rml.preferred-height;
                 content-height: rml.preferred-height;
                 rml := VerticalLayout {
                     spacing: 10px;
-                    padding-right: 4px;
                     if Desk.rm-msg != "" && !(Desk.rm-empty && Desk.rm-tab == "installed"): Text {
                         text: Desk.rm-msg;
                         color: Theme.text2;
@@ -6554,15 +6579,14 @@ export component DesktopView inherits Rectangle {
                     SubTitle { text: Desk.t("emu.systems").to-uppercase(); color: Theme.text2.with-alpha(0.8); horizontal-stretch: 1; }
                     if Desk.emu-missing-cores: OrangeChip { icon: @image-url("icons/download.svg"); text: Desk.t("emu.install_all_cores"); clicked => { Desk.emu-action("all-cores"); } }
                 }
-                Flickable {
+                ScrollArea {
                     vertical-stretch: 1;
                     min-height: 80px;
                     preferred-height: emc.preferred-height;
                     content-height: emc.preferred-height;
                     emc := VerticalLayout {
                         spacing: 6px;
-                        padding-right: 4px;
-                        for sys in Desk.emu-systems: Rectangle {
+                            for sys in Desk.emu-systems: Rectangle {
                             property <bool> help-open: false;
                             height: srl.preferred-height;
                             border-radius: 12px;

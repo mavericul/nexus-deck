@@ -25,9 +25,6 @@ const ICONS: [(&str, &[u8]); 5] = [
 ];
 const SVG: &[u8] = include_bytes!("../../assets/icons/nexusdeck.svg");
 
-/// Opțiunea din Launcher Config (nexusdeck_ui_config.appimageMenu), activă implicit
-pub const SETTING: &str = "appimageMenu";
-
 fn data_dir() -> Option<PathBuf> {
     dirs::data_dir()
 }
@@ -159,15 +156,11 @@ fn uninstall() -> Result<bool, String> {
     Ok(true)
 }
 
-/// Opțiunea e activă (implicit da)
-pub fn enabled() -> bool {
-    crate::ui_settings::load().json("nexusdeck_ui_config").and_then(|c| c.get(SETTING).and_then(Value::as_bool)).unwrap_or(true)
-}
-
-/// Aduce intrarea din meniu la zi cu opțiunea și cu calea AppImage-ului (la pornire și la schimbare)
+/// Aduce intrarea din meniu la zi cu calea AppImage-ului (la pornire). Dacă aplicația e instalată
+/// și din pachet (intrare de sistem), intrarea proprie se scoate ca să nu apară de două ori.
 pub fn sync() -> Result<(), String> {
     let Some(appimage) = appupdate::appimage_path() else { return Ok(()) };
-    let changed = if enabled() && !system_entry_exists() { install(&appimage)? } else { uninstall()? };
+    let changed = if !system_entry_exists() { install(&appimage)? } else { uninstall()? };
     if changed {
         refresh_menu();
     }
