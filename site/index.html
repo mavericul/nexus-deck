@@ -140,6 +140,9 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 
 .shot.natural img{aspect-ratio:auto}
 .shot.portrait{max-width:520px;margin-inline:auto;width:100%}
+.studio.flip{grid-template-columns:minmax(0,6fr) minmax(0,5fr)}
+@media (max-width:900px){.studio.flip{grid-template-columns:minmax(0,1fr)}}
+.studio.flip .shot.portrait{max-width:480px}
 /* lightbox */
 .shot img{cursor:zoom-in;transition:transform .2s ease}
 .shot:hover img{transform:scale(1.01)}
@@ -431,12 +434,28 @@ footer .word{font-size:16px}
           <h2 style="font-size:28px">Theme Centre</h2>
           <p class="lead" style="margin-top:14px">Every preset is one click away in the gallery. When none fits, open the Studio and build your own.</p>
           <ul class="points">
-            <li><span><b>Studio</b>: pick every color and the glow yourself</span></li>
-            <li><span><b>Patterns</b>: grid, dots, diagonals or a grid of icons behind your library</span></li>
+            <li><span><b>Seven presets</b>: four dark, three light</span></li>
+            <li><span><b>Your themes</b> sit next to the presets, and in Big Picture's Quick Settings too</span></li>
             <li><span><b>Import and export</b> themes as <code>.json</code> to share them</span></li>
             <li><span><b>The logo follows</b> your theme's colors</span></li>
           </ul>
         </div>
+      </div>
+
+      <div class="studio flip">
+        <div>
+          <div class="eyebrow">Theme Studio</div>
+          <h2 style="font-size:28px">Build a theme from scratch</h2>
+          <p class="lead" style="margin-top:14px">Start from any preset, change what you want and watch the preview update as you go. Save it and it's one click away, like the built-in ones.</p>
+          <ul class="points">
+            <li><span><b>Six colors</b>: background, panels, accent, secondary highlight, card hover glow and a three-color logo gradient</span></li>
+            <li><span><b>Dark or light</b> base, so text and borders stay readable</span></li>
+            <li><span><b>Eleven background patterns</b>: dots, grid, blueprint, diagonal, crosshatch, scanlines, carbon and more</span></li>
+            <li><span><b>Your own icon pattern</b>: pick up to three of the 1,500+ <a href="https://lucide.dev/icons" target="_blank" rel="noopener">Lucide</a> icons to tile behind your library</span></li>
+            <li><span><b>Live preview</b> of surfaces, borders and buttons before you save</span></li>
+          </ul>
+        </div>
+        <div class="shot natural portrait"><img src="shots/theme-studio.jpg" alt="Theme Studio: a live preview of a custom theme called Midnight Arcade, its name, dark base, six color pickers and eleven background patterns with a gamepad icon pattern selected" loading="lazy" width="962" height="1192"></div>
       </div>
     </div>
   </section>
