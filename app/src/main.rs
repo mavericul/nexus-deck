@@ -1339,13 +1339,21 @@ fn install(ui: &AppWindow, id: &str) {
     }
 }
 
+/// Performance Mode; cine dezactivase „Glassmorphism” (până la 2.0.4) îl are pornit
+pub fn performance_mode(cfg: &Value) -> bool {
+    match cfg.get("performanceMode").and_then(Value::as_bool) {
+        Some(on) => on,
+        None => cfg.get("glassmorphism").and_then(Value::as_bool) == Some(false),
+    }
+}
+
 thread_local! {
     /// Factorul „Interface Scaling” aplicat acum peste scara sistemului
     static UI_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
 /// Launcher Config: mărimea textului (fontSize), Interface Scaling (uiScale, ca `zoom` din
-/// aplicație) și glassmorphism
+/// aplicație), Performance Mode și fontul textului
 pub fn apply_ui_prefs(ui: &AppWindow, cfg: &Value) {
     let theme = ui.global::<Theme>();
     theme.set_fs(match cfg.get("fontSize").and_then(Value::as_str).unwrap_or("base") {
@@ -1354,7 +1362,15 @@ pub fn apply_ui_prefs(ui: &AppWindow, cfg: &Value) {
         "xl" => 1.35,
         _ => 1.1,
     });
-    theme.set_glass(cfg.get("glassmorphism").and_then(Value::as_bool) != Some(false));
+    let perf = performance_mode(cfg);
+    theme.set_glass(!perf);
+    theme.set_motion(!perf);
+    theme.set_body_font(match cfg.get("fontFamily").and_then(Value::as_str).unwrap_or("") {
+        "" => "Manrope",
+        // Slint alege singur fontul implicit al sistemului
+        "system" => "",
+        f => f,
+    }.into());
     let pct: f32 = match cfg.get("uiScale") {
         Some(Value::String(s)) => s.parse().unwrap_or(100.0),
         Some(Value::Number(n)) => n.as_f64().unwrap_or(100.0) as f32,

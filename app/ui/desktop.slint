@@ -607,7 +607,8 @@ export global Desk {
     in property <bool> cfg-backup-default;
     in property <bool> cfg-backup-busy;
     in-out property <string> cfg-prefix-dir;
-    in-out property <bool> cfg-glass;
+    in-out property <bool> cfg-perf;
+    in-out property <int> cfg-family-index;
     in-out property <bool> cfg-monitor;
     in-out property <int> cfg-font-index;
     in-out property <int> cfg-scale-index;
@@ -807,7 +808,7 @@ component SideItem inherits Rectangle {
     background: active ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.accent.with-alpha(0.12) : Theme.bg.with-alpha(0.55);
     border-width: 1px;
     border-color: active ? Theme.accent.with-alpha(0.5) : ta.has-hover ? Theme.accent.with-alpha(0.35) : Theme.border;
-    animate background, border-color { duration: 150ms; }
+    animate background, border-color { duration: Theme.motion ? 150ms : 0ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -960,7 +961,7 @@ component ManageItem inherits Rectangle {
                     border-width: 1px;
                     border-color: #10b98180;
                     // animate-pulse
-                    opacity: 0.75 + 0.25 * cos(mod(animation-tick() / 1ms, 2000) / 2000 * 360deg);
+                    opacity: Theme.motion ? 0.75 + 0.25 * cos(mod(animation-tick() / 1ms, 2000) / 2000 * 360deg) : 1;
                     Icon { source: @image-url("icons/arrow-up.svg"); tint: (Theme.light ? #059669 : #34d399); size: 12px; }
                     TouchArea {
                         mouse-cursor: pointer;
@@ -1082,9 +1083,10 @@ component GridCard inherits Rectangle {
     border-width: 1px;
     // .glass-card:hover: doar chenarul glow, fără umbra din jurul cardului
     border-color: ta.has-hover ? Theme.glow.with-alpha(0.65) : Theme.border;
-    drop-shadow-blur: 26px;
-    drop-shadow-color: ta.has-hover ? Theme.glow.with-alpha(0.72) : Theme.glow.with-alpha(0);
-    animate border-color, drop-shadow-color { duration: 200ms; easing: ease; }
+    // Performance Mode: fără umbra glow (rămâne chenarul)
+    drop-shadow-blur: Theme.motion ? 26px : 0px;
+    drop-shadow-color: ta.has-hover && Theme.motion ? Theme.glow.with-alpha(0.72) : Theme.glow.with-alpha(0);
+    animate border-color, drop-shadow-color { duration: Theme.motion ? 200ms : 0ms; easing: ease; }
     clip: true;
     property <bool> dim: !card.installed && card.status != "installing";
     property <bool> hover: ta.has-hover;
@@ -1092,7 +1094,7 @@ component GridCard inherits Rectangle {
     property <length> tag-room: root.width - 28px - 44px - (card.tags.length > 1 ? 22 * Theme.fpx : 0px);
     property <int> tags-shown: tag-room >= 100px ? 2 : tag-room >= 44px ? 1 : 0;
     opacity: dim && !hover ? 0.6 : 1;
-    animate opacity { duration: 300ms; }
+    animate opacity { duration: Theme.motion ? 300ms : 0ms; }
 
     ta := TouchArea {
     mouse-cursor: pointer;
@@ -1115,8 +1117,8 @@ component GridCard inherits Rectangle {
         background: Theme.card;
         if card.has-cover: CoverImage {
             source: dim && hover ? card.cover-hover : card.cover;
-            zoom: hover ? 1.05 : 1;
-            animate zoom { duration: 300ms; easing: ease-out; }
+            zoom: hover && Theme.motion ? 1.05 : 1;
+            animate zoom { duration: Theme.motion ? 300ms : 0ms; easing: ease-out; }
         }
         if !card.has-cover: VerticalLayout {
             alignment: center;
@@ -1132,7 +1134,7 @@ component GridCard inherits Rectangle {
                 clip: true;
                 // sub overlay-ul de hover (Play / Details) nu se mai vede
                 opacity: hover ? 0 : 1;
-                animate opacity { duration: 150ms; }
+                animate opacity { duration: Theme.motion ? 150ms : 0ms; }
                 ph := Text { width: parent.width; height: parent.height; font-family: Theme.display-font; text: card.title; color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
             }
         }
@@ -1144,7 +1146,7 @@ component GridCard inherits Rectangle {
             spacing: 6px;
             alignment: start;
             opacity: hover ? 0 : 1;
-            animate opacity { duration: 150ms; }
+            animate opacity { duration: Theme.motion ? 150ms : 0ms; }
             src-badge := TinyBadge { text: card.badge; fg: card.badge-fg; max-w: root.width - 22px; }
             if card.tier != "": TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; clickable: true; max-w: root.width - 22px - src-badge.width - 6px; clicked => { Desk.open-protondb(card.id); } }
         }
@@ -1162,7 +1164,7 @@ component GridCard inherits Rectangle {
             drop-shadow-blur: 8px;
             drop-shadow-color: #0000001a;
             opacity: hover ? 0 : 1;
-            animate opacity { duration: 150ms; }
+            animate opacity { duration: Theme.motion ? 150ms : 0ms; }
             property <color> c: card.status == "playing" ? #34d399 : card.status == "starting" || card.status == "update" ? #fbbf24 : Theme.text2;
             sl := HorizontalLayout {
                 padding-left: 8px;
@@ -1208,7 +1210,7 @@ component GridCard inherits Rectangle {
         Rectangle {
             background: Theme.bg.with-alpha(0.7);
             opacity: hover ? 1 : 0;
-            animate opacity { duration: 200ms; }
+            animate opacity { duration: Theme.motion ? 200ms : 0ms; }
             visible: self.opacity > 0.01;
             VerticalLayout {
                 alignment: center;
@@ -1312,7 +1314,7 @@ component GridCard inherits Rectangle {
             drop-shadow-blur: 6px;
             drop-shadow-color: Theme.light ? #0f172a26 : #00000040;
             opacity: card.fav || hover ? 1 : 0;
-            animate opacity { duration: 150ms; }
+            animate opacity { duration: Theme.motion ? 150ms : 0ms; }
             Icon {
                 source: card.fav ? @image-url("icons/star-fill.svg") : @image-url("icons/star-line.svg");
                 tint: Theme.light ? #d97706 : #fbbf24;
@@ -1355,7 +1357,7 @@ component GridCard inherits Rectangle {
             text: card.title;
             font-family: Theme.display-font;
             color: hover ? Theme.accent : Theme.text;
-            animate color { duration: 150ms; }
+            animate color { duration: Theme.motion ? 150ms : 0ms; }
             font-size: 14 * Theme.fpx;
             font-weight: 800;
             wrap: word-wrap;
@@ -1397,7 +1399,7 @@ component ListRow inherits Rectangle {
     border-color: ta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.border;
     property <bool> dim: !card.installed && card.status != "installing";
     opacity: dim && !ta.has-hover ? 0.6 : 1;
-    animate opacity { duration: 300ms; }
+    animate opacity { duration: Theme.motion ? 300ms : 0ms; }
     ta := TouchArea {
     mouse-cursor: pointer;
     clicked => { Desk.open-game(card.id); }
@@ -1587,7 +1589,7 @@ component EmuEmptyCard inherits Rectangle {
             background: fa.has-hover ? Theme.accent.with-alpha(0.25) : Theme.bg2.with-alpha(0.92);
             border-width: 1px;
             border-color: fa.has-hover ? Theme.accent.with-alpha(0.5) : Theme.border;
-            animate background, border-color { duration: 150ms; }
+            animate background, border-color { duration: Theme.motion ? 150ms : 0ms; }
             HorizontalLayout {
                 alignment: center;
                 spacing: 8px;
@@ -1879,7 +1881,7 @@ component ModalShell inherits Rectangle {
     callback close();
     // fade la închidere
     opacity: (top ? Desk.confirm-fading : Desk.modal-fading) ? 0 : 1;
-    animate opacity { duration: 150ms; easing: ease-in; }
+    animate opacity { duration: Theme.motion ? 150ms : 0ms; easing: ease-in; }
     // .modal-overlay: rgba(bg, 0.55) + backdrop-filter blur(16px); fără glass rgba(bg, 0.88)
     visible: top ? !Desk.snap-top : !Desk.snap-modal;
     property <bool> shown: false;
@@ -1895,12 +1897,12 @@ component ModalShell inherits Rectangle {
         height: root.height;
         image-fit: fill;
         opacity: shown ? 1 : 0;
-        animate opacity { duration: 250ms; easing: ease-out; }
+        animate opacity { duration: Theme.motion ? 250ms : 0ms; easing: ease-out; }
     }
     Rectangle {
         background: Theme.bg.with-alpha(Theme.glass ? 0.55 : 0.88);
         opacity: shown ? 1 : 0;
-        animate opacity { duration: 250ms; easing: ease-out; }
+        animate opacity { duration: Theme.motion ? 250ms : 0ms; easing: ease-out; }
     }
     TouchArea {
         clicked => { if (root.backdrop-close) { root.close(); } }
@@ -1912,11 +1914,11 @@ component ModalShell inherits Rectangle {
         x: (root.width - self.width) / 2;
         // .modal-box: scale(0.95) translateY(10px) → normal, 250 ms
         y: (root.height - self.height) / 2 + (shown ? 0px : 10px);
-        animate y { duration: 250ms; easing: ease-out; }
+        animate y { duration: Theme.motion ? 250ms : 0ms; easing: ease-out; }
         transform-scale: shown ? 1 : 0.95;
-        animate transform-scale { duration: 250ms; easing: ease-out; }
+        animate transform-scale { duration: Theme.motion ? 250ms : 0ms; easing: ease-out; }
         opacity: shown ? 1 : 0;
-        animate opacity { duration: 250ms; easing: ease-out; }
+        animate opacity { duration: Theme.motion ? 250ms : 0ms; easing: ease-out; }
         border-radius: 16px;
         background: Theme.glass ? Theme.bg2.with-alpha(0.92) : Theme.bg2;
         border-width: 1px;
@@ -2494,7 +2496,7 @@ export component DesktopView inherits Rectangle {
         }
     }
     modal-fade := Timer {
-        interval: 160ms;
+        interval: Theme.motion ? 160ms : 1ms;
         running: false;
         triggered => { self.running = false; Desk.shown-modal = ""; Desk.modal-fading = false; }
     }
@@ -2511,7 +2513,7 @@ export component DesktopView inherits Rectangle {
         }
     }
     confirm-fade := Timer {
-        interval: 160ms;
+        interval: Theme.motion ? 160ms : 1ms;
         running: false;
         triggered => { self.running = false; Desk.confirm-shown = false; Desk.confirm-fading = false; }
     }
@@ -2530,6 +2532,7 @@ export component DesktopView inherits Rectangle {
     property <image> th-pattern: Theme.pattern;
     property <bool> th-has-pattern: Theme.has-pattern;
     property <float> th-fs: Theme.fs;
+    property <string> th-font: Theme.body-font;
     property <float> th-scale: Theme.ui-scale;
     property <int> th-lang: Desk.lang-gen;
     changed th-bg => { recap.running = false; recap.running = true; }
@@ -2540,6 +2543,7 @@ export component DesktopView inherits Rectangle {
     changed th-pattern => { recap.running = false; recap.running = true; }
     changed th-has-pattern => { recap.running = false; recap.running = true; }
     changed th-fs => { recap.running = false; recap.running = true; }
+    changed th-font => { recap.running = false; recap.running = true; }
     changed th-scale => { recap.running = false; recap.running = true; }
     changed th-lang => { recap.running = false; recap.running = true; }
     recap := Timer {
@@ -3019,7 +3023,7 @@ export component DesktopView inherits Rectangle {
                             width: parent.width * max(0, min(1, Desk.dl-progress));
                             border-radius: 3px;
                             background: @linear-gradient(90deg, Theme.accent2 0%, Theme.glow 100%);
-                            animate width { duration: 300ms; }
+                            animate width { duration: Theme.motion ? 300ms : 0ms; }
                         }
                     }
                     HorizontalLayout {
@@ -3211,7 +3215,7 @@ export component DesktopView inherits Rectangle {
                                     source: r.art;
                                     focus-y: r.focus;
                                     zoom: ra.has-hover ? 1.05 : 1;
-                                    animate zoom { duration: 300ms; easing: ease-out; }
+                                    animate zoom { duration: Theme.motion ? 300ms : 0ms; easing: ease-out; }
                                 }
                                 // .continue-shade
                                 Rectangle { background: @linear-gradient(90deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0.5) 55%, Theme.bg.with-alpha(0.05) 100%); }
@@ -5868,7 +5872,7 @@ export component DesktopView inherits Rectangle {
                                                     width: parent.width * max(0, min(1, Desk.cfg-upd-progress));
                                                     border-radius: 4px;
                                                     background: #10b981;
-                                                    animate width { duration: 150ms; }
+                                                    animate width { duration: Theme.motion ? 150ms : 0ms; }
                                                 }
                                             }
                                             Text { text: Desk.cfg-upd-progress-label; color: Theme.text2; font-size: 11 * Theme.fpx; horizontal-alignment: right; }
@@ -5988,8 +5992,12 @@ export component DesktopView inherits Rectangle {
                     }
                     if Desk.cfg-tab == "ui": VerticalLayout {
                         spacing: 16px;
-                        CfgCheck { title: Desk.t("modal.cfg.glass"); desc: Desk.t("modal.cfg.glass_desc"); checked <=> Desk.cfg-glass; toggled => { Desk.cfg-action("glassmorphism"); } }
+                        CfgCheck { title: Desk.t("modal.cfg.perf"); desc: Desk.t("modal.cfg.perf_desc"); checked <=> Desk.cfg-perf; toggled => { Desk.cfg-action("performanceMode"); } }
                         CfgCheck { title: Desk.t("modal.cfg.res_mon"); desc: Desk.t("modal.cfg.res_mon_desc"); checked <=> Desk.cfg-monitor; toggled => { Desk.cfg-action("resourceMonitor"); } }
+                        CfgBox {
+                            Text { text: Desk.t("modal.cfg.font_family"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 700; }
+                            DSelect { options: [Desk.t("modal.cfg.font_default"), "Inter", "Plus Jakarta Sans", "DM Sans", "Outfit", "Nunito", Desk.t("modal.cfg.font_system")]; index <=> Desk.cfg-family-index; picked(i) => { Desk.cfg-action("fontFamily"); } }
+                        }
                         CfgBox {
                             Text { text: Desk.t("modal.cfg.font_size"); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 700; }
                             DSelect { options: [Desk.t("modal.cfg.font_sm"), Desk.t("modal.cfg.font_base"), Desk.t("modal.cfg.font_lg"), Desk.t("modal.cfg.font_xl")]; index <=> Desk.cfg-font-index; picked(i) => { Desk.cfg-action("fontSize"); } }

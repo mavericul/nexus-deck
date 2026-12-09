@@ -10,6 +10,26 @@ import "fonts/manrope-400.ttf";
 import "fonts/manrope-500.ttf";
 import "fonts/manrope-600.ttf";
 import "fonts/manrope-700.ttf";
+import "fonts/inter-400.ttf";
+import "fonts/inter-500.ttf";
+import "fonts/inter-600.ttf";
+import "fonts/inter-700.ttf";
+import "fonts/plus-jakarta-sans-400.ttf";
+import "fonts/plus-jakarta-sans-500.ttf";
+import "fonts/plus-jakarta-sans-600.ttf";
+import "fonts/plus-jakarta-sans-700.ttf";
+import "fonts/dm-sans-400.ttf";
+import "fonts/dm-sans-500.ttf";
+import "fonts/dm-sans-600.ttf";
+import "fonts/dm-sans-700.ttf";
+import "fonts/outfit-400.ttf";
+import "fonts/outfit-500.ttf";
+import "fonts/outfit-600.ttf";
+import "fonts/outfit-700.ttf";
+import "fonts/nunito-400.ttf";
+import "fonts/nunito-500.ttf";
+import "fonts/nunito-600.ttf";
+import "fonts/nunito-700.ttf";
 
 import { Theme, Icon, Chip, Logo } from "common.slint";
 import { DesktopView, Desk } from "desktop.slint";
@@ -119,13 +139,13 @@ component Hint inherits Rectangle {
                 tint: root.tint;
                 // group-hover:scale-110
                 transform-scale: ta.has-hover ? 1.1 : 1;
-                animate transform-scale { duration: 150ms; }
+                animate transform-scale { duration: Theme.motion ? 150ms : 0ms; }
             }
         }
         Text {
             text: root.label;
             color: ta.has-hover ? Theme.text : Theme.text2;
-            animate color { duration: 150ms; }
+            animate color { duration: Theme.motion ? 150ms : 0ms; }
             font-size: 14px;
             font-weight: 600;
             vertical-alignment: center;
@@ -170,7 +190,7 @@ component GameCard inherits Rectangle {
     height: w * 4 / 3 + info-h;
 
     property <float> lift: selected ? 1.0 : 0.0;
-    animate lift { duration: 150ms; easing: ease-out; }
+    animate lift { duration: Theme.motion ? 150ms : 0ms; easing: ease-out; }
 
     frame := Rectangle {
         // scale(1.05) în jurul centrului
@@ -311,7 +331,7 @@ component GameCard inherits Rectangle {
                     height: parent.height;
                     border-radius: 3px;
                     background: #22d3ee;
-                    animate width { duration: 300ms; }
+                    animate width { duration: Theme.motion ? 300ms : 0ms; }
                 }
             }
         }
@@ -453,7 +473,7 @@ component SetItemView inherits Rectangle {
                         height: 20px;
                         border-radius: 10px;
                         background: #ffffff;
-                        animate x { duration: 120ms; }
+                        animate x { duration: Theme.motion ? 120ms : 0ms; }
                     }
                 }
             }
@@ -486,7 +506,7 @@ component SetItemView inherits Rectangle {
                 height: parent.height;
                 border-radius: 5px;
                 background: focused ? #ffffff : Theme.accent;
-                animate width { duration: 120ms; }
+                animate width { duration: Theme.motion ? 120ms : 0ms; }
             }
         }
     }
@@ -497,7 +517,7 @@ export component AppWindow inherits Window {
     title: "NexusDeck";
     icon: @image-url("../assets/icons/128x128.png");
     background: Theme.bg;
-    default-font-family: "Manrope";
+    default-font-family: Theme.body-font;
     // ca în tauri.conf.json: 1440×860, minim 1380×800 (în pixeli reali, deci împărțit la scalarea interfeței)
     preferred-width: 1440px;
     preferred-height: 860px;
@@ -707,7 +727,7 @@ export component AppWindow inherits Window {
                 source: bg-a;
                 image-fit: cover;
                 opacity: show-b ? 0 : 1;
-                animate opacity { duration: 280ms; easing: ease-out; }
+                animate opacity { duration: Theme.motion ? 280ms : 0ms; easing: ease-out; }
             }
             Image {
                 x: -parent.width * 0.04;
@@ -717,7 +737,7 @@ export component AppWindow inherits Window {
                 source: bg-b;
                 image-fit: cover;
                 opacity: show-b ? 1 : 0;
-                animate opacity { duration: 280ms; easing: ease-out; }
+                animate opacity { duration: Theme.motion ? 280ms : 0ms; easing: ease-out; }
             }
         }
         // .bp-ambient-shade
@@ -770,7 +790,7 @@ export component AppWindow inherits Window {
                         background: ti == tab ? Theme.accent : transparent;
                         drop-shadow-blur: ti == tab ? 16px : 0px;
                         drop-shadow-color: Theme.accent.with-alpha(0.35);
-                        animate background { duration: 160ms; }
+                        animate background { duration: Theme.motion ? 160ms : 0ms; }
                         tab-label := Text {
                             text: t;
                             color: ti == tab ? #ffffff : Theme.text;
@@ -1030,7 +1050,7 @@ export component AppWindow inherits Window {
                         height: parent.height;
                         border-radius: 12px;
                         background: #06b6d455;
-                        animate width { duration: 300ms; }
+                        animate width { duration: Theme.motion ? 300ms : 0ms; }
                     }
                     btn-row := HorizontalLayout {
                         padding-left: 38px;
@@ -1080,7 +1100,7 @@ export component AppWindow inherits Window {
 
             Rectangle {
                 y: -sel-row * rows-area.row-h;
-                animate y { duration: 320ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
+                animate y { duration: Theme.motion ? 320ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
                 width: parent.width;
                 height: rows.length * rows-area.row-h;
 
@@ -1105,7 +1125,7 @@ export component AppWindow inherits Window {
                         property <length> view: root.width - side * 2;
                         property <length> want: row.col * (rows-area.card-w + rows-area.gap) - view / 2 + rows-area.card-w / 2;
                         x: side + 8px - max(0px, min(want, span - view));
-                        animate x { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                        animate x { duration: Theme.motion ? 260ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
                         y: rows-area.label-h + (single-row ? 24px : rows-area.pad-y * 0.55);
                         for card[ci] in row.cards: GameCard {
                             x: ci * (rows-area.card-w + rows-area.gap);
@@ -1153,7 +1173,7 @@ export component AppWindow inherits Window {
                             sel-t := Text { text: Theme.kb ? "W" : Theme.pad-select; color: Theme.text; font-size: Theme.kb ? 11px : 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
-                    Text { text: settings-label; color: sel-ta.has-hover ? Theme.text : Theme.text2; animate color { duration: 150ms; } font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: settings-label; color: sel-ta.has-hover ? Theme.text : Theme.text2; animate color { duration: Theme.motion ? 150ms : 0ms; } font-size: 14px; font-weight: 600; vertical-alignment: center; }
                   }
                 }
             }
@@ -1290,7 +1310,7 @@ export component AppWindow inherits Window {
                 property <length> off: max(0px, min(props-sel * step - self.height / 2 + row-h, total - self.height));
                 Rectangle {
                     y: -parent.off;
-                    animate y { duration: 160ms; }
+                    animate y { duration: Theme.motion ? 160ms : 0ms; }
                     for r[i] in props-rows: Rectangle {
                         y: i * props-list.step + (r.kind == "action" ? 16px : 0px);
                         height: props-list.row-h;

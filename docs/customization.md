@@ -74,8 +74,9 @@ Linux only; the tab is hidden on Windows.
 
 | Option | |
 |---|---|
-| **Glassmorphism Visual Effects** | Translucent, blurred panels. Turn it off if the interface feels slow. |
+| **Performance Mode** | Turns off blur, translucent panels, glow and animations. Turn it on if the interface feels slow. |
 | **Top Bar Resource Monitor** | CPU and RAM usage in the top bar. |
+| **Font** | The text font: Manrope (default), Inter, Plus Jakarta Sans, DM Sans, Outfit, Nunito or your system font. Headings keep Chakra Petch. |
 | **Font Size** | Small, Medium (default), Large, Extra Large. |
 | **Interface Scaling** | Zoom the whole interface. |
 

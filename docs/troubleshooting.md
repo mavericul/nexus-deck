@@ -98,7 +98,7 @@ GameMode can't reach into Flatpak apps through `gamemoderun`; RetroArch has its 
 
 ### The interface feels slow
 
-Turn off **Glassmorphism Visual Effects** in **Launcher Config → Interface**.
+Turn on **Performance Mode** in **Launcher Config → Interface**. It turns off blur, translucent panels, glow and animations.
 
 ### The dependency wizard keeps opening
 

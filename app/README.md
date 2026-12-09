@@ -28,13 +28,17 @@ Pentru a reface importul, șterge `settings.json`. Biblioteca (`games.json`) și
 - **Tema** (preseturile și temele proprii din Theme Studio) e în setările proprii (mai jos).
   Fără setări se folosește Nexus Dark.
 - **Fonturile** sunt cele din aplicație: Chakra Petch pentru titluri, file și logo, Manrope pentru
-  text (`ui/fonts`, licența OFL alături).
+  text (`ui/fonts`, licențele OFL alături). Fontul textului se poate schimba din Launcher Config →
+  Interfață (Inter, Plus Jakarta Sans, DM Sans, Outfit, Nunito sau fontul sistemului); titlurile
+  rămân Chakra Petch.
 - **Textele** sunt în `ui/i18n.json` (engleză și română; o cheie cu sufixul `_win` înlocuiește
   textul pe Windows).
-- **Blur-ul** (Glassmorphism): Slint nu are `backdrop-filter`, așa că la deschiderea unei ferestre
+- **Blur-ul**: Slint nu are `backdrop-filter`, așa că la deschiderea unei ferestre
   sau a meniului contextual aplicația face o captură a ferestrei fără stratul nou, o estompează în
   Rust (echivalentul lui `blur(16px)`) și o pune sub overlay (`src/backdrop.rs`). Captura se reface
-  când redimensionezi fereastra sau comuți setarea. Fără Glassmorphism, fundalurile sunt opace.
+  când redimensionezi fereastra sau comuți setarea. **Modul Performanță** (Launcher Config →
+  Interfață) oprește blur-ul (fundaluri opace), animațiile și umbra glow de pe carduri; cine
+  dezactivase Glassmorphism în versiunile vechi îl are pornit automat.
 - **Dimensiunea fontului** și **Scalarea interfeței** din Launcher Config se aplică pe loc.
 - **Ferestrele** se deschid și se închid cu fade (deschiderea ca în aplicație: scale 0.95 → 1,
   250 ms; închiderea 150 ms). Tux Runner nu se închide la click pe fundal.

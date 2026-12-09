@@ -37,12 +37,16 @@ export global Theme {
     // peste px-ii CSS, cum arată textul în WebKitGTK
     in-out property <float> fs: 1.1;
     out property <length> fpx: 1px * fs;
-    // Glassmorphism (Launcher Config): fundalurile translucide și blur-ul din spatele ferestrelor
+    // Performance Mode (Launcher Config) le oprește pe amândouă: fundalurile translucide și
+    // blur-ul din spatele ferestrelor (glass), respectiv animațiile și efectele de glow (motion)
     in-out property <bool> glass: true;
+    in-out property <bool> motion: true;
     // Interface Scaling din Launcher Config (1.0 = 100%)
     in-out property <float> ui-scale: 1.0;
 
     out property <string> display-font: "Chakra Petch";
+    // Fontul textului (Launcher Config → Font); titlurile rămân Chakra Petch. "" = fontul sistemului
+    in-out property <string> body-font: "Manrope";
     // Fontul monospațiat al sistemului (fc-match monospace), setat din Rust
     in-out property <string> mono-font: "monospace";
 

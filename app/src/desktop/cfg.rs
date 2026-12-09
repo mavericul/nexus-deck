@@ -11,6 +11,8 @@ const UI_KEY: &str = "nexusdeck_ui_config";
 const SYS_KEY: &str = "nexus_bp_system_state_v1";
 const FONT_SIZES: [&str; 4] = ["sm", "base", "lg", "xl"];
 const UI_SCALES: [&str; 4] = ["90", "100", "110", "125"];
+/// Launcher Config → Font: "" = Manrope (implicit), „system” = fontul sistemului
+pub const FONT_FAMILIES: [&str; 7] = ["", "Inter", "Plus Jakarta Sans", "DM Sans", "Outfit", "Nunito", "system"];
 const EXPORTED_UI_KEYS: [&str; 9] = [
     "nexusdeck_ui_config",
     "nexus_theme_config",
@@ -58,7 +60,9 @@ pub fn open(ui: &AppWindow) {
     d.set_cfg_shader_index(if b(&cfg, "shaderAsync", true) { 0 } else { 1 });
     d.set_cfg_games_dir(s("gamesDir").into());
     d.set_cfg_prefix_dir(s("prefixDir").into());
-    d.set_cfg_glass(b(&cfg, "glassmorphism", true));
+    d.set_cfg_perf(crate::performance_mode(&Value::Object(cfg.clone())));
+    let family = s("fontFamily");
+    d.set_cfg_family_index(FONT_FAMILIES.iter().position(|f| *f == family).unwrap_or(0) as i32);
     d.set_cfg_monitor(b(&cfg, "resourceMonitor", true));
     let font = cfg.get("fontSize").and_then(Value::as_str).unwrap_or("base");
     d.set_cfg_font_index(FONT_SIZES.iter().position(|f| *f == font).unwrap_or(1) as i32);
@@ -158,8 +162,12 @@ pub fn action(ui: &AppWindow, action: &str) {
             change_backup(ui, Some(path));
         }),
         "backup-default" => change_backup(ui, None),
-        "glassmorphism" => {
-            save_key(ui, UI_KEY, "glassmorphism", json!(d.get_cfg_glass()));
+        "performanceMode" => {
+            save_key(ui, UI_KEY, "performanceMode", json!(d.get_cfg_perf()));
+            crate::apply_ui_prefs(ui, &Value::Object(read_json(UI_KEY)));
+        }
+        "fontFamily" => {
+            save_key(ui, UI_KEY, "fontFamily", json!(FONT_FAMILIES[d.get_cfg_family_index().clamp(0, 6) as usize]));
             crate::apply_ui_prefs(ui, &Value::Object(read_json(UI_KEY)));
         }
         "resourceMonitor" => {
