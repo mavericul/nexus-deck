@@ -1083,7 +1083,6 @@ fn apply_bp_texts(ui: &AppWindow, tr: &I18n) {
     ui.set_hint_back_only(tr.t("bp.hint.back").into());
     ui.set_hint_change(tr.t("bp.hint.change_runner").into());
     ui.set_hint_toggle(tr.t("bp.hint.toggle_apply").into());
-    ui.set_keyboard_help(tr.t("bp.keyboard_help").into());
     ui.set_osk_placeholder(tr.t("bp.search.placeholder").into());
     ui.set_osk_clear_label(tr.t("bp.search.clear").into());
     ui.set_osk_done_label(tr.t("bp.search.done").into());
@@ -2475,6 +2474,10 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             }
             continue;
         }
+        // Ultima intrare a fost de la controller: glifele arată butoanele, nu tastele
+        if matches!(ev.event, EventType::ButtonPressed(..)) {
+            ui.global::<Theme>().set_kb(false);
+        }
         match ev.event {
             EventType::ButtonPressed(Button::South, _) => on_accept(ui),
             EventType::ButtonPressed(Button::West, _) => on_options(ui),
@@ -2523,6 +2526,7 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
     if dir == (0, 0) {
         rep.dir = dir;
     } else if dir != rep.dir {
+        ui.global::<Theme>().set_kb(false);
         rep.dir = dir;
         rep.next_at = now + Duration::from_millis(320);
         on_nav(ui, dir.0, dir.1);
@@ -2978,6 +2982,8 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Ok(mut gilrs) = gilrs::Gilrs::new() {
         if let Some((_, pad)) = gilrs.gamepads().next() {
             apply_pad_layout(&ui, pad.name(), pad.vendor_id());
+            // Cu un controller conectat la pornire, glifele arată butoanele lui
+            ui.global::<Theme>().set_kb(false);
         }
         let w = ui.as_weak();
         let mut rep = PadRepeat { dir: (0, 0), next_at: Instant::now(), layout: "", announced: Vec::new() };

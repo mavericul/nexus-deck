@@ -77,17 +77,22 @@ export struct PropRow {
 
 component Glyph inherits Rectangle {
     in property <string> letter;
+    // Tasta echivalentă: cu tastatura (Theme.kb) glifa devine o tastă
+    in property <string> key;
     in property <color> tint;
     in property <color> fg: #020617;
     in property <length> size: 26px;
-    width: size;
+    property <bool> as-key: Theme.kb && key != "";
+    width: as-key ? max(size, gt.preferred-width + size * 0.6) : size;
     height: size;
-    border-radius: size / 2;
-    background: tint;
-    Text {
-        text: root.letter;
-        color: fg;
-        font-size: size * 0.48;
+    border-radius: as-key ? size * 0.25 : size / 2;
+    background: as-key ? Theme.bg2 : tint;
+    border-width: as-key ? 1px : 0px;
+    border-color: Theme.text2.with-alpha(0.5);
+    gt := Text {
+        text: as-key ? root.key : root.letter;
+        color: as-key ? Theme.text : fg;
+        font-size: size * (as-key ? 0.42 : 0.48);
         font-weight: 800;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -97,6 +102,7 @@ component Glyph inherits Rectangle {
 // Legenda de jos: se poate apăsa și cu mouse-ul (#bp-btn-a/b/x/y din aplicație)
 component Hint inherits Rectangle {
     in property <string> letter;
+    in property <string> key;
     in property <color> tint;
     in property <string> label;
     callback clicked();
@@ -109,6 +115,7 @@ component Hint inherits Rectangle {
             alignment: center;
             Glyph {
                 letter: root.letter;
+                key: root.key;
                 tint: root.tint;
                 // group-hover:scale-110
                 transform-scale: ta.has-hover ? 1.1 : 1;
@@ -133,10 +140,11 @@ component Hint inherits Rectangle {
 // Bara de jos a ecranelor de deasupra (opțiuni, proprietăți, jurnal)
 component OverlayHint inherits HorizontalLayout {
     in property <string> letter;
+    in property <string> key;
     in property <string> label;
     spacing: 10px;
     alignment: start;
-    VerticalLayout { alignment: center; Glyph { letter: root.letter; tint: Theme.accent; fg: #ffffff; size: 32px; } }
+    VerticalLayout { alignment: center; Glyph { letter: root.letter; key: root.key; tint: Theme.accent; fg: #ffffff; size: 32px; } }
     Text { text: root.label; color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
 }
 
@@ -550,7 +558,6 @@ export component AppWindow inherits Window {
     in property <string> hint-back: "BACK / EXIT";
     in property <string> hint-details: "GAME DETAILS";
     in property <string> hint-search: "SEARCH";
-    in property <string> keyboard-help;
 
     // Opțiunile jocului (X)
     in property <bool> details-open;
@@ -1124,10 +1131,10 @@ export component AppWindow inherits Window {
                 x: side;
                 width: root.width - side * 2;
                 spacing: 32px;
-                Hint { letter: Theme.pad-a; tint: Theme.pad-a-color; label: hint-launch; clicked => { root.activate(); } }
-                Hint { letter: Theme.pad-b; tint: Theme.pad-b-color; label: hint-back; clicked => { root.back(); } }
-                Hint { letter: Theme.pad-x; tint: Theme.pad-x-color; label: hint-details; clicked => { root.options(); } }
-                Hint { letter: Theme.pad-y; tint: Theme.pad-y-color; label: hint-search; clicked => { root.search(); } }
+                Hint { letter: Theme.pad-a; key: "Enter"; tint: Theme.pad-a-color; label: hint-launch; clicked => { root.activate(); } }
+                Hint { letter: Theme.pad-b; key: "Esc"; tint: Theme.pad-b-color; label: hint-back; clicked => { root.back(); } }
+                Hint { letter: Theme.pad-x; key: "A"; tint: Theme.pad-x-color; label: hint-details; clicked => { root.options(); } }
+                Hint { letter: Theme.pad-y; key: "S"; tint: Theme.pad-y-color; label: hint-search; clicked => { root.search(); } }
                 Rectangle {
                   horizontal-stretch: 0;
                   width: sel-l.preferred-width;
@@ -1143,13 +1150,12 @@ export component AppWindow inherits Window {
                             background: Theme.bg2;
                             border-width: 1px;
                             border-color: Theme.border;
-                            sel-t := Text { text: Theme.pad-select; color: Theme.text; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                            sel-t := Text { text: Theme.kb ? "W" : Theme.pad-select; color: Theme.text; font-size: Theme.kb ? 11px : 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     Text { text: settings-label; color: sel-ta.has-hover ? Theme.text : Theme.text2; animate color { duration: 150ms; } font-size: 14px; font-weight: 600; vertical-alignment: center; }
                   }
                 }
-                Text { text: keyboard-help; color: Theme.text2; font-family: Theme.mono-font; font-size: 12px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }
         }
 
@@ -1232,12 +1238,12 @@ export component AppWindow inherits Window {
                 width: root.width - 80px;
                 height: 91px;
                 spacing: 12px;
-                VerticalLayout { alignment: center; KeyCap { text: "D-PAD"; } }
+                VerticalLayout { alignment: center; KeyCap { text: Theme.kb ? "↑ ↓ ← →" : "D-PAD"; } }
                 Text { text: hint-nav; color: Theme.text2; font-size: 14px; font-weight: 700; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                OverlayHint { letter: Theme.pad-a; label: hint-select; }
+                OverlayHint { letter: Theme.pad-a; key: "Enter"; label: hint-select; }
                 Rectangle { width: 20px; }
-                OverlayHint { letter: Theme.pad-b; label: hint-back-only; }
+                OverlayHint { letter: Theme.pad-b; key: "Esc"; label: hint-back-only; }
             }
         }
 
@@ -1351,12 +1357,12 @@ export component AppWindow inherits Window {
                 width: root.width - 80px;
                 height: 91px;
                 spacing: 12px;
-                VerticalLayout { alignment: center; KeyCap { text: "‹ ›"; } }
+                VerticalLayout { alignment: center; KeyCap { text: Theme.kb ? "← →" : "‹ ›"; } }
                 Text { text: hint-change; color: Theme.text2; font-size: 14px; font-weight: 700; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                OverlayHint { letter: Theme.pad-a; label: hint-toggle; }
+                OverlayHint { letter: Theme.pad-a; key: "Enter"; label: hint-toggle; }
                 Rectangle { width: 20px; }
-                OverlayHint { letter: Theme.pad-b; label: hint-back-only; }
+                OverlayHint { letter: Theme.pad-b; key: "Esc"; label: hint-back-only; }
             }
         }
 
@@ -1410,10 +1416,10 @@ export component AppWindow inherits Window {
                 width: root.width - 80px;
                 height: 91px;
                 spacing: 12px;
-                VerticalLayout { alignment: center; KeyCap { text: "D-PAD"; } }
+                VerticalLayout { alignment: center; KeyCap { text: Theme.kb ? "↑ ↓ ← →" : "D-PAD"; } }
                 Text { text: log-scroll-hint; color: Theme.text2; font-size: 14px; font-weight: 700; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                OverlayHint { letter: Theme.pad-b; label: hint-back-only; }
+                OverlayHint { letter: Theme.pad-b; key: "Esc"; label: hint-back-only; }
             }
         }
 
@@ -1513,20 +1519,20 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 6px;
                             horizontal-stretch: 0;
-                            VerticalLayout { alignment: center; KeyCap { text: "‹ ›"; } }
+                            VerticalLayout { alignment: center; KeyCap { text: Theme.kb ? "← →" : "‹ ›"; } }
                             Text { text: hint-adjust; color: Theme.text2; font-size: 12px; font-weight: 700; vertical-alignment: center; }
                         }
                         HorizontalLayout {
                             spacing: 6px;
                             horizontal-stretch: 0;
-                            VerticalLayout { alignment: center; Glyph { letter: Theme.pad-a; tint: Theme.accent; fg: #ffffff; size: 24px; } }
+                            VerticalLayout { alignment: center; Glyph { letter: Theme.pad-a; key: "Enter"; tint: Theme.accent; fg: #ffffff; size: 24px; } }
                             Text { text: hint-select; color: Theme.text2; font-size: 12px; font-weight: 700; vertical-alignment: center; }
                         }
                         Rectangle { horizontal-stretch: 1; }
                         HorizontalLayout {
                             spacing: 6px;
                             horizontal-stretch: 0;
-                            VerticalLayout { alignment: center; Glyph { letter: Theme.pad-b; tint: Theme.accent; fg: #ffffff; size: 24px; } }
+                            VerticalLayout { alignment: center; Glyph { letter: Theme.pad-b; key: "Esc"; tint: Theme.accent; fg: #ffffff; size: 24px; } }
                             Text { text: hint-back-only; color: Theme.text2; font-size: 12px; font-weight: 700; vertical-alignment: center; }
                         }
                     }
@@ -1630,10 +1636,11 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: 18px;
                         height: 24px;
-                        HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-a; tint: Theme.pad-a-color; size: 20px; } } Text { text: osk-hint-type; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
-                        HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-x; tint: Theme.pad-x-color; size: 20px; } } Text { text: osk-hint-backspace; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
-                        HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-y; tint: Theme.pad-y-color; size: 20px; } } Text { text: osk-hint-space; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
-                        HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-b; tint: Theme.pad-b-color; size: 20px; } } Text { text: osk-hint-close; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                        // Cu tastatura se scrie direct: rămân doar ștergerea și închiderea
+                        if !Theme.kb: HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-a; tint: Theme.pad-a-color; size: 20px; } } Text { text: osk-hint-type; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-x; key: "⌫"; tint: Theme.pad-x-color; size: 20px; } } Text { text: osk-hint-backspace; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                        if !Theme.kb: HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-y; tint: Theme.pad-y-color; size: 20px; } } Text { text: osk-hint-space; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
+                        HorizontalLayout { spacing: 6px; horizontal-stretch: 0; VerticalLayout { alignment: center; Glyph { letter: Theme.pad-b; key: "Esc"; tint: Theme.pad-b-color; size: 20px; } } Text { text: osk-hint-close; color: Theme.text2; font-size: 11px; font-weight: 600; vertical-alignment: center; } }
                         Text { text: osk-help; color: Theme.text2.with-alpha(0.7); font-family: Theme.mono-font; font-size: 11px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
                     }
                 }
@@ -1677,6 +1684,7 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if (Desk.active) { return reject; }
             if (root.osk-open) {
+                Theme.kb = true;
                 if (event.text == Key.LeftArrow) { root.nav(-1, 0); return accept; }
                 if (event.text == Key.RightArrow) { root.nav(1, 0); return accept; }
                 if (event.text == Key.UpArrow) { root.nav(0, -1); return accept; }
@@ -1688,19 +1696,20 @@ export component AppWindow inherits Window {
                 root.osk-text(event.text);
                 return accept;
             }
-            if (event.text == Key.LeftArrow || event.text == "a" || event.text == "A") { root.nav(-1, 0); return accept; }
-            if (event.text == Key.RightArrow || event.text == "d" || event.text == "D") { root.nav(1, 0); return accept; }
-            if (event.text == Key.UpArrow || event.text == "w" || event.text == "W") { root.nav(0, -1); return accept; }
-            if (event.text == Key.DownArrow || event.text == "s" || event.text == "S") { root.nav(0, 1); return accept; }
-            if (event.text == Key.PageUp) { root.nav(0, -10); return accept; }
-            if (event.text == Key.PageDown) { root.nav(0, 10); return accept; }
-            if (event.text == "q" || event.text == "Q") { root.switch-tab(-1); return accept; }
-            if (event.text == "e" || event.text == "E") { root.switch-tab(1); return accept; }
-            if (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
-            if (event.text == "x" || event.text == "X") { root.options(); return accept; }
-            if (event.text == "y" || event.text == "Y" || event.text == "/") { root.search(); return accept; }
-            if (event.text == Key.Tab) { root.settings(); return accept; }
-            if (event.text == Key.Escape || event.text == Key.Backspace) { root.back(); return accept; }
+            // Săgețile navighează; Enter / Esc / A / S / W țin locul butoanelor A / B / X / Y / Select
+            if (event.text == Key.LeftArrow) { Theme.kb = true; root.nav(-1, 0); return accept; }
+            if (event.text == Key.RightArrow) { Theme.kb = true; root.nav(1, 0); return accept; }
+            if (event.text == Key.UpArrow) { Theme.kb = true; root.nav(0, -1); return accept; }
+            if (event.text == Key.DownArrow) { Theme.kb = true; root.nav(0, 1); return accept; }
+            if (event.text == Key.PageUp) { Theme.kb = true; root.nav(0, -10); return accept; }
+            if (event.text == Key.PageDown) { Theme.kb = true; root.nav(0, 10); return accept; }
+            if (event.text == "q" || event.text == "Q") { Theme.kb = true; root.switch-tab(-1); return accept; }
+            if (event.text == "e" || event.text == "E") { Theme.kb = true; root.switch-tab(1); return accept; }
+            if (event.text == Key.Return || event.text == " ") { Theme.kb = true; root.activate(); return accept; }
+            if (event.text == "a" || event.text == "A") { Theme.kb = true; root.options(); return accept; }
+            if (event.text == "s" || event.text == "S" || event.text == "/") { Theme.kb = true; root.search(); return accept; }
+            if (event.text == "w" || event.text == "W") { Theme.kb = true; root.settings(); return accept; }
+            if (event.text == Key.Escape || event.text == Key.Backspace) { Theme.kb = true; root.back(); return accept; }
             reject
         }
     }
