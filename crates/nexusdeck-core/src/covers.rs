@@ -1,9 +1,11 @@
-//! Căutarea coperților (Steam / SteamGridDB).
+//! Căutarea coperților (Steam / Lutris / SteamGridDB).
 //!
-//! Ordinea: App ID-ul Steam al jocului, dacă îl știm (cel mai sigur); SteamGridDB, cu o cheie;
-//! căutarea în magazinul Steam după titlu, acceptând doar un rezultat al cărui nume se potrivește
-//! cu titlul (nu editoare, coloane sonore, demo-uri). Orice adresă se verifică înainte să fie
-//! întoarsă, ca o copertă care nu există să nu fie raportată ca găsită.
+//! Ordinea: App ID-ul Steam al jocului, dacă îl știm (cel mai sigur); coperta pe care Lutris a
+//! descărcat-o deja pe disc; SteamGridDB, cu o cheie; căutarea în magazinul Steam după titlu;
+//! catalogul lutris.net (după slug sau după titlu, cu coperțile IGDB). La căutările după titlu se
+//! acceptă doar un rezultat al cărui nume se potrivește cu titlul (nu editoare, coloane sonore,
+//! demo-uri). Orice adresă se verifică înainte să fie întoarsă, ca o copertă care nu există să nu
+//! fie raportată ca găsită.
 
 use serde_json::Value;
 
@@ -122,15 +124,104 @@ pub async fn url_alive(url: &str) -> bool {
 
 /// Coperta unui joc, după titlu
 pub async fn search_cover_art(title: String) -> Result<Option<String>, String> {
-    find_cover(title, None).await
+    find_cover(title, None, None).await
 }
 
-/// Coperta unui joc: întâi după App ID-ul Steam (dacă îl știm), apoi după titlu
-pub async fn find_cover(title: String, steam_app_id: Option<String>) -> Result<Option<String>, String> {
+/// Slug-ul Lutris al unui joc importat din Lutris („lutris:rungame/<slug>”)
+pub fn lutris_slug_of(exe_path: &str) -> Option<String> {
+    let slug = exe_path.strip_prefix("lutris:rungame/")?.trim();
+    (!slug.is_empty() && !slug.contains('/')).then(|| slug.to_string())
+}
+
+/// Folderele de date ale lui Lutris (instalarea obișnuită, cea veche din ~/.cache și Flatpak)
+fn lutris_dirs(kind: &str) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Some(d) = dirs::data_dir() {
+        out.push(d.join("lutris").join(kind));
+    }
+    if let Some(d) = dirs::cache_dir() {
+        out.push(d.join("lutris").join(kind));
+    }
+    if let Some(h) = dirs::home_dir() {
+        out.push(h.join(".var/app/net.lutris.Lutris/data/lutris").join(kind));
+        out.push(h.join(".var/app/net.lutris.Lutris/cache/lutris").join(kind));
+    }
+    out
+}
+
+/// Coperta și bannerul pe care Lutris le-a descărcat deja pentru un joc (căi locale)
+pub fn lutris_local_art(slug: &str) -> (Option<String>, Option<String>) {
+    let find = |kind: &str| {
+        lutris_dirs(kind).into_iter().find_map(|dir| {
+            ["jpg", "png", "jpeg", "webp"].iter().find_map(|ext| {
+                let p = dir.join(format!("{slug}.{ext}"));
+                std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() > 0).then(|| p.to_string_lossy().into_owned())
+            })
+        })
+    };
+    if slug.is_empty() {
+        return (None, None);
+    }
+    (find("coverart"), find("banners"))
+}
+
+/// Coperta din catalogul lutris.net: după slug, apoi după titlu (doar cu un nume potrivit).
+/// Coperțile sunt de la IGDB; varianta la rezoluție dublă, dacă există.
+async fn lutris_net(title: &str, slug: Option<&str>) -> Option<String> {
+    let client = crate::http::api_client();
+    let cover_of = |g: &Value| g.get("coverart").and_then(Value::as_str).filter(|u| u.starts_with("http")).map(String::from);
+    let mut found: Option<String> = None;
+    if let Some(slug) = slug {
+        let url = format!("https://lutris.net/api/games/{}", urlencoding::encode(slug));
+        if let Ok(res) = client.get(&url).send().await {
+            if res.status().is_success() {
+                if let Ok(j) = res.json::<Value>().await {
+                    found = cover_of(&j);
+                }
+            }
+        }
+    }
+    if found.is_none() && !title.is_empty() {
+        let url = format!("https://lutris.net/api/games?search={}", urlencoding::encode(title));
+        let json: Value = client.get(&url).send().await.ok()?.json().await.ok()?;
+        let results = json.get("results").and_then(Value::as_array)?;
+        let items: Vec<(String, String)> = results
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| cover_of(g).is_some())
+            .filter_map(|(i, g)| Some((i.to_string(), g.get("name")?.as_str()?.to_string())))
+            .collect();
+        let i: usize = best_match(title, &items)?.parse().ok()?;
+        found = cover_of(&results[i]);
+    }
+    let url = found?;
+    if let Some(hi) = igdb_hires(&url) {
+        if url_alive(&hi).await {
+            return Some(hi);
+        }
+    }
+    url_alive(&url).await.then_some(url)
+}
+
+/// …/media/igdb/cover_big/<id>.jpg → coperta IGDB la rezoluție dublă (528×704 în loc de 264×352)
+fn igdb_hires(url: &str) -> Option<String> {
+    let (_, file) = url.split_once("/igdb/cover_big/")?;
+    let id = file.strip_suffix(".jpg")?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
+        .then(|| format!("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/{id}.jpg"))
+}
+
+/// Coperta unui joc: întâi după App ID-ul Steam (dacă îl știm), apoi ce a descărcat Lutris,
+/// apoi după titlu (SteamGridDB, magazinul Steam, lutris.net)
+pub async fn find_cover(title: String, steam_app_id: Option<String>, lutris_slug: Option<String>) -> Result<Option<String>, String> {
     if let Some(id) = steam_app_id.as_deref().filter(|s| !s.is_empty()) {
         if let Some(url) = steam_asset_url(id, SteamAsset::Capsule).await {
             return Ok(Some(url));
         }
+    }
+    let slug = lutris_slug.as_deref().filter(|s| !s.is_empty());
+    if let Some(local) = slug.and_then(|s| lutris_local_art(s).0) {
+        return Ok(Some(local));
     }
 
     let clean = clean_title(&title);
@@ -148,7 +239,8 @@ pub async fn find_cover(title: String, steam_app_id: Option<String>) -> Result<O
         urlencoding::encode(&clean)
     );
     let client = crate::http::api_client();
-    let items: Vec<(String, String)> = match client.get(&search).send().await {
+    let steam_res = client.get(&search).send().await;
+    let items: Vec<(String, String)> = match steam_res {
         Ok(res) => res
             .json::<Value>()
             .await
@@ -158,14 +250,20 @@ pub async fn find_cover(title: String, steam_app_id: Option<String>) -> Result<O
             .iter()
             .filter_map(|it| Some((it.get("id")?.as_i64()?.to_string(), it.get("name")?.as_str()?.to_string())))
             .collect(),
-        Err(e) => return Err(e.to_string()),
+        Err(e) => {
+            // magazinul Steam nu răspunde: lutris.net poate totuși avea coperta
+            return match lutris_net(&clean, slug).await {
+                Some(url) => Ok(Some(url)),
+                None => Err(e.to_string()),
+            };
+        }
     };
     if let Some(id) = best_match(&clean, &items) {
         if let Some(url) = steam_asset_url(&id, SteamAsset::Capsule).await {
             return Ok(Some(url));
         }
     }
-    Ok(None)
+    Ok(lutris_net(&clean, slug).await)
 }
 
 /// SteamGridDB, doar cu o cheie reală (STEAMGRIDDB_API_KEY); primul rezultat cu nume potrivit
@@ -319,6 +417,18 @@ mod tests {
     }
 
     #[test]
+    fn lutris_helpers() {
+        assert_eq!(lutris_slug_of("lutris:rungame/pro-evolution-soccer-2010").as_deref(), Some("pro-evolution-soccer-2010"));
+        assert_eq!(lutris_slug_of("lutris:rungameid/12"), None);
+        assert_eq!(lutris_slug_of("/games/x.exe"), None);
+        assert_eq!(
+            igdb_hires("https://lutris.net/media/igdb/cover_big/co3z3i.jpg").as_deref(),
+            Some("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co3z3i.jpg")
+        );
+        assert_eq!(igdb_hires("https://lutris.net/media/igdb/Hades_cover_art.webp"), None);
+    }
+
+    #[test]
     fn version_suffix() {
         assert_eq!(clean_title("Some Game v1.2.3"), "Some Game");
         assert_eq!(clean_title("  Celeste  "), "Celeste");
@@ -332,7 +442,7 @@ mod live {
     #[ignore]
     fn live_lookup() {
         use super::*;
-        let run = |t: &str, id: Option<&str>| crate::events::block_on(find_cover(t.into(), id.map(String::from)));
+        let run = |t: &str, id: Option<&str>| crate::events::block_on(find_cover(t.into(), id.map(String::from), None));
         println!("FM24 id   {:?}", run("Football Manager 2024", Some("2252570")));
         println!("FM24 name {:?}", run("Football Manager 2024", None));
         println!("PEAK id   {:?}", run("PEAK", Some("3527290")));
@@ -341,5 +451,8 @@ mod live {
         println!("Hades     {:?}", run("Hades", None));
         println!("Skyrim    {:?}", run("Skyrim Special Edition", None));
         println!("Nonsense  {:?}", run("Qwzx Nonexistent Game 9000", None));
+        println!("PES 2010  {:?}", run("Pro Evolution Soccer 2010", None));
+        let slug = crate::events::block_on(find_cover("PES".into(), None, Some("pro-evolution-soccer-2010".into())));
+        println!("PES slug  {:?}", slug);
     }
 }

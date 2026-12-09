@@ -669,6 +669,8 @@ fn save(ui: &AppWindow) {
     refresh(ui);
     rebuild_rows(ui);
     dtoast(ui, &tv("toast.settings_saved", &[("title", &title)]), 1);
+    // un joc nou adăugat fără copertă: căutată automat
+    super::auto_covers(ui);
 }
 
 /// Un joc nou în bibliotecă (și în games.json, în afara modului demo)

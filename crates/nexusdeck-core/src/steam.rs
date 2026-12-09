@@ -756,6 +756,8 @@ pub fn scan_launchers() -> Vec<Game> {
                     if let Ok(iter) = game_iter {
                         for g in iter.flatten() {
                             let (id, name, slug, runner, directory) = g;
+                            // coperta descărcată deja de Lutris (bannerele lui sunt prea mici)
+                            let cover = crate::covers::lutris_local_art(&slug).0;
                             games.push(Game {
                                 id: format!("lutris_{}", id),
                                        title: name,
@@ -767,7 +769,7 @@ pub fn scan_launchers() -> Vec<Game> {
                                        env_vars: None,
                                        use_gamemode: true,
                                        use_mangohud: false,
-                                       cover_url: None,
+                                       cover_url: cover,
                                        banner_url: None,
                                        genre: Some("Action".to_string()),
                                        source: Some("lutris".to_string()),

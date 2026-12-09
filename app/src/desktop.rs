@@ -325,7 +325,16 @@ fn card(state: &mut State, gi: usize, accent: Color) -> DCard {
         ("", String::new())
     };
     let pt = g.playtime_minutes.unwrap_or(0);
-    let pt_short = if pt >= 60 { format!("{}h", pt / 60) } else if pt > 0 { format!("{pt}m") } else { String::new() };
+    // ca pe Continue playing, dar fără „0m” la ore întregi: „1h 40m”, „2h”, „25m”
+    let pt_short = if pt >= 60 && pt % 60 > 0 {
+        format!("{}h {}m", pt / 60, pt % 60)
+    } else if pt >= 60 {
+        format!("{}h", pt / 60)
+    } else if pt > 0 {
+        format!("{pt}m")
+    } else {
+        String::new()
+    };
     let lp = g.last_played_ms();
     let meta = if lp > 0 {
         let when = tv("game.played_when", &[("when", &relative_time(lp, &state.lang, &state.tr))]);
@@ -1411,6 +1420,7 @@ fn make_shortcut(ui: &AppWindow, g: Game, steam: bool) {
 pub fn startup(ui: &AppWindow) {
     deps::startup(ui);
     runmgr::ge_startup(ui);
+    auto_covers(ui);
 }
 
 /// #sidebar-download-box: descărcarea în curs (sau cea Epic pusă pe pauză) și coada
@@ -1847,7 +1857,8 @@ fn fetch_cover(ui: &AppWindow, g: Game) {
     std::thread::spawn(move || {
         // jocurile Steam: după App ID (sigur); celelalte: după titlu, doar cu un nume potrivit
         let app_id = nexusdeck_core::covers::steam_app_id_of(g.steam_app_id.as_deref(), &g.exe_path, &g.id);
-        let res = nexusdeck_core::events::block_on(nexusdeck_core::covers::find_cover(g.title.clone(), app_id));
+        let slug = nexusdeck_core::covers::lutris_slug_of(&g.exe_path);
+        let res = nexusdeck_core::events::block_on(nexusdeck_core::covers::find_cover(g.title.clone(), app_id, slug));
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
             match res {
@@ -1862,6 +1873,60 @@ fn fetch_cover(ui: &AppWindow, g: Game) {
                 Err(e) => dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2),
             }
         });
+    });
+}
+
+/// Căutarea automată a coperților rulează deja (una singură odată)
+static AUTO_COVERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Jocurile fără copertă (adăugate de mână, din Lutris, ROM-uri) pe care căutarea automată nu
+/// le-a încercat încă; jocurile Steam își iau imaginile după App ID
+fn needs_auto_cover(g: &Game) -> bool {
+    cover_of(g).is_none() && g.steam_id().is_none() && g.extra.get("cover_auto").and_then(Value::as_bool) != Some(true)
+}
+
+/// Coperțile lipsă, căutate în fundal, câte un joc pe rând, fără mesaje. Un joc căutat e marcat
+/// („cover_auto”), ca să nu fie căutat la fiecare pornire; după o eroare de rețea rămâne nemarcat.
+/// „Find cover art” din meniul jocului caută oricând din nou.
+pub fn auto_covers(ui: &AppWindow) {
+    use std::sync::atomic::Ordering;
+    let todo: Vec<Game> = with_state(|s| if s.demo { Vec::new() } else { s.games.iter().filter(|g| needs_auto_cover(g)).cloned().collect() })
+        .unwrap_or_default();
+    if todo.is_empty() || AUTO_COVERS.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        for g in todo {
+            let app_id = nexusdeck_core::covers::steam_app_id_of(g.steam_app_id.as_deref(), &g.exe_path, &g.id);
+            let slug = nexusdeck_core::covers::lutris_slug_of(&g.exe_path);
+            let res = nexusdeck_core::events::block_on(nexusdeck_core::covers::find_cover(g.title.clone(), app_id, slug));
+            let Ok(found) = res else { continue };
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                // între timp jocul poate să fi primit o copertă (sau șters): nu o înlocuim
+                let still = with_state(|s| s.games.iter().any(|x| x.id == g.id && cover_of(x).is_none())).unwrap_or(false);
+                if !still {
+                    return;
+                }
+                let hit = found.is_some();
+                update_game(&g.id, move |x| {
+                    x.extra.insert("cover_auto".into(), json!(true));
+                    if let Some(url) = &found {
+                        x.cover_url = Some(url.clone());
+                    }
+                });
+                if hit {
+                    with_state(|s| forget_art(s, &g.id));
+                    if let Some(ui) = weak.upgrade() {
+                        refresh(&ui);
+                        rebuild_rows(&ui);
+                    }
+                }
+            });
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        AUTO_COVERS.store(false, Ordering::SeqCst);
     });
 }
 

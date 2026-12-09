@@ -41,6 +41,8 @@ pub(super) fn bg<T: Send + 'static>(ui: &AppWindow, job: impl FnOnce() -> T + Se
 fn library_changed(ui: &AppWindow) {
     refresh(ui);
     rebuild_rows(ui);
+    // jocurile noi fără copertă (ex. din Lutris): căutate automat
+    super::auto_covers(ui);
 }
 
 pub fn source_action(ui: &AppWindow, src: &str) {
