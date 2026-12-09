@@ -66,14 +66,14 @@ Prima compilare durează câteva minute. Binarul final e în `target/release/nex
 
 ## Instalare și pachete
 
-Versiunea e cea din `Cargo.toml` (acum `2.0.3`), afișată și în bara de sus.
+Versiunea e cea din `Cargo.toml` (acum `2.0.4`), afișată și în bara de sus.
 
 - **Local, fără pachet**: `bash app/packaging/install-local.sh` (din rădăcina
   repo-ului) pune binarul în `~/.local/bin`, intrarea din meniu și iconițele în `~/.local/share`.
   `--remove` le șterge.
 - **Arch / CachyOS**: `packaging/PKGBUILD` construiește din tag-ul `native-v<versiune>`
   (`makepkg -si`). Pachetul se numește `nexusdeck`.
-- **Release pe GitHub**: un tag `native-v2.0.3` pornește `.github/workflows/release-native.yml`:
+- **Release pe GitHub**: un tag `native-v2.0.4` pornește `.github/workflows/release-native.yml`:
   testează `nexusdeck-core`; pe Linux construiește arhiva (binar, `.desktop`, iconițe) cu
   PKGBUILD-ul (container Arch) și AppImage-ul (Ubuntu 22.04); pe Windows installer-ul Inno Setup
   (`packaging/windows/nexusdeck.iss`) și varianta portabilă `.zip`. Fiecare fișier are suma
@@ -212,15 +212,16 @@ Versiunea e cea din `Cargo.toml` (acum `2.0.3`), afișată și în bara de sus.
 
 | Tastatură | Controller | |
 |---|---|---|
-| Săgeți / WASD | D-pad, stick stâng | navigare (ține apăsat pentru repetare) |
+| Săgeți | D-pad, stick stâng | navigare (ține apăsat pentru repetare) |
 | Enter / Space | A | pornește jocul, intră în sistem / „Not installed”, alege în meniuri |
-| X | X | opțiunile jocului |
+| A | X | opțiunile jocului |
 | Q / E | LB / RB | fila anterioară / următoare |
 | Esc / Backspace | B | înapoi; din bibliotecă, înapoi la desktop |
-| Y sau / | Y | căutare (tastatura fizică scrie direct) |
-| Tab | View / Select | setări rapide (LB / RB sau stânga / dreapta: fila) |
+| S sau / | Y | căutare (tastatura fizică scrie direct) |
+| W | View / Select | setări rapide (LB / RB sau stânga / dreapta: fila) |
 | | Start | înapoi la desktop |
 
+Glifele de jos arată tastele sau butoanele controller-ului, după ultimul dispozitiv folosit.
 Mouse-ul merge și el: un click selectează cardul, al doilea îl pornește.
 Cât rulează un joc, fereastra se minimizează și revine când jocul se închide.
 

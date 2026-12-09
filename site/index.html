@@ -210,6 +210,25 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .host-list span.none{border-color:rgba(52,211,153,.4);color:var(--ok)}
 .priv-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
 
+/* faq */
+.faq-grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:56px;align-items:start}
+@media (max-width:900px){.faq-grid{grid-template-columns:minmax(0,1fr);gap:28px}}
+.faq-grid .lead a{color:var(--indigo-soft)}
+.faq{display:grid;gap:10px}
+.faq details{border:1px solid var(--line);border-radius:14px;background:var(--surface);transition:border-color .2s}
+.faq details[open]{border-color:rgba(99,102,241,.55)}
+.faq summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:16px;padding:16px 20px;font:600 16px/1.35 var(--display);letter-spacing:.01em}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";flex:none;margin-left:auto;width:10px;height:10px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-3px) rotate(45deg);transition:transform .2s}
+.faq details[open] summary::after{transform:translateY(2px) rotate(-135deg);border-color:var(--cyan)}
+.faq summary:hover{color:#fff}
+.faq .a{padding:0 20px 18px;color:var(--muted);font-size:15px}
+.faq .a p+p{margin-top:10px}
+.faq .a b{color:var(--fg);font-weight:600}
+.faq .a a{color:var(--indigo-soft)}
+.faq code{font:13px var(--mono);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+@media (prefers-reduced-motion:reduce){.faq summary::after{transition:none}}
+
 /* final */
 .final{text-align:center;padding-block:96px}
 .final .logo-big{width:84px;height:84px;margin:0 auto 26px;filter:drop-shadow(0 12px 40px rgba(99,102,241,.55))}
@@ -244,7 +263,7 @@ footer .word{font-size:16px}
   <div class="wrap">
     <a class="brand" href="#top" aria-label="NexusDeck home"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></a>
     <nav aria-label="Sections">
-      <a href="#native">What's new</a><a href="#library">Library</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a>
+      <a href="#native">What's new</a><a href="#library">Library</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a>
     </nav>
     <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download</a>
   </div>
@@ -537,6 +556,64 @@ footer .word{font-size:16px}
     </div>
   </section>
 
+  <section id="faq">
+    <div class="wrap faq-grid">
+      <div>
+        <div class="eyebrow">FAQ</div>
+        <h2>Questions, answered</h2>
+        <p class="lead" style="margin-top:16px">Something missing? Ask on <a href="https://github.com/mavericul/nexus-deck/issues" target="_blank" rel="noopener">GitHub Issues</a>.</p>
+      </div>
+      <div class="faq">
+        <details open>
+          <summary>Is NexusDeck free?</summary>
+          <div class="a"><p>Yes. It's open source under the MIT license, with no account, no ads and no paid tier. You only need accounts for the stores whose games you want to see.</p></div>
+        </details>
+        <details>
+          <summary>Which systems does it run on?</summary>
+          <div class="a">
+            <p><b>Linux</b> on x86_64, any distribution: download the AppImage, make it executable and run it. It adds itself to your application menu. On Arch and CachyOS you can also build the <code>PKGBUILD</code> attached to each release.</p>
+            <p><b>Windows 10 and 11</b>: an installer with a Start Menu entry, or a portable <code>.zip</code>. Wine, Proton and the other Linux-only tools are hidden there.</p>
+          </div>
+        </details>
+        <details>
+          <summary>Does it replace Steam, Heroic or Lutris?</summary>
+          <div class="a">
+            <p>It brings them together. Steam games still start through Steam, so your Steam friends, overlay and cloud saves keep working. Epic games are installed and launched through <code>legendary</code>, the tool Heroic uses too, and GOG games are installed by NexusDeck itself.</p>
+            <p>Games you already installed with Heroic or Lutris are picked up, so you don't have to download them again.</p>
+          </div>
+        </details>
+        <details>
+          <summary>Can I play Windows games on Linux?</summary>
+          <div class="a"><p>Yes, through Proton or Wine. Pick the runner for each game, download GE-Proton in one click, and check its ProtonDB rating before you press play. Games whose anti-cheat blocks Linux won't run, as with any other launcher.</p></div>
+        </details>
+        <details>
+          <summary>What else do I need to install?</summary>
+          <div class="a"><p>Nothing for Steam, GOG or your own games. Epic needs <code>legendary</code> (<code>pip install legendary-gl</code>). On Linux, Wine, winetricks, GameMode and MangoHud are optional. <b>Launcher Config → Check Dependencies</b> shows what is missing and installs it for you.</p></div>
+        </details>
+        <details>
+          <summary>Can I use it from the couch?</summary>
+          <div class="a"><p>That's what Big Picture is for. Any Xbox, PlayStation or Nintendo controller works, with its own button glyphs. A keyboard works too: arrows to move, <code>Enter</code> to launch, <code>Esc</code> to go back, <code>A</code> for game options, <code>S</code> to search and <code>W</code> for settings. The hints at the bottom switch to whatever you used last.</p></div>
+        </details>
+        <details>
+          <summary>What happens to my saves?</summary>
+          <div class="a"><p>Epic and GOG saves sync with their cloud. For every game you can also keep local backups with a note, in a folder you choose, and NexusDeck can make one automatically before each launch, keeping the last three. Restoring makes a safety copy first.</p></div>
+        </details>
+        <details>
+          <summary>How do I move to a new PC?</summary>
+          <div class="a"><p><b>Launcher Config → Paths &amp; Libraries → Library &amp; Settings → Export</b> saves your library, playtime, collections, themes and settings to one file. Import it on the new PC. Store logins and save backups aren't included; point the backup folder at a synced folder (Nextcloud, Syncthing) to carry those over.</p></div>
+        </details>
+        <details>
+          <summary>How does it update?</summary>
+          <div class="a"><p>The AppImage and the Windows installer check GitHub for a new version when they start and update themselves in a click. If you built the <code>PKGBUILD</code>, build the new one from the release.</p></div>
+        </details>
+        <details>
+          <summary>Is NexusDeck affiliated with Valve, Epic or GOG?</summary>
+          <div class="a"><p>No. It's an independent project. Steam, Epic Games and GOG are trademarks of their owners.</p></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
   <section class="final">
     <div class="wrap">
       <svg class="logo-big" aria-hidden="true"><use href="#logo"/></svg>
@@ -553,7 +630,7 @@ footer .word{font-size:16px}
 <footer>
   <div class="wrap">
     <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></span>
-    <span>Version 2.0.3 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
+    <span>Version 2.0.4 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
   </div>
 </footer>
 

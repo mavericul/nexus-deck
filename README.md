@@ -30,7 +30,8 @@ The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) b
 * **Shortcuts**: Create desktop shortcuts (`.desktop` / `.lnk`) or add any game to Steam as a non-Steam game, with artwork.
 
 ### 📺 Big Picture Mode
-* Fullscreen, couch-friendly interface designed for **Gamepad / Controller** and keyboard (`WASD` / Arrow keys / `Q` & `E`) navigation, with Xbox, PlayStation and Nintendo button glyphs.
+* Fullscreen, couch-friendly interface designed for **Gamepad / Controller**, with Xbox, PlayStation and Nintendo button glyphs.
+* Full **keyboard** control: arrows to move, `Enter` to launch, `Esc` to go back, `A` for game options, `S` to search, `W` for settings, `Q` / `E` to switch tabs. The hints at the bottom follow the last device you used.
 * Built-in **On-Screen Keyboard** for searching your library directly with a controller.
 * Quick Settings, live system status (**Wi-Fi / Ethernet**, **battery**, controller battery) and per-game launch properties.
 
