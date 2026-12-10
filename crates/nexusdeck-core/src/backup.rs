@@ -903,20 +903,66 @@ fn latest_modified(dir: &Path) -> Option<SystemTime> {
         .max()
 }
 
-/// Caută automat foldere candidate de salvări în prefixul Wine/Proton sau Steam compatdata
+/// Folderul utilizatorului Windows dintr-un drive_c (primul în afară de Public / Default)
+fn prefix_users(drive_c: &Path) -> Vec<PathBuf> {
+    let Ok(users) = fs::read_dir(drive_c.join("users")) else { return Vec::new() };
+    users
+        .flatten()
+        .filter(|u| {
+            let n = u.file_name().to_string_lossy().to_lowercase();
+            n != "public" && n != "default" && u.path().is_dir()
+        })
+        .map(|u| u.path())
+        .collect()
+}
+
+/// Cât de bine se potrivește numele unui folder cu titlul jocului (0 = deloc)
+fn title_score(folder: &str, title_norm: &str) -> u8 {
+    let f = crate::savepaths::norm_title(folder);
+    if f.len() < 3 || title_norm.len() < 3 {
+        return 0;
+    }
+    if f == title_norm {
+        3
+    } else if title_norm.starts_with(&f) || f.starts_with(title_norm) {
+        2
+    } else if title_norm.contains(&f) || f.contains(title_norm) {
+        1
+    } else {
+        0
+    }
+}
+
+fn most_recent(dirs: Vec<PathBuf>) -> Option<PathBuf> {
+    dirs.into_iter().filter_map(|p| Some((latest_modified(&p)?, p))).max_by_key(|(t, _)| *t).map(|(_, p)| p)
+}
+
+/// Caută folderul de salvări al unui joc:
+/// 1) locațiile din manifestul Ludusavi (după ID-ul Steam sau titlu), în prefix sau în home;
+/// 2) foldere din prefix / home care au numele jocului;
+/// 3) în prefixul propriu al jocului, folderul modificat cel mai recent.
 pub async fn detect_game_save_path(
     wine_prefix: Option<String>,
     steam_app_id: Option<String>,
     system: Option<String>,
     emulator: Option<String>,
+    title: Option<String>,
+    exe_path: Option<String>,
 ) -> Result<Option<String>, String> {
+    // Joc emulat: folderul de salvări al emulatorului (comun tuturor jocurilor lui)
+    if let Some(system) = system.filter(|s| !s.trim().is_empty()) {
+        return tokio::task::spawn_blocking(move || {
+            Ok(crate::emulation::emulator_save_dir(&system, emulator.as_deref()).map(|p| p.to_string_lossy().to_string()))
+        })
+        .await
+        .map_err(io_err)?;
+    }
+    let manifest = crate::savepaths::ensure_manifest().await;
     tokio::task::spawn_blocking(move || {
-        // Joc emulat: folderul de salvări al emulatorului (comun tuturor jocurilor lui)
-        if let Some(system) = system.filter(|s| !s.trim().is_empty()) {
-            return Ok(crate::emulation::emulator_save_dir(&system, emulator.as_deref())
-                .map(|p| p.to_string_lossy().to_string()));
-        }
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = dirs::home_dir();
+        let title = title.unwrap_or_default();
+        let title_norm = crate::savepaths::norm_title(&title);
+        let steam_id = steam_app_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()));
         let mut prefix_roots: Vec<PathBuf> = Vec::new();
 
         if let Some(ref raw_pfx) = wine_prefix {
@@ -932,104 +978,136 @@ pub async fn detect_game_save_path(
 
         // Joc Steam fără wine_prefix explicit: compatdata/<app_id> (instalare nativă, ~/.steam sau Flatpak)
         if prefix_roots.is_empty() {
-            if let Some(ref app_id) = steam_app_id {
-                let app_id = app_id.trim();
-                if !app_id.is_empty() && app_id.chars().all(|c| c.is_ascii_digit()) {
-                    let steam_roots = [
-                        format!("{}/.local/share/Steam", home),
-                        format!("{}/.steam/steam", home),
-                        format!("{}/.var/app/com.valvesoftware.Steam/.local/share/Steam", home),
-                    ];
-                    for root in steam_roots.iter() {
-                        let drive_c = PathBuf::from(root)
-                            .join("steamapps/compatdata")
-                            .join(app_id)
-                            .join("pfx/drive_c");
-                        if drive_c.exists() {
-                            prefix_roots.push(drive_c);
-                            break;
-                        }
+            if let (Some(app_id), Some(h)) = (&steam_id, &home) {
+                for root in crate::steam::steam_roots(&h.to_string_lossy()) {
+                    let drive_c = root.join("steamapps/compatdata").join(app_id).join("pfx/drive_c");
+                    if drive_c.exists() {
+                        prefix_roots.push(drive_c);
+                        break;
                     }
                 }
             }
         }
 
-        // 1) Adunăm folderele candidate
+        // (folderul utilizatorului Windows, drive_c) în care se caută
+        #[allow(unused_mut)]
+        let mut win_users: Vec<(PathBuf, PathBuf)> = prefix_roots.iter().flat_map(|c| prefix_users(c).into_iter().map(move |u| (u, c.clone()))).collect();
+        #[cfg(windows)]
+        if let Some(h) = &home {
+            let drive = std::env::var("SystemDrive").map(|d| PathBuf::from(format!("{d}\\"))).unwrap_or_else(|_| PathBuf::from("C:\\"));
+            win_users.push((h.clone(), drive));
+        }
+        let native_linux = cfg!(target_os = "linux") && prefix_roots.is_empty();
+
+        // 1) Manifestul Ludusavi
+        let entry = manifest
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|text| crate::savepaths::find_entry(&text, &title, steam_id.as_deref()));
+        if let Some(entry) = &entry {
+            let install_dir = crate::savepaths::guess_install_dir(entry, exe_path.as_deref(), home.as_deref());
+            let mut found: Vec<PathBuf> = Vec::new();
+            for (user, drive_c) in &win_users {
+                let ctx = crate::savepaths::SaveContext {
+                    os: "windows",
+                    win_user: Some(user.clone()),
+                    drive_c: Some(drive_c.clone()),
+                    home: None,
+                    install_dir: install_dir.clone(),
+                    steam_id: steam_id.clone(),
+                };
+                found.extend(crate::savepaths::resolve_dirs(entry, &ctx));
+            }
+            if native_linux {
+                let ctx = crate::savepaths::SaveContext {
+                    os: "linux",
+                    win_user: None,
+                    drive_c: None,
+                    home: home.clone(),
+                    install_dir: install_dir.clone(),
+                    steam_id: steam_id.clone(),
+                };
+                found.extend(crate::savepaths::resolve_dirs(entry, &ctx));
+            }
+            if let Some(p) = most_recent(found) {
+                return Ok(Some(p.to_string_lossy().to_string()));
+            }
+        }
+
+        // 2) Adunăm folderele candidate
         let mut candidates: Vec<PathBuf> = Vec::new();
-        for drive_c in prefix_roots {
-            let users_dir = drive_c.join("users");
-            let Ok(users) = fs::read_dir(&users_dir) else {
-                continue;
-            };
-
-            for user in users.flatten() {
-                let uname = user.file_name().to_string_lossy().to_lowercase();
-                if uname == "public" || uname == "default" {
-                    continue;
+        for (uroot, _) in &win_users {
+            let search_bases = [
+                uroot.join("Documents"),
+                uroot.join("Saved Games"),
+                uroot.join("AppData/Local"),
+                uroot.join("AppData/LocalLow"),
+                uroot.join("AppData/Roaming"),
+            ];
+            for base in search_bases.iter() {
+                push_candidates(base, 0, &mut candidates);
+            }
+        }
+        if native_linux {
+            if let Some(h) = &home {
+                for base in [h.join(".local/share"), h.join(".config"), h.join(".config/unity3d"), h.join("Documents")] {
+                    push_candidates(&base, 0, &mut candidates);
                 }
-                let uroot = user.path();
-                let search_bases = [
-                    uroot.join("Documents"),
-                    uroot.join("Saved Games"),
-                    uroot.join("AppData/Local"),
-                    uroot.join("AppData/LocalLow"),
-                    uroot.join("AppData/Roaming"),
-                ];
+            }
+        }
 
-                for base in search_bases.iter() {
-                    let Ok(entries) = fs::read_dir(base) else {
-                        continue;
-                    };
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        if !path.is_dir() {
-                            continue;
-                        }
-                        let name_lower = entry.file_name().to_string_lossy().to_lowercase();
-                        if is_ignored_save_dir(&name_lower) {
-                            continue;
-                        }
-
-                        if CONTAINER_SAVE_DIRS.contains(&name_lower.as_str()) {
-                            if let Ok(children) = fs::read_dir(&path) {
-                                for child in children.flatten() {
-                                    let child_path = child.path();
-                                    if !child_path.is_dir() {
-                                        continue;
-                                    }
-                                    let child_name =
-                                        child.file_name().to_string_lossy().to_lowercase();
-                                    if is_ignored_save_dir(&child_name) {
-                                        continue;
-                                    }
-                                    candidates.push(child_path);
-                                }
-                            }
-                        } else {
-                            candidates.push(path);
-                        }
+        // Folderele cu numele jocului au prioritate (cel mai bun scor, apoi cel mai recent);
+        // în unity3d / AppData numele e adesea <companie>/<joc>, deci se verifică și un nivel mai jos
+        let mut named: Vec<(u8, PathBuf)> = Vec::new();
+        for c in &candidates {
+            let name = c.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let s = title_score(&name, &title_norm);
+            if s > 0 {
+                named.push((s, c.clone()));
+            } else if let Ok(children) = fs::read_dir(c) {
+                for ch in children.flatten().filter(|e| e.path().is_dir()) {
+                    let s = title_score(&ch.file_name().to_string_lossy(), &title_norm);
+                    if s >= 2 {
+                        named.push((s, ch.path()));
                     }
                 }
             }
         }
-
-        // 2) Alegem candidatul cu cea mai recentă modificare
-        let mut best_candidate: Option<(SystemTime, PathBuf)> = None;
-        for path in candidates {
-            if let Some(mod_time) = latest_modified(&path) {
-                let is_better = best_candidate
-                    .as_ref()
-                    .map_or(true, |(best_t, _)| mod_time > *best_t);
-                if is_better {
-                    best_candidate = Some((mod_time, path));
-                }
+        if let Some(best) = named.iter().map(|(s, _)| *s).max() {
+            let top: Vec<PathBuf> = named.into_iter().filter(|(s, _)| *s == best).map(|(_, p)| p).collect();
+            if let Some(p) = most_recent(top) {
+                return Ok(Some(p.to_string_lossy().to_string()));
             }
         }
 
-        Ok(best_candidate.map(|(_, p)| p.to_string_lossy().to_string()))
+        // 3) Fără nume potrivit: în prefix, folderul modificat cel mai recent (ca înainte);
+        //    în home-ul Linux sau pe Windows asta ar alege la întâmplare, deci nu
+        if prefix_roots.is_empty() {
+            return Ok(None);
+        }
+        Ok(most_recent(candidates).map(|p| p.to_string_lossy().to_string()))
     })
     .await
     .map_err(io_err)?
+}
+
+/// Subfolderele unui folder de bază (în containerele de tip "My Games", un nivel mai jos)
+fn push_candidates(base: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name_lower = entry.file_name().to_string_lossy().to_lowercase();
+        if is_ignored_save_dir(&name_lower) {
+            continue;
+        }
+        if depth == 0 && CONTAINER_SAVE_DIRS.contains(&name_lower.as_str()) {
+            push_candidates(&path, 1, out);
+        } else {
+            out.push(path);
+        }
+    }
 }
 
 #[cfg(test)]

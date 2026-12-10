@@ -38,8 +38,6 @@ pub struct DeskState {
     banners: HashMap<String, Option<Image>>,
     about: HashMap<String, Option<GameInfo>>,
     backups: Vec<BackupEntry>,
-    /// Restaurarea cere a doua apăsare (ID-ul backup-ului, momentul primei apăsări)
-    restore_armed: Option<(String, Instant)>,
     pub windowed: bool,
     /// Jocul meniului contextual / al ferestrei deschise
     ctx: Option<String>,
@@ -83,7 +81,6 @@ impl DeskState {
             banners: HashMap::new(),
             about: HashMap::new(),
             backups: Vec::new(),
-            restore_armed: None,
             windowed,
             ctx: None,
             log_path: None,
@@ -802,6 +799,29 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     d.set_p_bars(ModelRc::new(VecModel::from(bars)));
     d.set_p_no_sessions(if count == 0 { t("gp.no_sessions") } else { String::new() }.into());
 
+    // Sesiunile recente (cele mai noi întâi)
+    let today = today_start();
+    let mut by_date: Vec<(u64, u64)> = sess.iter().copied().filter(|s| s.1 > 0).collect();
+    by_date.sort_by(|a, b| b.0.cmp(&a.0));
+    let recent: Vec<DSession> = by_date
+        .into_iter()
+        .take(8)
+        .map(|(begin, dur)| {
+            let b = begin as i64;
+            let Some(dt) = chrono::DateTime::from_timestamp(b, 0).map(|d| d.with_timezone(&chrono::Local)) else { return DSession::default() };
+            let time = if ro { dt.format("%H:%M").to_string() } else { dt.format("%-I:%M %p").to_string() };
+            let day = if b >= today {
+                t("gp.today")
+            } else if b >= today - 86_400 {
+                t("gp.yesterday")
+            } else {
+                short_date(b, ro)
+            };
+            DSession { when: format!("{day}, {time}").into(), dur: fmt_hours(dur).into() }
+        })
+        .collect();
+    d.set_p_sessions(ModelRc::new(VecModel::from(recent)));
+
     // Despre
     match state.desk.about.get(&id) {
         _ if is_emulated(&g) => d.set_about_state(0),
@@ -827,23 +847,27 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     }
 
     // Backup-urile
-    let label = |b: &BackupEntry| match b.label.as_str() {
+    let list: Vec<DBackup> = state.desk.backups.iter().map(|b| backup_row(b, ro)).collect();
+    d.set_backups(ModelRc::new(VecModel::from(list)));
+    d.set_p_backup_note(if is_emulated(&g) { t("backup_emu_note") } else { String::new() }.into());
+}
+
+fn backup_row(b: &BackupEntry, ro: bool) -> DBackup {
+    let label = match b.label.as_str() {
         "AUTO_PRE_RESTORE" => t("backup_auto_pre_restore"),
         "AUTO_PRE_LAUNCH" => t("backup_auto_pre_launch"),
         "" => t("backup_manual_label"),
         l => l.to_string(),
     };
-    let list: Vec<DBackup> = state
-        .desk
-        .backups
-        .iter()
-        .take(4)
-        .map(|b| DBackup { id: b.id.clone().into(), label: label(b).into(), meta: format!("{} · {}", fmt_backup_date(b.created_at, ro), fmt_bytes(b.size_bytes)).into() })
-        .collect();
-    d.set_backups(ModelRc::new(VecModel::from(list)));
-    let more = state.desk.backups.len().saturating_sub(4);
-    d.set_backups_more(if more > 0 { tv("gp.more_backups", &[("n", &more.to_string())]) } else { String::new() }.into());
-    d.set_can_backup(g.save_path.as_deref().is_some_and(|p| !p.trim().is_empty()));
+    let n = b.file_count;
+    let files = match (ro, n) {
+        (true, 1) => "1 fișier".to_string(),
+        (true, _) if n == 0 || (1..=19).contains(&(n % 100)) => format!("{n} fișiere"),
+        (true, _) => format!("{n} de fișiere"),
+        (false, 1) => "1 file".to_string(),
+        (false, _) => format!("{n} files"),
+    };
+    DBackup { id: b.id.clone().into(), label: label.into(), meta: format!("{} · {} · {files}", fmt_backup_date(b.created_at, ro), fmt_bytes(b.size_bytes)).into() }
 }
 
 fn state_bg(ui: &AppWindow) -> Color {
@@ -926,16 +950,22 @@ fn load_backups(ui: &AppWindow, id: &str) {
 }
 
 pub fn open_page(ui: &AppWindow, id: &str) {
+    page_store_path(ui);
     let Some((g, lang)) = with_state(|s| {
         s.desk.page = Some(id.to_string());
         s.desk.backups.clear();
-        s.desk.restore_armed = None;
         s.game(id).cloned().map(|g| (g, s.lang.clone()))
     })
     .flatten() else {
         return;
     };
     play_sound("select");
+    let d = ui.global::<Desk>();
+    d.set_p_save_path(g.save_path.clone().unwrap_or_default().into());
+    d.set_p_backup_label(SharedString::new());
+    d.set_p_auto_backup(g.extra.get("auto_backup").and_then(|v| v.as_bool()) == Some(true));
+    d.set_p_backup_busy(false);
+    d.set_can_backup(g.save_path.as_deref().is_some_and(|p| !p.trim().is_empty()));
     load_about(ui, &g, &lang);
     load_backups(ui, id);
     with_state(|s| update_page(ui, s));
@@ -944,59 +974,133 @@ pub fn open_page(ui: &AppWindow, id: &str) {
 }
 
 pub fn close_page(ui: &AppWindow) {
+    // Un folder de salvări scris, dar încă neconfirmat, nu se pierde
+    page_store_path(ui);
     with_state(|s| s.desk.page = None);
     play_sound("back");
     ui.global::<Desk>().set_page_open(false);
 }
 
-fn backup_create(ui: &AppWindow) {
-    let Some(Some((id, save))) = with_state(|s| {
-        let g = s.game(s.desk.page.as_deref()?)?;
-        Some((g.id.clone(), g.save_path.clone().filter(|p| !p.trim().is_empty())?))
-    }) else {
-        return;
-    };
-    let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let res = nexusdeck_core::events::block_on(backup::create_game_backup(id.clone(), save, None));
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            match res {
-                Ok(_) => toast(&ui, &t("backup_toast_created")),
-                Err(e) => toast(&ui, &format!("{} ({e})", t("backup_err_generic"))),
-            }
-            load_backups(&ui, &id);
-        });
-    });
+/// Jocul paginii deschise
+fn page_game() -> Option<Game> {
+    with_state(|s| s.desk.page.as_deref().and_then(|id| s.game(id).cloned())).flatten()
 }
 
-/// Restaurarea suprascrie salvările: a doua apăsare în 5 secunde o confirmă
-fn backup_restore(ui: &AppWindow, backup_id: &str) {
-    let ready = with_state(|s| {
-        let armed = s.desk.restore_armed.as_ref().is_some_and(|(b, at)| b == backup_id && at.elapsed() < Duration::from_secs(5));
-        s.desk.restore_armed = if armed { None } else { Some((backup_id.to_string(), Instant::now())) };
-        let g = s.game(s.desk.page.as_deref()?)?;
-        Some((armed, g.id.clone(), g.save_path.clone().unwrap_or_default(), ro(s)))
-    })
-    .flatten();
-    let Some((armed, id, save, ro)) = ready else { return };
-    if !armed {
-        toast(ui, if ro { "Apasă din nou Restaurează ca să confirmi" } else { "Press Restore again to confirm" });
-        return;
+/// Salvează folderul de salvări scris pe pagină (dacă s-a schimbat)
+fn page_store_path(ui: &AppWindow) -> Option<(Game, String)> {
+    let g = page_game()?;
+    let path = ui.global::<Desk>().get_p_save_path().trim().to_string();
+    if g.save_path.as_deref().unwrap_or("") != path {
+        let p = Some(path.clone()).filter(|p| !p.is_empty());
+        update_game(&g.id, move |x| x.save_path = p.clone());
     }
-    let weak = ui.as_weak();
-    let backup_id = backup_id.to_string();
-    std::thread::spawn(move || {
-        let res = nexusdeck_core::events::block_on(backup::restore_game_backup(id.clone(), backup_id, save));
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            match res {
-                Ok(_) => toast(&ui, &t("backup_toast_restored")),
-                Err(e) => toast(&ui, &format!("{} ({e})", t("backup_err_generic"))),
+    ui.global::<Desk>().set_can_backup(!path.is_empty());
+    Some((g, path))
+}
+
+/// Acțiunile din secțiunea „Backup-uri salvări” a paginii jocului
+fn page_backup(ui: &AppWindow, action: &str, arg: &str) {
+    match action {
+        "path" => {
+            page_store_path(ui);
+        }
+        "browse" => {
+            gamecfg::pick(ui, vec!["--getexistingdirectory".into(), gamecfg::home()], vec!["--file-selection".into(), "--directory".into()], |ui, path| {
+                ui.global::<Desk>().set_p_save_path(path.into());
+                page_store_path(ui);
+            });
+        }
+        "detect" => {
+            let Some(g) = page_game() else { return };
+            gamecfg::detect_save_for(ui, &g, None, None, None, None, |ui, p| {
+                ui.global::<Desk>().set_p_save_path(p.into());
+                page_store_path(ui);
+            });
+        }
+        "auto" => {
+            let Some(g) = page_game() else { return };
+            let on = ui.global::<Desk>().get_p_auto_backup();
+            update_game(&g.id, move |x| {
+                x.extra.insert("auto_backup".into(), Value::Bool(on));
+            });
+        }
+        "create" => {
+            let Some((g, save)) = page_store_path(ui) else { return };
+            let d = ui.global::<Desk>();
+            if save.is_empty() || d.get_p_backup_busy() {
+                return;
             }
-            load_backups(&ui, &id);
-        });
-    });
+            let label = Some(d.get_p_backup_label().trim().to_string()).filter(|l| !l.is_empty());
+            d.set_p_backup_busy(true);
+            let id = g.id.clone();
+            gamecfg::background(
+                ui,
+                {
+                    let id = id.clone();
+                    move || nexusdeck_core::events::block_on(backup::create_game_backup(id, save, label))
+                },
+                move |ui, res| {
+                    let d = ui.global::<Desk>();
+                    d.set_p_backup_busy(false);
+                    match res {
+                        Ok(_) => {
+                            d.set_p_backup_label(SharedString::new());
+                            dtoast(ui, &t("backup_toast_created"), 1);
+                        }
+                        Err(e) => dtoast(ui, &gamecfg::backup_error(&e), 2),
+                    }
+                    load_backups(ui, &id);
+                },
+            );
+        }
+        "restore" => {
+            let Some((g, save)) = page_store_path(ui) else { return };
+            if save.is_empty() {
+                dtoast(ui, &t("backup_err_dir_missing"), 2);
+                return;
+            }
+            let backup_id = arg.to_string();
+            gamecfg::confirm(ui, &t("backup_confirm_restore"), false, Some(t("backup_restore_btn")), move |ui| {
+                let id = g.id.clone();
+                gamecfg::background(
+                    ui,
+                    {
+                        let id = id.clone();
+                        move || nexusdeck_core::events::block_on(backup::restore_game_backup(id, backup_id, save))
+                    },
+                    move |ui, res| {
+                        match res {
+                            Ok(_) => dtoast(ui, &t("backup_toast_restored"), 1),
+                            Err(e) => dtoast(ui, &gamecfg::backup_error(&e), 2),
+                        }
+                        load_backups(ui, &id);
+                    },
+                );
+            });
+        }
+        "delete" => {
+            let Some(g) = page_game() else { return };
+            let backup_id = arg.to_string();
+            gamecfg::confirm(ui, &t("backup_confirm_delete"), true, None, move |ui| {
+                let id = g.id.clone();
+                gamecfg::background(
+                    ui,
+                    {
+                        let id = id.clone();
+                        move || nexusdeck_core::events::block_on(backup::delete_game_backup(id, backup_id))
+                    },
+                    move |ui, res| {
+                        match res {
+                            Ok(_) => dtoast(ui, &t("backup_toast_deleted"), 1),
+                            Err(e) => dtoast(ui, &gamecfg::backup_error(&e), 2),
+                        }
+                        load_backups(ui, &id);
+                    },
+                );
+            });
+        }
+        _ => {}
+    }
 }
 
 /// Folderul jocului instalat, în managerul de fișiere
@@ -1218,15 +1322,13 @@ pub fn wire(ui: &AppWindow) {
             }
         }
     });
-    on!(on_backup_create, |ui| backup_create(&ui));
-    on!(on_backup_restore, |ui, id| backup_restore(&ui, &id));
+    on!(on_page_backup, |ui, a, arg| page_backup(&ui, &a, &arg));
     on!(on_big_picture, |ui| enter_big_picture(&ui));
     on!(on_game_settings, |ui, id| gamecfg::open(&ui, Some(&id)));
     on!(on_remove, |ui, id| open_remove(&ui, &id));
     on!(on_add_game, |ui, install| if install { gamecfg::wizard_open(&ui) } else { gamecfg::open(&ui, None) });
     on!(on_gm_action, |ui, a| gamecfg::action(&ui, &a));
     on!(on_gm_row_remove, |ui, kind, i| gamecfg::row_remove(&ui, &kind, i));
-    on!(on_gm_backup, |ui, a, id| gamecfg::backup(&ui, &a, &id));
     on!(on_confirm_done, |ui, ok| gamecfg::confirm_done(&ui, ok));
     on!(on_context_menu, |ui, id, x, y| context_menu(&ui, &id, x, y));
     on!(on_ctx_action, |ui, action| ctx_action(&ui, &action));

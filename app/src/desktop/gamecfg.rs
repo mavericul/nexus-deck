@@ -163,13 +163,10 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
     d.set_gm_prefix(s(g.as_ref().and_then(|g| g.wine_prefix.as_ref())));
     d.set_gm_args(s(g.as_ref().and_then(|g| g.launch_args.as_ref())));
     d.set_gm_cover(s(g.as_ref().and_then(|g| g.cover_url.as_ref())));
-    d.set_gm_save_path(s(g.as_ref().and_then(|g| g.save_path.as_ref())));
-    d.set_gm_backup_label(SharedString::new());
     let ex = |k: &str| g.as_ref().map(|g| extra_str(g, k).to_string()).unwrap_or_default();
     d.set_gm_pre(ex("pre_launch_command").into());
     d.set_gm_post(ex("post_exit_command").into());
     let exb = |k: &str| g.as_ref().and_then(|g| g.extra.get(k)).and_then(|v| v.as_bool());
-    d.set_gm_auto_backup(exb("auto_backup") == Some(true));
     // use_gamemode / use_mangohud: implicit pornite (la un joc nou)
     d.set_gm_gamemode(g.as_ref().map(|g| g.use_gamemode).unwrap_or(true));
     d.set_gm_mangohud(g.as_ref().map(|g| g.use_mangohud).unwrap_or(true));
@@ -212,14 +209,9 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
         d.set_gm_core_ph(info.and_then(|i| i.cores.first().cloned()).unwrap_or_default().into());
     }
 
-    d.set_gm_backups(ModelRc::default());
-    d.set_gm_busy(false);
     with_state(|s| {
         s.desk.gm = GameCfg { id: g.as_ref().map(|g| g.id.clone()), runner_paths: paths, runner_names: names, ..Default::default() };
     });
-    if let Some(g) = &g {
-        load_backups(ui, &g.id);
-    }
     play_sound("select");
     d.set_modal("game".into());
 }
@@ -232,7 +224,7 @@ fn editing() -> Option<Game> {
 // Backup-urile salvărilor (renderGameBackups și butoanele lui)
 // ---------------------------------------------------------------------------------------------
 
-fn backup_error(e: &str) -> String {
+pub(super) fn backup_error(e: &str) -> String {
     let key = match e {
         "ERR_SAVE_DIR_MISSING" => "backup_err_dir_missing",
         "ERR_SAVE_DIR_EMPTY" => "backup_err_dir_empty",
@@ -245,40 +237,8 @@ fn backup_error(e: &str) -> String {
     t(key)
 }
 
-fn load_backups(ui: &AppWindow, id: &str) {
-    ui.global::<Desk>().set_gm_backups_loading(true);
-    let weak = ui.as_weak();
-    let id = id.to_string();
-    std::thread::spawn(move || {
-        let list = nexusdeck_core::events::block_on(backup::list_game_backups(id.clone())).unwrap_or_default();
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let ro = with_state(|s| ro(s)).unwrap_or(false);
-            if with_state(|s| s.desk.gm.id.clone()).flatten().as_deref() != Some(id.as_str()) {
-                return;
-            }
-            let rows: Vec<DBackup> = list
-                .iter()
-                .map(|b| {
-                    let label = match b.label.as_str() {
-                        "AUTO_PRE_RESTORE" => t("backup_auto_pre_restore"),
-                        "AUTO_PRE_LAUNCH" => t("backup_auto_pre_launch"),
-                        "" => t("backup_manual_label"),
-                        l => l.to_string(),
-                    };
-                    let meta = format!("{} • {} ({} files)", fmt_backup_date(b.created_at, ro), fmt_bytes(b.size_bytes), b.file_count);
-                    DBackup { id: b.id.clone().into(), label: label.into(), meta: meta.into() }
-                })
-                .collect();
-            let d = ui.global::<Desk>();
-            d.set_gm_backups(ModelRc::new(VecModel::from(rows)));
-            d.set_gm_backups_loading(false);
-        });
-    });
-}
-
 /// Rulează `job` pe un fir separat, apoi `done` cu rezultatul, pe firul interfeței
-fn background<T: Send + 'static>(ui: &AppWindow, job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&AppWindow, T) + Send + 'static) {
+pub(super) fn background<T: Send + 'static>(ui: &AppWindow, job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&AppWindow, T) + Send + 'static) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let res = job();
@@ -290,105 +250,30 @@ fn background<T: Send + 'static>(ui: &AppWindow, job: impl FnOnce() -> T + Send 
     });
 }
 
-fn backup_create(ui: &AppWindow) {
-    let d = ui.global::<Desk>();
-    let Some(g) = editing() else { return };
-    if d.get_gm_busy() {
-        return;
-    }
-    let save = d.get_gm_save_path().trim().to_string();
-    let label = Some(d.get_gm_backup_label().trim().to_string()).filter(|l| !l.is_empty());
-    d.set_gm_busy(true);
-    let id = g.id.clone();
-    background(
-        ui,
-        {
-            let (id, save) = (id.clone(), save.clone());
-            move || nexusdeck_core::events::block_on(backup::create_game_backup(id, save, label))
-        },
-        move |ui, res| {
-            let d = ui.global::<Desk>();
-            d.set_gm_busy(false);
-            match res {
-                Ok(_) => {
-                    let sp = save.clone();
-                    update_game(&id, move |x| x.save_path = Some(sp.clone()));
-                    d.set_gm_backup_label(SharedString::new());
-                    dtoast(ui, &t("backup_toast_created"), 1);
-                    load_backups(ui, &id);
-                }
-                Err(e) => dtoast(ui, &backup_error(&e), 2),
-            }
-        },
-    );
-}
-
-fn backup_restore(ui: &AppWindow, backup_id: String) {
-    let Some(g) = editing() else { return };
-    let save = ui.global::<Desk>().get_gm_save_path().trim().to_string();
-    if save.is_empty() {
-        dtoast(ui, &t("backup_err_dir_missing"), 2);
-        return;
-    }
-    confirm(ui, &t("backup_confirm_restore"), false, Some(t("backup_restore_btn")), move |ui| {
-        let id = g.id.clone();
-        background(
-            ui,
-            {
-                let id = id.clone();
-                move || nexusdeck_core::events::block_on(backup::restore_game_backup(id, backup_id, save))
-            },
-            move |ui, res| {
-                match res {
-                    Ok(_) => dtoast(ui, &t("backup_toast_restored"), 1),
-                    Err(e) => dtoast(ui, &backup_error(&e), 2),
-                }
-                load_backups(ui, &id);
-            },
-        );
-    });
-}
-
-fn backup_delete(ui: &AppWindow, backup_id: String) {
-    let Some(g) = editing() else { return };
-    confirm(ui, &t("backup_confirm_delete"), true, None, move |ui| {
-        let id = g.id.clone();
-        background(
-            ui,
-            {
-                let id = id.clone();
-                move || nexusdeck_core::events::block_on(backup::delete_game_backup(id, backup_id))
-            },
-            move |ui, res| {
-                match res {
-                    Ok(_) => dtoast(ui, &t("backup_toast_deleted"), 1),
-                    Err(e) => dtoast(ui, &backup_error(&e), 2),
-                }
-                load_backups(ui, &id);
-            },
-        );
-    });
-}
-
-fn detect_save(ui: &AppWindow) {
-    let Some(g) = editing() else { return };
-    let d = ui.global::<Desk>();
-    let prefix = Some(d.get_gm_prefix().trim().to_string()).filter(|p| !p.is_empty()).or(g.wine_prefix.clone());
+/// Caută folderul de salvări al jocului (valorile date înlocuiesc pe cele salvate) și anunță rezultatul
+pub(super) fn detect_save_for(
+    ui: &AppWindow,
+    g: &Game,
+    prefix: Option<String>,
+    emulator: Option<String>,
+    title: Option<String>,
+    exe: Option<String>,
+    found: impl FnOnce(&AppWindow, String) + Send + 'static,
+) {
+    let prefix = prefix.or(g.wine_prefix.clone());
     let steam_id = g.steam_app_id.clone().or_else(|| g.id.strip_prefix("steam_").map(String::from));
-    let emulated = is_emulated(&g);
-    let system = emulated.then(|| system_of(&g));
-    let emulator = emulated
-        .then(|| {
-            let chosen = d.get_gm_emu_ids().row_data(d.get_gm_emu_index().max(0) as usize).map(|s| s.to_string()).unwrap_or_default();
-            if chosen.is_empty() { Some(extra_str(&g, "emulator").to_string()).filter(|e| !e.is_empty()) } else { Some(chosen) }
-        })
-        .flatten();
+    let emulated = is_emulated(g);
+    let system = emulated.then(|| system_of(g));
+    let emulator = emulated.then(|| emulator.or_else(|| Some(extra_str(g, "emulator").to_string()).filter(|e| !e.is_empty()))).flatten();
+    let title = title.unwrap_or_else(|| g.title.clone());
+    let exe = exe.or_else(|| Some(g.exe_path.clone()));
+    dtoast(ui, &t("backup_detecting"), 0);
     background(
         ui,
-        move || nexusdeck_core::events::block_on(backup::detect_game_save_path(prefix, steam_id, system, emulator)),
-        |ui, res| match res.ok().flatten() {
+        move || nexusdeck_core::events::block_on(backup::detect_game_save_path(prefix, steam_id, system, emulator, Some(title), exe)),
+        move |ui, res| match res.ok().flatten() {
             Some(p) => {
-                ui.global::<Desk>().set_gm_save_path(p.into());
+                found(ui, p);
                 dtoast(ui, &t("backup_toast_detected"), 1);
             }
             None => dtoast(ui, &t("backup_toast_not_detected"), 0),
@@ -492,12 +377,6 @@ pub fn add_dropped(ui: &AppWindow, path: &Path) {
             d.set_gm_runner_index(i as i32);
         }
     }
-}
-
-fn browse_save(ui: &AppWindow) {
-    pick(ui, vec!["--getexistingdirectory".into(), home()], vec!["--file-selection".into(), "--directory".into()], |ui, path| {
-        ui.global::<Desk>().set_gm_save_path(path.into());
-    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -634,12 +513,11 @@ fn save(ui: &AppWindow) {
     let opt = |s: SharedString| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let exe = d.get_gm_exe().trim().to_string();
     let prefix = opt(d.get_gm_prefix());
-    let save_path = opt(d.get_gm_save_path());
     let args = d.get_gm_args().trim().to_string();
     let pre = d.get_gm_pre().trim().to_string();
     let post = d.get_gm_post().trim().to_string();
     let cover = d.get_gm_cover().trim().to_string();
-    let (gamemode, mangohud, auto_backup, cloud) = (d.get_gm_gamemode(), d.get_gm_mangohud(), d.get_gm_auto_backup(), d.get_gm_cloud());
+    let (gamemode, mangohud, cloud) = (d.get_gm_gamemode(), d.get_gm_mangohud(), d.get_gm_cloud());
     let emu_choice = d.get_gm_emu_ids().row_data(d.get_gm_emu_index().max(0) as usize).map(|s| s.to_string()).unwrap_or_default();
     let core = d.get_gm_core().trim().to_string();
 
@@ -656,14 +534,12 @@ fn save(ui: &AppWindow) {
                 g.exe_path = exe.clone();
                 g.runner_path = runner.clone();
                 g.wine_prefix = prefix.clone();
-                g.save_path = save_path.clone();
                 g.launch_args = Some(args.clone());
                 g.cover_url = Some(cover.clone());
                 g.use_gamemode = gamemode;
                 g.use_mangohud = mangohud;
                 g.env_vars = Some(env.clone());
                 let x = &mut g.extra;
-                x.insert("auto_backup".into(), json!(auto_backup));
                 x.insert("pre_launch_command".into(), json!(pre));
                 x.insert("post_exit_command".into(), json!(post));
                 x.insert("gamescope".into(), gamescope.clone());
@@ -694,7 +570,6 @@ fn save(ui: &AppWindow) {
                 exe_path: exe,
                 runner_path: runner,
                 wine_prefix: prefix,
-                save_path,
                 launch_args: Some(args),
                 env_vars: Some(env),
                 use_gamemode: gamemode,
@@ -708,7 +583,6 @@ fn save(ui: &AppWindow) {
                 tags: Some(Vec::new()),
                 ..Default::default()
             };
-            g.extra.insert("auto_backup".into(), json!(auto_backup));
             g.extra.insert("pre_launch_command".into(), json!(pre));
             g.extra.insert("post_exit_command".into(), json!(post));
             g.extra.insert("gamescope".into(), gamescope);
@@ -750,9 +624,6 @@ pub fn action(ui: &AppWindow, action: &str) {
     match action {
         "save" => save(ui),
         "browse-exe" => browse_exe(ui),
-        "browse-save" => browse_save(ui),
-        "detect-save" => detect_save(ui),
-        "backup-create" => backup_create(ui),
         "add-dll" => push_row(&d.get_gm_dlls(), "", "n,b"),
         "add-env" => push_row(&d.get_gm_envs(), "", ""),
         "import" => import_profile(ui),
@@ -770,14 +641,6 @@ pub fn row_remove(ui: &AppWindow, kind: &str, idx: i32) {
         if (idx as usize) < v.row_count() {
             v.remove(idx as usize);
         }
-    }
-}
-
-pub fn backup(ui: &AppWindow, action: &str, id: &str) {
-    match action {
-        "restore" => backup_restore(ui, id.to_string()),
-        "delete" => backup_delete(ui, id.to_string()),
-        _ => {}
     }
 }
 

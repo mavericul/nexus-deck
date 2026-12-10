@@ -26,6 +26,7 @@ pub mod profile;
 pub mod quick_settings;
 pub mod runner_install;
 pub mod runners;
+pub mod savepaths;
 pub mod shortcuts;
 pub mod steam;
 pub mod steam_history;

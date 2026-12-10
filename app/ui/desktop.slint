@@ -108,6 +108,12 @@ export struct DStat {
     range: int,
 }
 
+// O sesiune din lista „Sesiuni recente” a paginii jocului
+export struct DSession {
+    when: string,
+    dur: string,
+}
+
 export struct DBar {
     label: string,
     frac: float,
@@ -436,8 +442,15 @@ export global Desk {
     in property <[DFact]> about-facts;
     in property <bool> backups-loading: true;
     in property <[DBackup]> backups;
-    in property <string> backups-more;
     in property <bool> can-backup;
+    in-out property <string> p-save-path;
+    in-out property <string> p-backup-label;
+    in-out property <bool> p-auto-backup;
+    in property <bool> p-backup-busy;
+    in property <string> p-backup-note;
+    in property <[DSession]> p-sessions;
+    // Înălțimea cardurilor de temă (numele pe cel mult două rânduri)
+    out property <length> tc-card-h: max(86px, 44px + 34 * Theme.fpx);
 
     callback nav-to(string);
     callback source-action(string);
@@ -461,8 +474,8 @@ export global Desk {
     callback page-range(int);
     callback page-folder();
     callback about-open();
-    callback backup-create();
-    callback backup-restore(string);
+    // Backup-urile de pe pagina jocului: path, browse, detect, auto, create, restore, delete
+    callback page-backup(string, string);
     callback big-picture();
     callback add-game(bool);
     callback theme-centre();
@@ -523,9 +536,6 @@ export global Desk {
     in-out property <string> gm-cover;
     in-out property <string> gm-pre;
     in-out property <string> gm-post;
-    in-out property <string> gm-save-path;
-    in-out property <string> gm-backup-label;
-    in-out property <bool> gm-auto-backup;
     in-out property <bool> gm-gamemode: true;
     in-out property <bool> gm-mangohud: true;
     in property <bool> gm-cloud-show;
@@ -557,12 +567,8 @@ export global Desk {
     in-out property <string> gs-fps;
     in-out property <[DKV]> gm-dlls;
     in-out property <[DKV]> gm-envs;
-    in property <bool> gm-backups-loading;
-    in property <[DBackup]> gm-backups;
-    in property <bool> gm-busy;
     callback gm-action(string);
     callback gm-row-remove(string, int);
-    callback gm-backup(string, string);
 
     // Login-ul Epic / GOG (modal == "login")
     in property <string> login-store;
@@ -2197,7 +2203,7 @@ component TcThemeCard inherits Rectangle {
     callback pick();
     callback edit();
     callback remove();
-    height: 86px;
+    height: Desk.tc-card-h;
     border-radius: 12px;
     background: c.bg2;
     border-width: 1px;
@@ -2216,7 +2222,8 @@ component TcThemeCard inherits Rectangle {
     cta := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
     VerticalLayout {
         padding: 12px;
-        spacing: 10px;
+        padding-bottom: 8px;
+        spacing: 6px;
         HorizontalLayout {
             spacing: 4px;
             Rectangle {
@@ -2236,7 +2243,8 @@ component TcThemeCard inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 2px;
-            Text { text: c.name; color: c.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            // Numele lungi trec pe al doilea rând
+            Text { text: c.name; color: c.text; font-size: 12 * Theme.fpx; font-weight: 700; wrap: word-wrap; overflow: elide; height: 34 * Theme.fpx; vertical-alignment: center; horizontal-stretch: 1; }
             Rectangle {
                 width: 22px;
                 height: 22px;
@@ -3652,11 +3660,13 @@ export component DesktopView inherits Rectangle {
                     VerticalLayout {
                         width: main.width - 48px - 20px - cols-lay.w1;
                         spacing: 20px;
-                        alignment: start;
+                        // „Despre” are aceeași înălțime cu panoul statisticilor
                         if Desk.about-state > 0: Panel {
+                            vertical-stretch: 1;
                             VerticalLayout {
                                 padding: 16px;
                                 spacing: 8px;
+                                alignment: start;
                                 HorizontalLayout {
                                     Text { text: Desk.t("gp.about"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
                                     if Desk.about-link != "": HorizontalLayout {
@@ -3678,73 +3688,140 @@ export component DesktopView inherits Rectangle {
                                 }
                             }
                         }
-                        Panel {
+                    }
+                }
+
+                // Backup-urile salvărilor + sesiunile recente
+                HorizontalLayout {
+                    spacing: 20px;
+                    alignment: start;
+                    Panel {
+                        width: cols-lay.w1;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout { alignment: center; Icon { source: @image-url("icons/archive.svg"); tint: Theme.accent; size: 15px; } }
+                                Text { text: Desk.t("gp.backups"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                            }
+                            if Desk.p-backup-note != "": Text { text: Desk.p-backup-note; color: (Theme.light ? #b45309 : #fbbf24e6); font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             VerticalLayout {
-                                padding: 16px;
-                                spacing: 0px;
+                                spacing: 4px;
+                                FieldLabel { text: Desk.t("backup_save_path_label"); }
                                 HorizontalLayout {
-                                    padding-bottom: 8px;
-                                    Text { text: Desk.t("gp.backups"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
-                                    LinkText { text: Desk.t("gp.manage"); clicked => { Desk.game-settings(Desk.p-id); } }
+                                    spacing: 8px;
+                                    save-field := Field {
+                                        horizontal-stretch: 1;
+                                        text <=> Desk.p-save-path;
+                                        placeholder: Desk.t("backup_save_path_placeholder");
+                                        accepted => { Desk.page-backup("path", ""); }
+                                        changed focused => { if (!self.focused) { Desk.page-backup("path", ""); } }
+                                    }
+                                    ModalButton { h: 38px; radius: 8px; pad-x: 12px; stroke: Theme.accent.with-alpha(0.3); text: Desk.t("backup_browse_btn"); clicked => { Desk.page-backup("browse", ""); } }
+                                    ModalButton { kind: 4; h: 38px; radius: 8px; pad-x: 12px; text: Desk.t("backup_detect_btn"); clicked => { Desk.page-backup("detect", ""); } }
                                 }
-                                if Desk.backups-loading: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12 * Theme.fpx; }
-                                if !Desk.backups-loading && Desk.backups.length == 0: Text { text: Desk.t("backup_empty_list"); color: Theme.text2; font-size: 11 * Theme.fpx; }
-                                for b[i] in Desk.backups: VerticalLayout {
-                                    HorizontalLayout {
-                                        padding-top: 8px;
-                                        padding-bottom: 8px;
-                                        spacing: 12px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            spacing: 2px;
-                                            Text { text: b.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; }
-                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
-                                        }
-                                        if Desk.can-backup: VerticalLayout {
-                                            alignment: center;
-                                            DButton {
-                                                h: 24px;
-                                                radius: 6px;
-                                                pad-x: 10px;
-                                                has-icon: false;
-                                                text: Desk.t("backup_restore_btn");
-                                                font-size: 11 * Theme.fpx;
-                                                weight: 700;
-                                                fg: (Theme.light ? #047857 : #6ee7b7);
-                                                fill: #10b98126;
-                                                fill-hover: #10b9814d;
-                                                stroke: #10b98166;
-                                                clicked => { Desk.backup-restore(b.id); }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Field {
+                                    horizontal-stretch: 1;
+                                    mono: false;
+                                    text <=> Desk.p-backup-label;
+                                    placeholder: Desk.t("backup_label_placeholder");
+                                    accepted => { Desk.page-backup("create", ""); }
+                                }
+                                ModalButton {
+                                    kind: 1;
+                                    h: 38px;
+                                    radius: 8px;
+                                    enabled: !Desk.p-backup-busy && Desk.p-save-path != "";
+                                    text: Desk.t("backup_create_btn");
+                                    clicked => { Desk.page-backup("create", ""); }
+                                }
+                            }
+                            CheckLine { checked <=> Desk.p-auto-backup; text: Desk.t("backup_auto_launch"); toggled => { Desk.page-backup("auto", ""); } }
+                            Rectangle { height: 1px; background: Theme.border; }
+                            if Desk.backups-loading: Text { text: Desk.t("gp.loading"); color: Theme.text2; font-size: 12 * Theme.fpx; height: 28px; vertical-alignment: center; }
+                            if !Desk.backups-loading && Desk.backups.length == 0: Text {
+                                text: Desk.t("backup_empty_list");
+                                color: Theme.text2.with-alpha(0.8);
+                                font-size: 12 * Theme.fpx;
+                                font-italic: true;
+                                height: 28px;
+                                vertical-alignment: center;
+                            }
+                            if !Desk.backups-loading && Desk.backups.length > 0: ScrollArea {
+                                height: min(232px, pbkl.preferred-height);
+                                content-height: pbkl.preferred-height;
+                                pbkl := VerticalLayout {
+                                    width: parent.width;
+                                    spacing: 6px;
+                                    for b in Desk.backups: Rectangle {
+                                        height: pbr.preferred-height;
+                                        border-radius: 8px;
+                                        background: Theme.bg.with-alpha(0.72);
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        pbr := HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            padding-top: 8px;
+                                            padding-bottom: 8px;
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Text { text: b.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; }
+                                                Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    TinyButton { text: Desk.t("backup_restore_btn"); c: #10b981; fg: (Theme.light ? #047857 : #6ee7b7); clicked => { Desk.page-backup("restore", b.id); } }
+                                                    TinyButton { text: Desk.t("backup_delete_btn"); c: #ef4444; fg: (Theme.light ? #dc2626 : #f87171); clicked => { Desk.page-backup("delete", b.id); } }
+                                                }
                                             }
                                         }
                                     }
-                                    if i < Desk.backups.length - 1: Rectangle { height: 1px; background: Theme.border; }
                                 }
-                                if Desk.backups-more != "": Text { text: Desk.backups-more; color: Theme.text2; font-size: 11 * Theme.fpx; }
-                                if !Desk.backups-loading && Desk.can-backup: HorizontalLayout {
-                                    padding-top: 12px;
-                                    alignment: start;
-                                    DButton {
-                                        h: 32px;
-                                        radius: 8px;
-                                        pad-x: 14px;
-                                        icon: @image-url("icons/archive.svg");
-                                        icon-size: 14px;
-                                        text: Desk.t("gp.create_backup");
-                                        fg: #ffffff;
-                                        weight: 700;
-                                        fill: Theme.accent;
-                                        fill-hover: Theme.accent.brighter(0.15);
-                                        stroke: transparent;
-                                        clicked => { Desk.backup-create(); }
+                            }
+                        }
+                    }
+                    Panel {
+                        width: main.width - 48px - 20px - cols-lay.w1;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 0px;
+                            alignment: start;
+                            HorizontalLayout {
+                                padding-bottom: 8px;
+                                spacing: 8px;
+                                VerticalLayout { alignment: center; Icon { source: @image-url("icons/clock.svg"); tint: Theme.accent; size: 15px; } }
+                                Text { text: Desk.t("gp.recent_sessions"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                            }
+                            if Desk.p-sessions.length == 0: Text {
+                                text: Desk.t("gp.no_recent_sessions");
+                                color: Theme.text2.with-alpha(0.8);
+                                font-size: 12 * Theme.fpx;
+                                font-italic: true;
+                                wrap: word-wrap;
+                            }
+                            for ss[i] in Desk.p-sessions: VerticalLayout {
+                                HorizontalLayout {
+                                    padding-top: 9px;
+                                    padding-bottom: 9px;
+                                    spacing: 12px;
+                                    Rectangle {
+                                        width: 6px;
+                                        VerticalLayout { alignment: center; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: i == 0 ? Theme.accent : Theme.text2.with-alpha(0.4); } }
                                     }
+                                    Text { text: ss.when; color: Theme.text; font-size: 12 * Theme.fpx; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Text { text: ss.dur; color: Theme.text2; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                                 }
-                                if !Desk.backups-loading && !Desk.can-backup: Text {
-                                    text: Desk.t("gp.no_save_path");
-                                    color: Theme.text2;
-                                    font-size: 11 * Theme.fpx;
-                                    wrap: word-wrap;
-                                }
+                                if i < Desk.p-sessions.length - 1: Rectangle { height: 1px; background: Theme.border; }
                             }
                         }
                     }
@@ -4334,77 +4411,6 @@ export component DesktopView inherits Rectangle {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.prefix"); }
                         Field { text <=> Desk.gm-prefix; placeholder: Desk.t("modal.game.exe_placeholder"); }
-                    }
-                    // Backup-ul salvărilor (ascuns la un joc nou)
-                    if !Desk.gm-new: VerticalLayout {
-                        spacing: 10px;
-                        Rectangle { height: 1px; background: Theme.border; }
-                        HorizontalLayout {
-                            padding-top: 2px;
-                            spacing: 6px;
-                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/archive.svg"); tint: Theme.accent; size: 14px; } }
-                            Text { text: Desk.t("backup_section_title"); color: Theme.text; font-family: Theme.display-font; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-                        }
-                        if Desk.gm-emu: Text { text: Desk.t("backup_emu_note"); color: (Theme.light ? #b45309 : #fbbf24e6); font-size: 11 * Theme.fpx; wrap: word-wrap; }
-                        VerticalLayout {
-                            spacing: 4px;
-                            FieldLabel { text: Desk.t("backup_save_path_label"); }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Field { horizontal-stretch: 1; text <=> Desk.gm-save-path; placeholder: Desk.t("backup_save_path_placeholder"); }
-                                ModalButton { h: 38px; radius: 8px; pad-x: 12px; stroke: Theme.accent.with-alpha(0.3); text: Desk.t("backup_browse_btn"); clicked => { Desk.gm-action("browse-save"); } }
-                                ModalButton { kind: 4; h: 38px; radius: 8px; pad-x: 12px; text: Desk.t("backup_detect_btn"); clicked => { Desk.gm-action("detect-save"); } }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Field { horizontal-stretch: 1; mono: false; text <=> Desk.gm-backup-label; placeholder: Desk.t("backup_label_placeholder"); }
-                            ModalButton { kind: 1; h: 38px; radius: 8px; enabled: !Desk.gm-busy; text: Desk.t("backup_create_btn"); clicked => { Desk.gm-action("backup-create"); } }
-                        }
-                        CheckLine { checked <=> Desk.gm-auto-backup; text: Desk.t("backup_auto_launch"); }
-                        if Desk.gm-backups.length == 0: Text {
-                            text: Desk.gm-backups-loading ? "" : Desk.t("backup_empty_list");
-                            color: Theme.text2.with-alpha(0.8);
-                            font-size: 12 * Theme.fpx;
-                            font-italic: true;
-                            height: 28px;
-                            vertical-alignment: center;
-                        }
-                        if Desk.gm-backups.length > 0: ScrollArea {
-                            height: min(176px, bkl.preferred-height);
-                            content-height: bkl.preferred-height;
-                            bkl := VerticalLayout {
-                                width: parent.width;
-                                spacing: 6px;
-                                for b in Desk.gm-backups: Rectangle {
-                                    height: bkr.preferred-height;
-                                    border-radius: 8px;
-                                    background: Theme.bg.with-alpha(0.72);
-                                    border-width: 1px;
-                                    border-color: Theme.border;
-                                    bkr := HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        padding-top: 8px;
-                                        padding-bottom: 8px;
-                                        spacing: 12px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            Text { text: b.label; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; overflow: elide; }
-                                            Text { text: b.meta; color: Theme.text2; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; }
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            HorizontalLayout {
-                                                spacing: 6px;
-                                                TinyButton { text: Desk.t("backup_restore_btn"); c: #10b981; fg: (Theme.light ? #047857 : #6ee7b7); clicked => { Desk.gm-backup("restore", b.id); } }
-                                                TinyButton { text: Desk.t("backup_delete_btn"); c: #ef4444; fg: (Theme.light ? #dc2626 : #f87171); clicked => { Desk.gm-backup("delete", b.id); } }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                     VerticalLayout {
                         spacing: 4px;
@@ -5276,7 +5282,7 @@ export component DesktopView inherits Rectangle {
                                 for c in row: Rectangle {
                                     preferred-width: 0px;
                                     horizontal-stretch: 1;
-                                    height: 86px;
+                                    height: Desk.tc-card-h;
                                     if !c.blank: TcThemeCard {
                                         c: c;
                                         pick => { Desk.tc-action("preset:" + c.id); }
@@ -5320,7 +5326,7 @@ export component DesktopView inherits Rectangle {
                                 for c in row: Rectangle {
                                     preferred-width: 0px;
                                     horizontal-stretch: 1;
-                                    height: 86px;
+                                    height: Desk.tc-card-h;
                                     if !c.blank: TcThemeCard {
                                         c: c;
                                         pick => { Desk.tc-action("custom:" + c.id); }
