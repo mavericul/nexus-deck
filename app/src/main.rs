@@ -23,6 +23,8 @@ mod quick;
 mod search;
 mod tray;
 mod ui_settings;
+#[cfg(target_os = "linux")]
+mod wayland_dnd;
 
 use nexusdeck_core::emulation::{self, EmulationOverview};
 use nexusdeck_core::events::Events;
@@ -188,8 +190,11 @@ fn load_library() -> (Vec<Game>, bool) {
 
 /// formatPlaytime: „144h 10m” / „25m”
 fn fmt_playtime(min: u64) -> String {
+    // „2h” la ore întregi, ca pe carduri (nu „2h 0m”)
     if min == 0 {
         String::new()
+    } else if min >= 60 && min % 60 == 0 {
+        format!("{}h", min / 60)
     } else if min >= 60 {
         format!("{}h {}m", min / 60, min % 60)
     } else {
@@ -520,6 +525,8 @@ struct State {
 
     /// Jocurile pornite din prototip: "starting" / "playing"
     status: HashMap<String, String>,
+    /// Când a început sesiunea fiecărui joc pornit (pastila „Playing” din bara de sus)
+    play_since: HashMap<String, Instant>,
     running: Arc<Mutex<HashMap<String, u32>>>,
     events: Events,
 
@@ -1453,6 +1460,11 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
     let (title, first_play) = with_state(|s| {
         let title = s.game(id).map(|g| g.title.clone()).unwrap_or_default();
         let prev = if status == "stopped" { s.status.remove(id) } else { s.status.insert(id.to_string(), status.to_string()) };
+        if status == "stopped" {
+            s.play_since.remove(id);
+        } else if status == "playing" {
+            s.play_since.entry(id.to_string()).or_insert_with(Instant::now);
+        }
         (title, status == "playing" && prev.as_deref() != Some("playing"))
     })
     .unwrap_or_default();
@@ -1484,6 +1496,9 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
             }
         }
         _ => refresh_game(ui, id),
+    }
+    if desktop::is_active() {
+        desktop::update_now_playing(ui);
     }
     show_menu(ui);
 }
@@ -2712,6 +2727,7 @@ fn main() -> Result<(), slint::PlatformError> {
         show_b: false,
         demo,
         status: HashMap::new(),
+        play_since: HashMap::new(),
         running: Arc::new(Mutex::new(HashMap::new())),
         events: core_events(ui.as_weak()),
         menu: None,
@@ -3043,6 +3059,64 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // Un .exe / .sh tras peste fereastră: „Add Game” cu fișierul completat. winit 0.30 trimite
+    // DroppedFile pe X11, Windows și macOS; pe Wayland, wayland_dnd (mai jos).
+    {
+        use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+        let weak = ui.as_weak();
+        ui.window().on_winit_window_event(move |_, ev| {
+            if let WindowEvent::DroppedFile(path) = ev {
+                let (weak, path) = (weak.clone(), path.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        if desktop::is_active() {
+                            desktop::file_dropped(&ui, &path);
+                        }
+                    }
+                });
+            }
+            EventResult::Propagate
+        });
+    }
+    // Pe Wayland, aceleași fișiere trase prin wayland_dnd. Fereastra winit apare abia la prima
+    // afișare (pornirea în tray o amână), așa că se încearcă până există.
+    #[cfg(target_os = "linux")]
+    let _dnd_timer = {
+        let timer = Timer::default();
+        let weak = ui.as_weak();
+        timer.start(TimerMode::Repeated, Duration::from_millis(1500), move || {
+            use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+            use slint::winit_030::WinitWindowAccessor;
+            static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if STARTED.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            let Some(ui) = weak.upgrade() else { return };
+            // None: încă fără fereastră; Some(None): nu e Wayland (X11 are DroppedFile)
+            let display = ui.window().with_winit_window(|w| match w.display_handle().map(|h| h.as_raw()) {
+                Ok(RawDisplayHandle::Wayland(d)) => Some(d.display.as_ptr() as usize),
+                _ => None,
+            });
+            let Some(display) = display else { return };
+            STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
+            let Some(display) = display else { return };
+            let weak = ui.as_weak();
+            // SAFETY: wl_display-ul lui winit trăiește cât aplicația
+            unsafe {
+                wayland_dnd::start(display as *mut std::ffi::c_void, move |path| {
+                    let weak = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            if desktop::is_active() {
+                                desktop::file_dropped(&ui, &path);
+                            }
+                        }
+                    });
+                });
+            }
+        });
+        timer
+    };
     let res = slint::run_event_loop_until_quit();
     instance::cleanup();
     res

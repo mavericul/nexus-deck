@@ -3306,7 +3306,7 @@ dependencies = [
 
 [[package]]
 name = "nexusdeck"
-version = "2.0.6"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
@@ -3314,12 +3314,15 @@ dependencies = [
  "gtk",
  "image",
  "nexusdeck-core",
+ "raw-window-handle",
  "rusqlite",
  "serde_json",
  "slint",
  "slint-build",
  "tray-icon",
  "ureq",
+ "wayland-backend",
+ "wayland-client",
  "winresource",
 ]
 

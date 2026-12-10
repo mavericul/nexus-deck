@@ -342,6 +342,8 @@ pub fn parse_color(hex: &str) -> slint::Color {
 pub struct I18n {
     lang: HashMap<String, String>,
     en: HashMap<String, String>,
+    /// româna are a treia formă de plural („20 de jocuri”)
+    ro: bool,
 }
 
 impl I18n {
@@ -350,7 +352,7 @@ impl I18n {
             serde_json::from_str(include_str!("../ui/i18n.json")).unwrap_or_default();
         let en = all.get("en").cloned().unwrap_or_default();
         let lang = all.get(language).cloned().unwrap_or_else(|| en.clone());
-        I18n { lang, en }
+        I18n { lang, en, ro: language == "ro" }
     }
 
     pub fn t(&self, key: &str) -> String {
@@ -364,11 +366,51 @@ impl I18n {
         self.lang.get(key).or_else(|| self.en.get(key)).cloned().unwrap_or_else(|| key.to_string())
     }
 
+    /// Forma de plural după {count}: „<cheie>.one” (1) și, în română, „<cheie>.many” pentru
+    /// numerele cu „de” (20, 21… 100, 120…; nu 0–19, 101–119). Fără variantă: cheia simplă.
+    fn plural_key(&self, key: &str, vars: &[(&str, &str)]) -> String {
+        let Some(n) = vars.iter().find(|(k, _)| *k == "count").and_then(|(_, v)| v.trim().parse::<u64>().ok()) else {
+            return key.to_string();
+        };
+        let ro = self.ro;
+        let form = if n == 1 {
+            "one"
+        } else if ro && n != 0 && !(1..=19).contains(&(n % 100)) {
+            "many"
+        } else {
+            return key.to_string();
+        };
+        let k = format!("{key}.{form}");
+        if self.lang.contains_key(&k) || (!ro && self.en.contains_key(&k)) { k } else { key.to_string() }
+    }
+
     pub fn tv(&self, key: &str, vars: &[(&str, &str)]) -> String {
-        let mut s = self.t(key);
+        let mut s = self.t(&self.plural_key(key, vars));
         for (k, v) in vars {
             s = s.replace(&format!("{{{k}}}"), &crate::core_msgs::localize(v));
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod plural_tests {
+    use super::I18n;
+
+    #[test]
+    fn game_counts() {
+        let en = I18n::new("en");
+        let ro = I18n::new("ro");
+        let c = |i: &I18n, n: u64| i.tv("sidebar.games_count", &[("count", &n.to_string())]);
+        assert_eq!(c(&en, 1), "1 game");
+        assert_eq!(c(&en, 4), "4 games");
+        assert_eq!(c(&ro, 1), "1 joc");
+        assert_eq!(c(&ro, 0), "0 jocuri");
+        assert_eq!(c(&ro, 19), "19 jocuri");
+        assert_eq!(c(&ro, 20), "20 de jocuri");
+        assert_eq!(c(&ro, 102), "102 jocuri");
+        assert_eq!(c(&ro, 120), "120 de jocuri");
+        // fără variantă de plural: textul obișnuit
+        assert_eq!(ro.tv("emu.folders_created", &[("count", "21")]), "Foldere create: 21");
     }
 }

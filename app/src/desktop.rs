@@ -1077,8 +1077,34 @@ pub struct CpuSample {
     total: u64,
 }
 
+/// Pastila „Playing” din bara de sus: jocul pornit (primul, dacă sunt mai multe) și cât rulează
+pub fn update_now_playing(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    let info = with_state(|s| {
+        let (id, st) = s.status.iter().min_by_key(|(id, _)| s.play_since.get(*id).copied())?;
+        let title = s.game(id)?.title.clone();
+        let label = if st == "playing" {
+            let mins = s.play_since.get(id).map(|t| t.elapsed().as_secs() / 60).unwrap_or(0);
+            if mins >= 60 { format!("{}h {:02}m", mins / 60, mins % 60) } else { format!("{mins}m") }
+        } else {
+            t("game.status.starting")
+        };
+        Some((id.clone(), title, label, s.status.len()))
+    })
+    .flatten();
+    match info {
+        Some((id, title, label, n)) => {
+            d.set_np_id(id.into());
+            d.set_np_title(if n > 1 { format!("{title} +{}", n - 1) } else { title }.into());
+            d.set_np_time(label.into());
+        }
+        None => d.set_np_id(SharedString::new()),
+    }
+}
+
 /// get_system_stats: CPU-ul din /proc/stat (între două citiri), RAM-ul din /proc/meminfo
 pub fn update_stats(ui: &AppWindow, prev: &mut CpuSample) {
+    update_now_playing(ui);
     if let Ok(stat) = std::fs::read_to_string("/proc/stat") {
         if let Some(line) = stat.lines().next() {
             let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
@@ -1313,6 +1339,16 @@ fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
     d.set_ctx_steam(can_shortcut && !g.id.starts_with("steam_"));
     // Jocurile emulate rulează nativ (emulatorul), fără prefix Wine
     d.set_ctx_wine(!crate::win_ui() && tag != "STEAM" && tag != "NATIVE" && !is_emulated(&g));
+    // Colecțiile (tag-urile) din toată biblioteca, bifate cele în care e jocul
+    let mine: Vec<String> = g.tags.clone().unwrap_or_default();
+    let mut all: Vec<String> = with_state(|s| s.games.iter().flat_map(|x| x.tags.iter().flatten().cloned()).collect()).unwrap_or_default();
+    all.sort_by_key(|n| n.to_lowercase());
+    all.dedup();
+    let colls: Vec<DTag> = all
+        .iter()
+        .map(|n| DTag { name: n.into(), count: if mine.contains(n) { "1".into() } else { SharedString::new() } })
+        .collect();
+    d.set_ctx_colls(ModelRc::new(VecModel::from(colls)));
     d.set_ctx_x(x);
     d.set_ctx_y(y);
     d.set_ctx_open(true);
@@ -1351,6 +1387,24 @@ fn ctx_action(ui: &AppWindow, action: &str) {
             d.set_modal("tags".into());
         }
         "art" => fetch_cover(ui, g),
+        a if a.starts_with("coll:") => {
+            let name = a.trim_start_matches("coll:").to_string();
+            let added = !g.tags.as_ref().is_some_and(|t| t.contains(&name));
+            let n = name.clone();
+            update_game(&g.id, move |x| {
+                let tags = x.tags.get_or_insert_with(Vec::new);
+                if added {
+                    if !tags.contains(&n) {
+                        tags.push(n.clone());
+                    }
+                } else {
+                    tags.retain(|t| *t != n);
+                }
+            });
+            refresh(ui);
+            let key = if added { "toast.coll_added" } else { "toast.coll_removed" };
+            dtoast(ui, &tv(key, &[("title", &g.title), ("name", &name)]), 1);
+        }
         "epic-update" => {
             installs::start_with(ui, &g, true);
         }
@@ -1417,6 +1471,11 @@ fn make_shortcut(ui: &AppWindow, g: Game, steam: bool) {
 // ---------------------------------------------------------------------------------------------
 
 /// La pornirea în vederea desktop (asistentul de dependențe, ca în aplicație)
+/// Un fișier tras peste fereastră (main.rs, din evenimentele winit)
+pub fn file_dropped(ui: &AppWindow, path: &std::path::Path) {
+    gamecfg::add_dropped(ui, path);
+}
+
 pub fn startup(ui: &AppWindow) {
     deps::startup(ui);
     runmgr::ge_startup(ui);

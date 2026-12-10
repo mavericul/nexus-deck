@@ -348,6 +348,8 @@ export global Desk {
     // „10 games” pentru Steam, Epic, GOG, Lutris, Emulare; gol: butonul de conectare / scanare
     in property <[string]> src-counts: ["", "", "", "", ""];
     in property <[DTag]> tags;
+    // Colecțiile din meniul contextual al jocului: count „1” = jocul e deja în colecție
+    in property <[DTag]> ctx-colls;
     in property <string> dl-title;
     in property <float> dl-progress: -1;
     in property <string> dl-pct;
@@ -446,6 +448,10 @@ export global Desk {
     callback open-game(string);
     callback play(string);
     callback stop(string);
+    // Pastila „Playing” din bara de sus (np-id gol: niciun joc pornit)
+    in property <string> np-id;
+    in property <string> np-title;
+    in property <string> np-time;
     callback install(string);
     callback toggle-fav(string);
     callback game-settings(string);
@@ -1007,9 +1013,10 @@ component TinyBadge inherits Rectangle {
     in property <string> tip;
     // pe cardurile înguste (font mare), al doilea badge se scurtează în loc să iasă din card
     in property <length> max-w: 1000px;
+    // py-0.5 + înălțimea rândului moștenită din body (24px) + chenarul; mai mic sub titlul cardului
+    in property <length> h: 24 * Theme.fpx + 6px;
     callback clicked();
-    // py-0.5 + înălțimea rândului moștenită din body (24px) + chenarul
-    height: 24 * Theme.fpx + 6px;
+    height: h;
     width: min(tb.preferred-width + 14px, max(max-w, 24px));
     border-radius: 6px;
     background: bg;
@@ -1123,13 +1130,12 @@ component GridCard inherits Rectangle {
         if !card.has-cover: VerticalLayout {
             alignment: center;
             padding: 16px;
-            // loc pentru badge-urile de jos, ca titlul lung să nu treacă peste ele
-            padding-bottom: 24 * Theme.fpx + 22px;
+            padding-bottom: 16px;
             spacing: 8px;
             HorizontalLayout { alignment: center; Icon { source: @image-url("icons/gamepad-2.svg"); tint: Theme.text2.with-alpha(0.45); size: 40px; } }
             Rectangle {
-                // cât încape deasupra badge-urilor; restul se taie cu „…”
-                property <length> room: max(0px, cover-h - 40px - 8px - 16px - 24 * Theme.fpx - 22px);
+                // cât încape în copertă; restul se taie cu „…”
+                property <length> room: max(0px, cover-h - 40px - 8px - 32px);
                 height: min(ph.preferred-height, room - mod(room, 15 * Theme.fpx));
                 clip: true;
                 // sub overlay-ul de hover (Play / Details) nu se mai vede
@@ -1137,18 +1143,6 @@ component GridCard inherits Rectangle {
                 animate opacity { duration: Theme.motion ? 150ms : 0ms; }
                 ph := Text { width: parent.width; height: parent.height; font-family: Theme.display-font; text: card.title; color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-alignment: center; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
             }
-        }
-        if card.status != "installing": HorizontalLayout {
-            x: 10px;
-            y: parent.height - 10px - self.height;
-            width: parent.width - 20px;
-            height: 24 * Theme.fpx + 6px;
-            spacing: 6px;
-            alignment: start;
-            opacity: hover ? 0 : 1;
-            animate opacity { duration: Theme.motion ? 150ms : 0ms; }
-            src-badge := TinyBadge { text: card.badge; fg: card.badge-fg; max-w: root.width - 22px; }
-            if card.tier != "": TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; clickable: true; max-w: root.width - 22px - src-badge.width - 6px; clicked => { Desk.open-protondb(card.id); } }
         }
         // Starea neobișnuită, sus-stânga (pornește / rulează / neinstalat / update)
         if card.status != "" && card.status != "installing": Rectangle {
@@ -1351,7 +1345,9 @@ component GridCard inherits Rectangle {
         padding-top: 12px;
         padding-bottom: 12px;
         spacing: 0px;
-        alignment: start;
+        // titlul sus, rândul de jos jos, badge-urile între ele: spațiul rămas (titlu pe un rând)
+        // se împarte egal, nu rămâne un gol mare la final
+        alignment: space-between;
         // leading-snug pe 2 rânduri, min-h 2.5rem
         Text {
             text: card.title;
@@ -1362,17 +1358,26 @@ component GridCard inherits Rectangle {
             font-weight: 800;
             wrap: word-wrap;
             overflow: elide;
-            height: 40 * Theme.fpx;
+            // un rând sau două; badge-urile urcă imediat sub titlu
+            height: min(self.preferred-height, 40 * Theme.fpx);
             vertical-alignment: top;
+        }
+        // Sursa și ProtonDB, sub titlu (nu pe copertă)
+        HorizontalLayout {
+            padding-top: 6px;
+            spacing: 6px;
+            alignment: start;
+            src-badge := TinyBadge { text: card.badge; fg: card.badge-fg; h: 18 * Theme.fpx + 4px; max-w: root.width - 28px; }
+            if card.tier != "": TinyBadge { text: card.tier; fg: card.tier-fg; bg: card.tier-bg; stroke: card.tier-border; h: 18 * Theme.fpx + 4px; clickable: true; tip: Desk.t1("game.protondb_title", "tier", card.tier); max-w: root.width - 28px - src-badge.width - 6px; clicked => { Desk.open-protondb(card.id); } }
         }
         // mt-1, rândul de 24px, text-slate-400 (necolorat de temă și în aplicație)
         // Colecțiile stau pe același rând, la dreapta: cardul are aceeași înălțime cu sau fără ele
         HorizontalLayout {
-            height: 24 * Theme.fpx + 4px;
+            height: 16 * Theme.fpx + 6px;
             spacing: 4px;
-            Text { text: card.meta; color: Theme.text2; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; min-width: 40px; }
+            Text { text: card.meta; color: Theme.text2; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 40px; }
             for tag[ti] in card.tags: VerticalLayout {
-              alignment: end;
+              alignment: center;
               // cel mult două (câte încap lângă text), restul ca „+N”
               if ti < tags-shown: Rectangle {
                 height: 16 * Theme.fpx + 6px;
@@ -1779,10 +1784,16 @@ component Tip inherits Rectangle {
     in property <length> ax;
     in property <length> ay;
     in property <length> limit: 10000px;
+    // fără loc deasupra ancorei (bara cea mai înaltă a unui grafic): lângă ea, sus, ca să nu
+    // acopere titlul de deasupra graficului
+    in property <length> min-y: -10000px;
+    in property <length> side: 0px;
+    property <bool> flip: ay - self.height - 6px < min-y;
     width: tl.preferred-width + 16px;
     height: tl.preferred-height + 10px;
-    x: max(0px, min(limit - self.width, ax - self.width / 2));
-    y: ay - self.height - 6px;
+    x: !flip ? max(0px, min(limit - self.width, ax - self.width / 2))
+        : ax + side + 6px + self.width <= limit ? ax + side + 6px : max(0px, ax - side - 6px - self.width);
+    y: flip ? min-y : ay - self.height - 6px;
     border-radius: 6px;
     background: Theme.bg2;
     border-width: 1px;
@@ -2727,6 +2738,64 @@ export component DesktopView inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 horizontal-stretch: 0;
+                // Jocul pornit: titlul (deschide pagina), cât rulează și Stop
+                if Desk.np-id != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 34px;
+                        width: npl.preferred-width;
+                        border-radius: 12px;
+                        background: npa.has-hover ? #10b98133 : #10b9811f;
+                        border-width: 1px;
+                        border-color: #34d39966;
+                        npa := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Desk.open-game(Desk.np-id); }
+                        }
+                        npl := HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 4px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: #34d399;
+                                    // pulsează ușor (fără animații în Performance Mode)
+                                    property <float> pulse: Theme.motion ? (1 + sin(animation-tick() / 1s * 180deg)) / 2 : 1;
+                                    opacity: 0.45 + 0.55 * pulse;
+                                }
+                            }
+                            Text { text: Desk.np-title; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; overflow: elide; max-width: 220px; }
+                            Text { text: Desk.np-time; color: Theme.light ? #059669 : #34d399; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; vertical-alignment: center; }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 26px;
+                                    height: 26px;
+                                    border-radius: 8px;
+                                    background: npsa.has-hover ? #dc2626 : #dc262633;
+                                    Icon { source: @image-url("icons/square-fill.svg"); tint: npsa.has-hover ? #ffffff : #f87171; size: 11px; }
+                                    npsa := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { Desk.stop(Desk.np-id); }
+                                        changed has-hover => {
+                                            if (self.has-hover) {
+                                                Desk.tip-x = parent.absolute-position.x + parent.width / 2;
+                                                Desk.tip-y = parent.absolute-position.y + parent.height;
+                                                Desk.tip-text = Desk.t("game.btn.force_stop_title");
+                                            } else if (Desk.tip-text == Desk.t("game.btn.force_stop_title")) {
+                                                Desk.tip-text = "";
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     DButton {
@@ -2909,11 +2978,13 @@ export component DesktopView inherits Rectangle {
                     GroupLabel { text: Desk.t("sidebar.collections"); }
                     if Desk.tags.length == 0: HorizontalLayout {
                         padding-left: 12px;
+                        padding-right: 12px;
                         Text {
-                            text: Desk.t("sidebar.no_collections");
+                            text: Desk.t("sidebar.no_collections_hint");
                             color: Theme.text2.with-alpha(0.7);
                             font-size: 11 * Theme.fpx;
                             font-italic: true;
+                            wrap: word-wrap;
                         }
                     }
                     for tag in Desk.tags: Rectangle {
@@ -3300,7 +3371,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 4px;
                             if sec.kind != 0: SectionHeader { sec: sec; }
                             g := Rectangle {
-                                property <length> item-h: Desk.grid ? main.cover-h + 2px + 28px + 68 * Theme.fpx : 88px;
+                                property <length> item-h: Desk.grid ? main.cover-h + 2px + 24px + 74 * Theme.fpx + 22px : 88px;
                                 property <length> row-gap: Desk.grid ? main.gap : 10px;
                                 property <int> per-row: Desk.grid ? cols : 1;
                                 height: sec.cards.length == 0 ? 0px : ceil(sec.cards.length / per-row) * (item-h + row-gap) - row-gap + (sec.kind != 0 ? 8px : 0px);
@@ -3553,6 +3624,8 @@ export component DesktopView inherits Rectangle {
                                     ax: hov * (chart.slot + chart.bgap) + chart.slot / 2;
                                     ay: chart.height - max(2px, Desk.p-bars[hov].frac > 0 ? max(0.05, Desk.p-bars[hov].frac) * chart.height : 2px);
                                     limit: chart.width;
+                                    min-y: 0px;
+                                    side: (n > 10 ? chart.slot : min(chart.slot, 48px)) / 2;
                                 }
                             }
                             Rectangle {
@@ -3738,6 +3811,7 @@ export component DesktopView inherits Rectangle {
     if Desk.ctx-open: Rectangle {
         visible: !Desk.snap-top;
         property <bool> wine-open: false;
+        property <bool> coll-open: false;
         TouchArea {
             clicked => { Desk.ctx-open = false; }
             scroll-event(e) => { accept }
@@ -3753,30 +3827,59 @@ export component DesktopView inherits Rectangle {
             y: max(10px, Desk.ctx-y + self.height > root.height - 12px ? Desk.ctx-y - self.height : Desk.ctx-y);
             cl := VerticalLayout {
                 padding: 6px;
-                MenuItem { text: Desk.t("ctx.launch"); icon: @image-url("icons/play-line.svg"); icon-tint: #34d399; hovered => { wine-open = false; } clicked => { Desk.ctx-action("play"); } }
-                MenuItem { text: Desk.t("ctx.browse"); icon: @image-url("icons/folder-open.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; } clicked => { Desk.ctx-action("browse"); } }
-                if Desk.ctx-epic-update: MenuItem { text: Desk.t("epic.update_action"); icon: @image-url("icons/arrow-up-circle.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; } clicked => { Desk.ctx-action("epic-update"); } }
-                MenuItem { text: Desk.t("ctx.launch_log"); icon: @image-url("icons/scroll-text.svg"); icon-tint: Theme.text2; hovered => { wine-open = false; } clicked => { Desk.ctx-action("log"); } }
-                if Desk.ctx-wine: MenuItem { text: Desk.t("ctx.run_prefix"); icon: @image-url("icons/terminal.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("prefix"); } }
+                MenuItem { text: Desk.t("ctx.launch"); icon: @image-url("icons/play-line.svg"); icon-tint: #34d399; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("play"); } }
+                MenuItem { text: Desk.t("ctx.browse"); icon: @image-url("icons/folder-open.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("browse"); } }
+                if Desk.ctx-epic-update: MenuItem { text: Desk.t("epic.update_action"); icon: @image-url("icons/arrow-up-circle.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("epic-update"); } }
+                MenuItem { text: Desk.t("ctx.launch_log"); icon: @image-url("icons/scroll-text.svg"); icon-tint: Theme.text2; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("log"); } }
+                if Desk.ctx-wine: MenuItem { text: Desk.t("ctx.run_prefix"); icon: @image-url("icons/terminal.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("prefix"); } }
                 if Desk.ctx-wine: MenuItem {
                     text: Desk.t("ctx.wine_tools");
                     icon: @image-url("icons/wine.svg");
                     icon-tint: #fbbf24;
                     submenu: true;
                     open: wine-open;
-                    hovered => { wine-open = true; }
-                    clicked => { wine-open = !wine-open; }
+                    hovered => { wine-open = true; coll-open = false; }
+                    clicked => { wine-open = !wine-open; coll-open = false; }
                 }
-                if Desk.ctx-shortcut: MenuItem { text: Desk.t("ctx.desktop_shortcut"); icon: @image-url("icons/monitor-up.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("shortcut"); } }
-                if Desk.ctx-steam: MenuItem { text: Desk.t("ctx.add_steam"); icon: @image-url("icons/disc.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("steam"); } }
+                if Desk.ctx-shortcut: MenuItem { text: Desk.t("ctx.desktop_shortcut"); icon: @image-url("icons/monitor-up.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("shortcut"); } }
+                if Desk.ctx-steam: MenuItem { text: Desk.t("ctx.add_steam"); icon: @image-url("icons/disc.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("steam"); } }
                 MenuSep { }
-                MenuItem { text: Desk.t("ctx.favorite"); icon: @image-url("icons/star-line.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; } clicked => { Desk.ctx-action("favorite"); } }
-                MenuItem { text: Desk.t("ctx.fetch_art"); icon: @image-url("icons/image.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("art"); } }
-                MenuItem { text: Desk.t("ctx.manage_tags"); icon: @image-url("icons/tag.svg"); icon-tint: #f472b6; hovered => { wine-open = false; } clicked => { Desk.ctx-action("tags"); } }
-                MenuItem { text: Desk.ctx-hidden ? Desk.t("ctx.unhide") : Desk.t("ctx.hide"); icon: @image-url("icons/eye-off.svg"); icon-tint: Theme.text2; hovered => { wine-open = false; } clicked => { Desk.ctx-action("hide"); } }
-                MenuItem { text: Desk.t("ctx.configure"); icon: @image-url("icons/settings.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; } clicked => { Desk.ctx-action("configure"); } }
+                MenuItem { text: Desk.t("ctx.favorite"); icon: @image-url("icons/star-line.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("favorite"); } }
+                MenuItem { text: Desk.t("ctx.fetch_art"); icon: @image-url("icons/image.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("art"); } }
+                collitem := MenuItem {
+                    text: Desk.t("ctx.add_collection");
+                    icon: @image-url("icons/tag.svg");
+                    icon-tint: #f472b6;
+                    submenu: true;
+                    open: coll-open;
+                    hovered => { coll-open = true; wine-open = false; }
+                    clicked => { coll-open = !coll-open; wine-open = false; }
+                }
+                MenuItem { text: Desk.ctx-hidden ? Desk.t("ctx.unhide") : Desk.t("ctx.hide"); icon: @image-url("icons/eye-off.svg"); icon-tint: Theme.text2; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("hide"); } }
+                MenuItem { text: Desk.t("ctx.configure"); icon: @image-url("icons/settings.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("configure"); } }
                 MenuSep { }
-                MenuItem { text: Desk.t("ctx.remove"); icon: @image-url("icons/trash-2.svg"); icon-tint: #f87171; danger: true; hovered => { wine-open = false; } clicked => { Desk.ctx-action("remove"); } }
+                MenuItem { text: Desk.t("ctx.remove"); icon: @image-url("icons/trash-2.svg"); icon-tint: #f87171; danger: true; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("remove"); } }
+            }
+        }
+        // Submeniul colecțiilor: bifează / scoate jocul dintr-o colecție, sau una nouă
+        if coll-open: MenuPanel {
+            glassy: true;
+            property <length> coll-y: ctxm.y + collitem.y;
+            width: 232px;
+            height: min(colll.preferred-height, root.height - 24px);
+            x: ctxm.x + ctxm.width + 6px + self.width > root.width - 12px ? max(10px, ctxm.x - self.width - 6px) : ctxm.x + ctxm.width + 6px;
+            y: coll-y + self.height > root.height - 12px ? max(10px, root.height - self.height - 12px) : coll-y;
+            colll := VerticalLayout {
+                padding: 6px;
+                for c in Desk.ctx-colls: MenuItem {
+                    text: c.name;
+                    // fără bifă: o imagine goală (un tint transparent nu ascunde iconița)
+                    icon: c.count == "1" ? @image-url("icons/check.svg") : @image-url("");
+                    icon-tint: #f472b6;
+                    clicked => { Desk.ctx-action("coll:" + c.name); }
+                }
+                if Desk.ctx-colls.length > 0: MenuSep { }
+                MenuItem { text: Desk.t("ctx.new_collection"); icon: @image-url("icons/plus.svg"); icon-tint: Theme.accent; clicked => { Desk.ctx-action("tags"); } }
             }
         }
         // Submeniul Wine Tools, lângă rândul lui (în stânga, dacă nu încape în dreapta)
@@ -6124,6 +6227,8 @@ export component DesktopView inherits Rectangle {
                                         ax: hov * (dchart.slot + dchart.bgap) + dchart.slot / 2;
                                         ay: dchart.height - max(0px, Desk.dash-bars[hov].frac > 0 ? max(0.05, Desk.dash-bars[hov].frac) * dchart.height : 0px);
                                         limit: dchart.width;
+                                        min-y: 0px;
+                                        side: (n > 10 ? dchart.slot : min(dchart.slot, 48px)) / 2;
                                     }
                                 }
                                 Rectangle {

@@ -1,6 +1,6 @@
 [package]
 name = "nexusdeck"
-version = "2.0.6"
+version = "2.1.0"
 edition = "2021"
 description = "NexusDeck: launcher de jocuri pentru Linux cu interfață nativă (Slint), fără WebView"
 license = "MIT"
@@ -24,6 +24,10 @@ nexusdeck-core = { path = "../crates/nexusdeck-core" }
 [target.'cfg(target_os = "linux")'.dependencies]
 tray-icon = { version = "0.25", default-features = false, features = ["libappindicator"] }
 gtk = "0.18"
+# Drag & drop de fișiere pe Wayland (winit 0.30 nu-l are): aceleași biblioteci ca winit
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.25", default-features = false }

@@ -443,6 +443,57 @@ fn browse_exe(ui: &AppWindow) {
     });
 }
 
+/// Numele jocului din numele fișierului: „Hollow_Knight-v1.5.exe” → „Hollow Knight v1.5”
+fn title_from_file(path: &str) -> String {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or("");
+    let stem = match file.rsplit_once('.') {
+        Some((s, ext)) if !s.is_empty() && ext.len() <= 8 => s,
+        _ => file,
+    };
+    stem.replace(['_', '-'], " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+#[cfg(not(unix))]
+fn is_executable(_: &Path) -> bool {
+    false
+}
+
+/// Un fișier tras peste fereastră: „Add Game” cu executabilul și numele completate. Jocurile
+/// Windows (.exe, .bat) rămân pe Wine; scripturile și binarele Linux primesc runner-ul nativ.
+pub fn add_dropped(ui: &AppWindow, path: &Path) {
+    let p = path.to_string_lossy().into_owned();
+    let lower = p.to_lowercase();
+    let windows = lower.ends_with(".exe") || lower.ends_with(".bat");
+    let linux = !crate::win_ui() && path.is_file() && (lower.ends_with(".sh") || lower.ends_with(".appimage") || lower.ends_with(".x86_64") || is_executable(path));
+    if !path.is_file() || !(windows || linux) {
+        dtoast(ui, &t("toast.drop_unsupported"), 0);
+        return;
+    }
+    let d = ui.global::<Desk>();
+    // fereastra unui joc nou deja deschisă: doar se completează; altfel se deschide una nouă
+    let open_new = !(d.get_modal() == "game" && d.get_gm_new());
+    if open_new {
+        if !d.get_modal().is_empty() {
+            return;
+        }
+        open(ui, None);
+    }
+    d.set_gm_exe(p.clone().into());
+    if open_new || d.get_gm_name().trim().is_empty() {
+        d.set_gm_name(title_from_file(&p).into());
+    }
+    if linux && !windows {
+        if let Some(i) = with_state(|s| s.desk.gm.runner_paths.iter().position(|r| r == "native")).flatten() {
+            d.set_gm_runner_index(i as i32);
+        }
+    }
+}
+
 fn browse_save(ui: &AppWindow) {
     pick(ui, vec!["--getexistingdirectory".into(), home()], vec!["--file-selection".into(), "--directory".into()], |ui, path| {
         ui.global::<Desk>().set_gm_save_path(path.into());
@@ -866,4 +917,15 @@ fn wiz_start(ui: &AppWindow) {
             Err(e) => dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2),
         },
     );
+}
+
+#[cfg(test)]
+mod drop_tests {
+    #[test]
+    fn titles_from_files() {
+        assert_eq!(super::title_from_file("/games/Hollow_Knight/hollow_knight.x86_64"), "hollow knight");
+        assert_eq!(super::title_from_file("/g/Celeste-Linux.sh"), "Celeste Linux");
+        assert_eq!(super::title_from_file("C:\\Games\\Hades.exe"), "Hades");
+        assert_eq!(super::title_from_file("/g/start"), "start");
+    }
 }
