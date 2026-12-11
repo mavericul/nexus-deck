@@ -52,6 +52,7 @@ pub fn open(ui: &AppWindow) {
     let s = |k: &str| cfg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     d.set_cfg_start_bp(b(&cfg, "startInBp", false));
     d.set_cfg_min_launch(b(&cfg, "minimizeOnLaunch", true));
+    d.set_cfg_discord(b(&cfg, "discordRpc", true));
     let speed = cfg.get("speedLimitMb").and_then(Value::as_f64).unwrap_or(0.0);
     d.set_cfg_speed(if speed > 0.0 { format!("{speed}") } else { String::new() }.into());
     d.set_cfg_ge_notify(b(&cfg, "geNotify", true));
@@ -117,6 +118,12 @@ pub fn action(ui: &AppWindow, action: &str) {
             let on = d.get_cfg_min_launch();
             with_state(|s| s.minimize_on_launch = on);
             save_key(ui, UI_KEY, "minimizeOnLaunch", json!(on));
+        }
+        "discordRpc" => {
+            let on = d.get_cfg_discord();
+            with_state(|s| s.discord_rpc = on);
+            save_key(ui, UI_KEY, "discordRpc", json!(on));
+            crate::update_discord();
         }
         "geNotify" => save_key(ui, UI_KEY, "geNotify", json!(d.get_cfg_ge_notify())),
         "speed" => {

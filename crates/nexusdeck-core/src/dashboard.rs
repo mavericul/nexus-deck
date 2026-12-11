@@ -573,6 +573,68 @@ fn is_steam_appid(name: &str) -> bool {
     !name.is_empty() && name != "0" && name.bytes().all(|b| b.is_ascii_digit()) && name.parse::<u64>().map_or(false, |n| n < 2_147_483_648)
 }
 
+/// Folderul jocului, mărimea lui și prefixul (pentru Steam: compatdata)
+fn locate_game(
+    g: &DiskGameRequest,
+    legendary: &HashMap<String, (String, u64)>,
+    sized: &mut dyn FnMut(&Path) -> u64,
+) -> (Option<PathBuf>, u64, Option<PathBuf>) {
+    let mut install_dir: Option<PathBuf> = None;
+    let mut game_bytes = 0u64;
+    let mut prefix: Option<PathBuf> = None;
+
+    if let Some(app_id) = g.id.strip_prefix("steam_") {
+        // Pentru Steam, wine_prefix conține de fapt folderul jocului
+        if let Some(dir) = g.wine_prefix.as_deref().filter(|s| !s.is_empty()).map(expand) {
+            if dir.is_dir() {
+                game_bytes = steam_size(&dir, app_id).unwrap_or_else(|| sized(&dir));
+                let compat = dir.parent().and_then(Path::parent).map(|sa| sa.join("compatdata").join(app_id));
+                prefix = compat.filter(|c| c.is_dir());
+                install_dir = Some(dir);
+            }
+        }
+    } else {
+        if let Some(app) = g.id.strip_prefix("epic_") {
+            if let Some((path, size)) = legendary.get(app) {
+                let p = PathBuf::from(path);
+                if p.is_dir() {
+                    game_bytes = if *size > 0 { *size } else { sized(&p) };
+                    install_dir = Some(p);
+                }
+            }
+        }
+        prefix = g
+            .wine_prefix
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(expand)
+            .filter(|p| p.is_dir() && is_measurable_dir(p));
+        if install_dir.is_none() {
+            let dir = g
+                .install_dir
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(|d| win_path_in_prefix(d, prefix.as_deref()).unwrap_or_else(|| expand(d)))
+                .map(unreal_root);
+            if let Some(dir) = dir {
+                if dir.is_dir() && is_measurable_dir(&dir) {
+                    game_bytes = sized(&dir);
+                    install_dir = Some(dir);
+                }
+            }
+        }
+    }
+    (install_dir, game_bytes, prefix)
+}
+
+/// Mărimea pe disc a unui singur joc instalat (`None` dacă folderul lui nu se găsește)
+pub fn game_size(g: DiskGameRequest) -> Option<u64> {
+    let legendary = if g.id.starts_with("epic_") { legendary_installs() } else { HashMap::new() };
+    let mut sized = |p: &Path| dir_size(&canon(p));
+    let (dir, bytes, _) = locate_game(&g, &legendary, &mut sized);
+    dir.map(|_| bytes)
+}
+
 pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<String>) -> DiskReport {
     let legendary = legendary_installs();
     let mut size_cache: HashMap<PathBuf, u64> = HashMap::new();
@@ -584,52 +646,7 @@ pub fn disk_report(games: Vec<DiskGameRequest>, prefix_base_custom: Option<Strin
     let mut used_prefixes: Vec<PathBuf> = Vec::new();
     let mut out_games = Vec::new();
     for g in &games {
-        let mut install_dir: Option<PathBuf> = None;
-        let mut game_bytes = 0u64;
-        let mut prefix: Option<PathBuf> = None;
-
-        if let Some(app_id) = g.id.strip_prefix("steam_") {
-            // Pentru Steam, wine_prefix conține de fapt folderul jocului
-            if let Some(dir) = g.wine_prefix.as_deref().filter(|s| !s.is_empty()).map(expand) {
-                if dir.is_dir() {
-                    game_bytes = steam_size(&dir, app_id).unwrap_or_else(|| sized(&dir));
-                    let compat = dir.parent().and_then(Path::parent).map(|sa| sa.join("compatdata").join(app_id));
-                    prefix = compat.filter(|c| c.is_dir());
-                    install_dir = Some(dir);
-                }
-            }
-        } else {
-            if let Some(app) = g.id.strip_prefix("epic_") {
-                if let Some((path, size)) = legendary.get(app) {
-                    let p = PathBuf::from(path);
-                    if p.is_dir() {
-                        game_bytes = if *size > 0 { *size } else { sized(&p) };
-                        install_dir = Some(p);
-                    }
-                }
-            }
-            prefix = g
-                .wine_prefix
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .map(expand)
-                .filter(|p| p.is_dir() && is_measurable_dir(p));
-            if install_dir.is_none() {
-                let dir = g
-                    .install_dir
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .map(|d| win_path_in_prefix(d, prefix.as_deref()).unwrap_or_else(|| expand(d)))
-                    .map(unreal_root);
-                if let Some(dir) = dir {
-                    if dir.is_dir() && is_measurable_dir(&dir) {
-                        game_bytes = sized(&dir);
-                        install_dir = Some(dir);
-                    }
-                }
-            }
-        }
-
+        let (install_dir, game_bytes, prefix) = locate_game(g, &legendary, &mut sized);
         let prefix_total_bytes = match &prefix {
             Some(p) => {
                 used_prefixes.push(canon(p));

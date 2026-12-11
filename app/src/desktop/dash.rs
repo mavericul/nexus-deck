@@ -283,7 +283,7 @@ fn game_root_from_exe(exe: &str) -> Option<String> {
 }
 
 /// installDirFor
-fn install_dir_for(g: &Game) -> Option<String> {
+pub(super) fn install_dir_for(g: &Game) -> Option<String> {
     if g.id.starts_with("gog_") {
         return Some(extra_str(g, "gog_install_path").to_string()).filter(|s| !s.is_empty());
     }

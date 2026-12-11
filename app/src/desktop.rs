@@ -5,6 +5,7 @@
 use super::*;
 use nexusdeck_core::backup::{self, BackupEntry};
 use nexusdeck_core::gameinfo::GameInfo;
+use nexusdeck_core::hltb::HltbTimes;
 use nexusdeck_core::metadata;
 
 pub mod appupdate;
@@ -38,6 +39,9 @@ pub struct DeskState {
     banners: HashMap<String, Option<Image>>,
     about: HashMap<String, Option<GameInfo>>,
     backups: Vec<BackupEntry>,
+    /// HowLongToBeat și mărimea pe disc, pe ID (None: căutat, negăsit)
+    hltb: HashMap<String, Option<HltbTimes>>,
+    sizes: HashMap<String, Option<u64>>,
     pub windowed: bool,
     /// Jocul meniului contextual / al ferestrei deschise
     ctx: Option<String>,
@@ -81,6 +85,8 @@ impl DeskState {
             banners: HashMap::new(),
             about: HashMap::new(),
             backups: Vec::new(),
+            hltb: HashMap::new(),
+            sizes: HashMap::new(),
             windowed,
             ctx: None,
             log_path: None,
@@ -733,9 +739,18 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     // Etichetele de lângă butoane
     let tag = source_tag(&g);
     let fg = source_color(tag, accent);
-    let mut chips = vec![DChip { text: state.badge_text(&g).into(), kind: 1, fg, bg: state_bg(ui), border: fg.with_alpha(0.4) }];
+    let mut chips = vec![DChip { text: state.badge_text(&g).into(), kind: 1, fg, bg: state_bg(ui), border: fg.with_alpha(0.4), ..Default::default() }];
     if let Some((text, fg, bg, border)) = proton_badge(&g) {
-        chips.push(DChip { text: text.into(), kind: 2, fg, bg, border });
+        chips.push(DChip { text: text.into(), kind: 2, fg, bg, border, ..Default::default() });
+    }
+    if let Some(Some(h)) = state.desk.hltb.get(&id) {
+        let main = if h.main > 0 { h.main } else if h.plus > 0 { h.plus } else { h.full };
+        let part = |k: &str, v: u64| (v > 0).then(|| format!("{}: {}", t(k), fmt_hltb(v)));
+        let tip: Vec<String> = [part("gp.hltb_main", h.main), part("gp.hltb_plus", h.plus), part("gp.hltb_full", h.full)].into_iter().flatten().collect();
+        chips.push(DChip { text: fmt_hltb(main).into(), kind: 4, tip: format!("HowLongToBeat · {}", tip.join(" · ")).into(), ..Default::default() });
+    }
+    if let Some(Some(bytes)) = state.desk.sizes.get(&id) {
+        chips.push(DChip { text: fmt_bytes(*bytes).into(), kind: 5, tip: t("gp.size_on_disk").into(), ..Default::default() });
     }
     if !is_emulated(&g) {
         chips.push(DChip { text: state.runner_label(&g).into(), kind: 3, ..Default::default() });
@@ -870,6 +885,96 @@ fn backup_row(b: &BackupEntry, ro: bool) -> DBackup {
     DBackup { id: b.id.clone().into(), label: label.into(), meta: format!("{} · {} · {files}", fmt_backup_date(b.created_at, ro), fmt_bytes(b.size_bytes)).into() }
 }
 
+/// Durata de pe HowLongToBeat: „25h”, „12½h”, „45m”
+fn fmt_hltb(secs: u64) -> String {
+    let half_hours = (secs + 900) / 1800;
+    if secs < 3600 {
+        format!("{}m", (secs + 30) / 60)
+    } else if half_hours % 2 == 1 {
+        format!("{}½h", half_hours / 2)
+    } else {
+        format!("{}h", half_hours / 2)
+    }
+}
+
+fn hltb_cache(id: &str) -> PathBuf {
+    cache_path(&format!("hltb:{id}")).with_extension("json")
+}
+
+/// HowLongToBeat: din cache (30 de zile dacă s-a găsit, 3 dacă nu), altfel de pe site
+fn load_hltb(ui: &AppWindow, g: &Game) {
+    let id = g.id.clone();
+    if is_emulated(g) || with_state(|s| s.desk.hltb.contains_key(&id)).unwrap_or(true) {
+        return;
+    }
+    let path = hltb_cache(&id);
+    if let Ok(raw) = std::fs::read_to_string(&path).map(|r| serde_json::from_str::<Value>(&r).unwrap_or(Value::Null)) {
+        let saved = raw["t"].as_u64().unwrap_or(0);
+        let times = HltbTimes::from_json(&raw["hltb"]);
+        let ttl = if times.is_some() { 30 } else { 3 } * 86_400_000;
+        if now_ms().saturating_sub(saved) < ttl && raw["title"].as_str() == Some(g.title.as_str()) {
+            with_state(|s| s.desk.hltb.insert(id, times));
+            return;
+        }
+    }
+    // Ținut minte imediat, ca să nu pornească două căutări
+    with_state(|s| s.desk.hltb.insert(id.clone(), None));
+    let title = g.title.clone();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let res = nexusdeck_core::events::block_on(nexusdeck_core::hltb::lookup(title.clone()));
+        let times = match res {
+            Ok(times) => {
+                let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+                let _ = std::fs::write(&path, json!({ "t": now_ms(), "title": title, "hltb": times.as_ref().map(HltbTimes::to_json) }).to_string());
+                times
+            }
+            Err(e) => {
+                eprintln!("HowLongToBeat: {e}");
+                None
+            }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            with_state(|s| {
+                s.desk.hltb.insert(id.clone(), times);
+                if s.desk.page.as_deref() == Some(&id) {
+                    update_page(&ui, s);
+                }
+            });
+        });
+    });
+}
+
+/// Mărimea jocului instalat (o dată pe sesiune; la Steam din appmanifest, altfel numărată)
+fn load_size(ui: &AppWindow, g: &Game) {
+    let id = g.id.clone();
+    if !g.is_installed() || is_emulated(g) || with_state(|s| s.desk.sizes.contains_key(&id)).unwrap_or(true) {
+        return;
+    }
+    with_state(|s| s.desk.sizes.insert(id.clone(), None));
+    let req = nexusdeck_core::dashboard::DiskGameRequest {
+        id: g.id.clone(),
+        title: g.title.clone(),
+        install_dir: dash::install_dir_for(g),
+        wine_prefix: g.wine_prefix.clone().filter(|p| !p.is_empty()),
+        runner_path: None,
+    };
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let size = nexusdeck_core::dashboard::game_size(req).filter(|b| *b > 0);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            with_state(|s| {
+                s.desk.sizes.insert(id.clone(), size);
+                if s.desk.page.as_deref() == Some(&id) {
+                    update_page(&ui, s);
+                }
+            });
+        });
+    });
+}
+
 fn state_bg(ui: &AppWindow) -> Color {
     ui.global::<Theme>().get_bg().with_alpha(0.85)
 }
@@ -951,6 +1056,7 @@ fn load_backups(ui: &AppWindow, id: &str) {
 
 pub fn open_page(ui: &AppWindow, id: &str) {
     page_store_path(ui);
+    page_store_notes(ui);
     let Some((g, lang)) = with_state(|s| {
         s.desk.page = Some(id.to_string());
         s.desk.backups.clear();
@@ -966,7 +1072,10 @@ pub fn open_page(ui: &AppWindow, id: &str) {
     d.set_p_auto_backup(g.extra.get("auto_backup").and_then(|v| v.as_bool()) == Some(true));
     d.set_p_backup_busy(false);
     d.set_can_backup(g.save_path.as_deref().is_some_and(|p| !p.trim().is_empty()));
+    d.set_p_notes(extra_str(&g, "notes").into());
     load_about(ui, &g, &lang);
+    load_hltb(ui, &g);
+    load_size(ui, &g);
     load_backups(ui, id);
     with_state(|s| update_page(ui, s));
     ui.global::<Desk>().set_page_open(true);
@@ -976,6 +1085,7 @@ pub fn open_page(ui: &AppWindow, id: &str) {
 pub fn close_page(ui: &AppWindow) {
     // Un folder de salvări scris, dar încă neconfirmat, nu se pierde
     page_store_path(ui);
+    page_store_notes(ui);
     with_state(|s| s.desk.page = None);
     play_sound("back");
     ui.global::<Desk>().set_page_open(false);
@@ -987,6 +1097,35 @@ fn page_game() -> Option<Game> {
 }
 
 /// Salvează folderul de salvări scris pe pagină (dacă s-a schimbat)
+/// Notițele de pe pagina jocului: salvate la o secundă după ultima tastă (și la ieșirea de pe pagină)
+fn page_notes_edited(ui: &AppWindow) {
+    thread_local! {
+        static TIMER: slint::Timer = slint::Timer::default();
+    }
+    let weak = ui.as_weak();
+    TIMER.with(|t| {
+        t.start(slint::TimerMode::SingleShot, Duration::from_millis(1000), move || {
+            if let Some(ui) = weak.upgrade() {
+                page_store_notes(&ui);
+            }
+        })
+    });
+}
+
+fn page_store_notes(ui: &AppWindow) {
+    let Some(g) = page_game() else { return };
+    let notes = ui.global::<Desk>().get_p_notes().to_string();
+    if extra_str(&g, "notes") != notes {
+        update_game(&g.id, move |x| {
+            if notes.trim().is_empty() {
+                x.extra.remove("notes");
+            } else {
+                x.extra.insert("notes".into(), Value::String(notes.clone()));
+            }
+        });
+    }
+}
+
 fn page_store_path(ui: &AppWindow) -> Option<(Game, String)> {
     let g = page_game()?;
     let path = ui.global::<Desk>().get_p_save_path().trim().to_string();
@@ -1323,6 +1462,13 @@ pub fn wire(ui: &AppWindow) {
         }
     });
     on!(on_page_backup, |ui, a, arg| page_backup(&ui, &a, &arg));
+    on!(on_page_notes_edited, |ui| page_notes_edited(&ui));
+    on!(on_open_hltb, |_ui, id| {
+        let url = with_state(|s| s.desk.hltb.get(id.as_str()).cloned().flatten().map(|h| h.url())).flatten();
+        if let Some(url) = url {
+            let _ = crate::opener().arg(url).spawn();
+        }
+    });
     on!(on_big_picture, |ui| enter_big_picture(&ui));
     on!(on_game_settings, |ui, id| gamecfg::open(&ui, Some(&id)));
     on!(on_remove, |ui, id| open_remove(&ui, &id));

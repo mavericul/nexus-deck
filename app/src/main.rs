@@ -502,6 +502,8 @@ struct State {
     shader_async: bool,
     /// Minimizarea la pornirea unui joc (minimizeOnLaunch)
     minimize_on_launch: bool,
+    /// Discord Rich Presence (Launcher Config)
+    discord_rpc: bool,
 
     tab: usize,
     emu_system: Option<String>,
@@ -1486,12 +1488,13 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
                 ui.window().set_minimized(false);
             }
             if secs > 0 {
+                let pt = fmt_playtime((secs + 30) / 60);
+                let dur = if pt.is_empty() { "<1m".to_string() } else { pt };
                 if desktop::is_active() {
-                    // Ca în aplicație: „Jocul s-a închis. Durata sesiunii: …s.”
-                    toast(ui, &trv("toast.game_closed", &[("sec", &secs.to_string())]));
+                    // „Jocul s-a închis. Durata sesiunii: 1h 20m.”
+                    toast(ui, &trv("toast.game_closed", &[("dur", &dur)]));
                 } else {
-                    let pt = fmt_playtime((secs + 30) / 60);
-                    toast(ui, &format!("{title} · {}", if pt.is_empty() { "<1m".to_string() } else { pt }));
+                    toast(ui, &format!("{title} · {dur}"));
                 }
             }
         }
@@ -1500,7 +1503,39 @@ fn on_game_status(ui: &AppWindow, id: &str, status: &str, secs: u64) {
     if desktop::is_active() {
         desktop::update_now_playing(ui);
     }
+    update_discord();
     show_menu(ui);
+}
+
+/// Aplicația NexusDeck din Discord Developer Portal (Application ID, nu e un secret)
+const DISCORD_CLIENT_ID: &str = "1580931371885535354";
+
+/// Discord Rich Presence: jocul pornit cel mai recent, sau nimic
+pub fn update_discord() {
+    let presence = with_state(|s| {
+        if !s.discord_rpc {
+            return None;
+        }
+        let (id, since) = s.play_since.iter().max_by_key(|(_, t)| **t)?;
+        let g = s.game(id)?;
+        let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs().saturating_sub(since.elapsed().as_secs());
+        let image = g.cover_url.clone().filter(|u| u.starts_with("https://"));
+        Some(nexusdeck_core::discord::Presence { title: g.title.clone(), start, image })
+    })
+    .flatten();
+    // Ultima prezență trimisă: nu se trimite din nou același lucru
+    thread_local! {
+        static LAST: RefCell<Option<Option<nexusdeck_core::discord::Presence>>> = const { RefCell::new(None) };
+    }
+    let changed = LAST.with(|l| {
+        let mut l = l.borrow_mut();
+        let same = l.as_ref() == Some(&presence);
+        *l = Some(presence.clone());
+        !same
+    });
+    if changed {
+        nexusdeck_core::discord::set(DISCORD_CLIENT_ID, presence);
+    }
 }
 
 /// Aplică o schimbare jocului din memorie și din games.json. Fișierul e citit din nou înainte
@@ -2709,6 +2744,7 @@ fn main() -> Result<(), slint::PlatformError> {
         global_gamemode: flag(&sys, "globalGamemode"),
         shader_async: flag(&ui_cfg, "shaderAsync"),
         minimize_on_launch: flag(&ui_cfg, "minimizeOnLaunch"),
+        discord_rpc: flag(&ui_cfg, "discordRpc"),
         tab: 0,
         emu_system: None,
         emu_return: 0,

@@ -313,8 +313,9 @@ export struct DSysChipRow {
 
 export struct DChip {
     text: string,
-    // 0 simplu, 1 sursa (badge), 2 ProtonDB, 3 runner (cu iconiță)
+    // 0 simplu, 1 sursa (badge), 2 ProtonDB, 3 runner (cu iconiță), 4 HowLongToBeat, 5 mărimea pe disc
     kind: int,
+    tip: string,
     fg: color,
     bg: color,
     border: color,
@@ -449,6 +450,9 @@ export global Desk {
     in property <bool> p-backup-busy;
     in property <string> p-backup-note;
     in property <[DSession]> p-sessions;
+    in-out property <string> p-notes;
+    callback page-notes-edited();
+    callback open-hltb(string);
     // Înălțimea cardurilor de temă (numele pe cel mult două rânduri)
     out property <length> tc-card-h: max(86px, 44px + 34 * Theme.fpx);
 
@@ -605,6 +609,7 @@ export global Desk {
     in property <float> cfg-upd-progress;
     in property <string> cfg-upd-progress-label;
     in-out property <bool> cfg-min-launch;
+    in-out property <bool> cfg-discord;
     in-out property <bool> cfg-close-tray;
     in-out property <bool> cfg-start-bg;
     in-out property <string> cfg-speed;
@@ -3545,21 +3550,36 @@ export component DesktopView inherits Rectangle {
                                     height: chip.kind == 1 ? 28px : 26px;
                                     width: chl.preferred-width;
                                     border-radius: 8px;
-                                    background: chip.kind == 0 || chip.kind == 3 ? Theme.bg.with-alpha(0.82) : chip.bg;
+                                    background: chip.kind == 0 || chip.kind >= 3 ? Theme.bg.with-alpha(0.82) : chip.bg;
                                     border-width: 1px;
-                                    border-color: chip.kind == 0 || chip.kind == 3 ? Theme.border : chip.border;
+                                    border-color: chip.kind == 0 || chip.kind >= 3 ? Theme.border : chip.border;
                                     chl := HorizontalLayout {
                                         padding-left: 10px;
                                         padding-right: 10px;
                                         spacing: 4px;
                                         if chip.kind == 3: VerticalLayout { alignment: center; Icon { source: @image-url("icons/cpu.svg"); tint: Theme.accent2; size: 12px; } }
+                                        if chip.kind == 4: VerticalLayout { alignment: center; Icon { source: @image-url("icons/hourglass.svg"); tint: Theme.accent; size: 12px; } }
+                                        if chip.kind == 5: VerticalLayout { alignment: center; Icon { source: @image-url("icons/hard-drive.svg"); tint: Theme.accent2; size: 12px; } }
                                         Text {
                                             text: chip.text;
-                                            color: chip.kind == 0 || chip.kind == 3 ? Theme.text : chip.fg;
+                                            color: chip.kind == 0 || chip.kind >= 3 ? Theme.text : chip.fg;
                                             font-size: chip.kind == 1 ? 12 * Theme.fpx : chip.kind == 2 ? 10 * Theme.fpx : 11 * Theme.fpx;
                                             font-weight: chip.kind == 1 || chip.kind == 2 ? 900 : 600;
                                             letter-spacing: chip.kind == 1 || chip.kind == 2 ? 0.6px : 0px;
                                             vertical-alignment: center;
+                                        }
+                                    }
+                                    if chip.kind == 4 || chip.kind == 5: TouchArea {
+                                        mouse-cursor: chip.kind == 4 ? pointer : default;
+                                        clicked => { if (chip.kind == 4) { Desk.tip-text = ""; Desk.open-hltb(Desk.p-id); } }
+                                        changed has-hover => {
+                                            if (self.has-hover) {
+                                                Desk.tip-x = parent.absolute-position.x + parent.width / 2;
+                                                Desk.tip-y = parent.absolute-position.y + parent.height;
+                                                Desk.tip-text = chip.tip;
+                                            } else if (Desk.tip-text == chip.tip) {
+                                                Desk.tip-text = "";
+                                            }
                                         }
                                     }
                                     if chip.kind == 2: TouchArea {
@@ -3588,8 +3608,9 @@ export component DesktopView inherits Rectangle {
                     property <length> w1: (main.width - 48px - 20px) * 1.6 / 2.6;
                     spacing: 20px;
                     alignment: start;
+                    // Fără „Despre” (ex. jocuri emulate), statisticile ocupă tot rândul
                     Panel {
-                        width: cols-lay.w1;
+                        width: Desk.about-state > 0 ? cols-lay.w1 : main.width - 48px;
                         VerticalLayout {
                             padding: 16px;
                             spacing: 0px;
@@ -3657,11 +3678,11 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                     }
-                    VerticalLayout {
+                    if Desk.about-state > 0: VerticalLayout {
                         width: main.width - 48px - 20px - cols-lay.w1;
                         spacing: 20px;
                         // „Despre” are aceeași înălțime cu panoul statisticilor
-                        if Desk.about-state > 0: Panel {
+                        Panel {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 padding: 16px;
@@ -3691,12 +3712,13 @@ export component DesktopView inherits Rectangle {
                     }
                 }
 
-                // Backup-urile salvărilor + sesiunile recente
-                HorizontalLayout {
+                // Backup-urile salvărilor, sesiunile recente și notițele
+                row2 := HorizontalLayout {
+                    property <length> avail: main.width - 48px - 40px;
                     spacing: 20px;
                     alignment: start;
                     Panel {
-                        width: cols-lay.w1;
+                        width: row2.avail * 0.43;
                         VerticalLayout {
                             padding: 16px;
                             spacing: 12px;
@@ -3791,7 +3813,7 @@ export component DesktopView inherits Rectangle {
                         }
                     }
                     Panel {
-                        width: main.width - 48px - 20px - cols-lay.w1;
+                        width: row2.avail * 0.25;
                         VerticalLayout {
                             padding: 16px;
                             spacing: 0px;
@@ -3822,6 +3844,60 @@ export component DesktopView inherits Rectangle {
                                     Text { text: ss.dur; color: Theme.text2; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; font-weight: 600; vertical-alignment: center; }
                                 }
                                 if i < Desk.p-sessions.length - 1: Rectangle { height: 1px; background: Theme.border; }
+                            }
+                        }
+                    }
+                    // Notițele jocului (salvate automat)
+                    Panel {
+                        width: row2.avail - row2.avail * 0.43 - row2.avail * 0.25;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout { alignment: center; Icon { source: @image-url("icons/notebook-pen.svg"); tint: Theme.accent; size: 15px; } }
+                                Text { text: Desk.t("gp.notes"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                            }
+                            notes-box := Rectangle {
+                                vertical-stretch: 1;
+                                min-height: 140px;
+                                border-radius: 10px;
+                                background: Theme.bg.with-alpha(0.72);
+                                border-width: 1px;
+                                border-color: notes-ti.has-focus ? Theme.accent : Theme.border;
+                                clip: true;
+                                TouchArea { mouse-cursor: MouseCursor.text; clicked => { notes-ti.focus(); } }
+                                notes-fl := Flickable {
+                                    x: 12px;
+                                    y: 10px;
+                                    width: parent.width - 24px;
+                                    height: parent.height - 20px;
+                                    content-width: self.width;
+                                    content-height: max(self.height, notes-ti.preferred-height + 4px);
+                                    notes-ti := TextInput {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: notes-fl.width;
+                                        height: max(notes-fl.height, self.preferred-height + 4px);
+                                        single-line: false;
+                                        wrap: word-wrap;
+                                        text <=> Desk.p-notes;
+                                        color: Theme.text;
+                                        font-size: 12 * Theme.fpx;
+                                        selection-background-color: Theme.accent.with-alpha(0.35);
+                                        edited => { Desk.page-notes-edited(); }
+                                    }
+                                }
+                                if Desk.p-notes == "" && !notes-ti.has-focus: Text {
+                                    x: 12px;
+                                    y: 10px;
+                                    width: parent.width - 24px;
+                                    text: Desk.t("gp.notes_placeholder");
+                                    color: Theme.text2.with-alpha(0.7);
+                                    font-size: 12 * Theme.fpx;
+                                    font-italic: true;
+                                    wrap: word-wrap;
+                                }
                             }
                         }
                     }
@@ -5991,6 +6067,7 @@ export component DesktopView inherits Rectangle {
                         }
                         CfgCheck { title: Desk.t("modal.cfg.start_bp"); desc: Desk.t("modal.cfg.start_bp_desc"); checked <=> Desk.cfg-start-bp; toggled => { Desk.cfg-action("startInBp"); } }
                         CfgCheck { title: Desk.t("modal.cfg.min_launch"); desc: Desk.t("modal.cfg.min_launch_desc"); checked <=> Desk.cfg-min-launch; toggled => { Desk.cfg-action("minimizeOnLaunch"); } }
+                        CfgCheck { title: Desk.t("modal.cfg.discord"); desc: Desk.t("modal.cfg.discord_desc"); checked <=> Desk.cfg-discord; toggled => { Desk.cfg-action("discordRpc"); } }
                         CfgCheck { title: Desk.t("modal.cfg.close_tray"); desc: Desk.t("modal.cfg.close_tray_desc"); checked <=> Desk.cfg-close-tray; }
                         CfgCheck { title: Desk.t("modal.cfg.start_bg"); desc: Desk.t("modal.cfg.start_bg_desc"); checked <=> Desk.cfg-start-bg; }
                         CfgRow {
