@@ -11,7 +11,6 @@ pub struct DashUi {
     scanning: bool,
 }
 
-const DAY: u64 = 86_400;
 
 /// fmtBytes din dashboard.js
 fn fmt_bytes(bytes: u64) -> String {
@@ -142,12 +141,10 @@ pub fn action(ui: &AppWindow, action: &str) {
 fn render_stats(ui: &AppWindow) {
     let d = ui.global::<Desk>();
     let Some((games, range, lang)) = with_state(|s| (s.games.clone(), s.desk.range, s.lang.clone())) else { return };
-    let now = chrono::Utc::now().timestamp() as u64;
 
     let mut session_count = 0u64;
     let mut session_total = 0u64;
     let mut all: Vec<(u64, u64)> = Vec::new();
-    let mut per_month: HashMap<String, u64> = HashMap::new();
     for g in &games {
         for (start, dur) in sessions(g) {
             if dur == 0 {
@@ -155,9 +152,6 @@ fn render_stats(ui: &AppWindow) {
             }
             session_count += 1;
             session_total += dur;
-            if start + dur >= now.saturating_sub(30 * DAY) {
-                *per_month.entry(g.id.clone()).or_default() += dur;
-            }
             all.push((start, dur));
         }
     }
@@ -213,32 +207,50 @@ fn render_stats(ui: &AppWindow) {
         .collect();
     d.set_dash_top(ModelRc::new(VecModel::from(top)));
 
-    // Luna aceasta
-    let mut month: Vec<(String, u64)> = per_month.into_iter().collect();
-    month.sort_by_key(|m| std::cmp::Reverse(m.1));
-    let month: Vec<DKV> = month
-        .into_iter()
-        .filter_map(|(id, sec)| games.iter().find(|g| g.id == id).map(|g| DKV { key: g.title.clone().into(), val: fmt_duration(sec as f64).into() }))
-        .take(5)
-        .collect();
-    d.set_dash_month(ModelRc::new(VecModel::from(month)));
-
-    // Recente (last_played, în ms)
-    let lp = |g: &Game| g.extra.get("last_played").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let mut recent: Vec<&Game> = games.iter().filter(|g| lp(g) > 0.0).collect();
-    recent.sort_by(|a, b| lp(b).total_cmp(&lp(a)));
-    let recent: Vec<DKV> = recent
+    // Top 5 în perioada aleasă, ca grafic circular (aceeași fereastră ca bara de zile: de la
+    // începutul primei zile din grafic)
+    let cutoff = today_start() - (range as i64 - 1) * 86_400;
+    let mut per_game: HashMap<String, u64> = HashMap::new();
+    for g in &games {
+        for (start, dur) in sessions(g) {
+            if dur > 0 && start as i64 >= cutoff {
+                *per_game.entry(g.id.clone()).or_default() += dur;
+            }
+        }
+    }
+    let period_total: u64 = per_game.values().sum();
+    let mut ranked: Vec<(String, u64)> = per_game.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut parts: Vec<(String, u64, i32)> = ranked
         .iter()
         .take(5)
-        .map(|g| {
-            let date = chrono::DateTime::from_timestamp_millis(lp(g) as i64)
-                .map(|d| d.with_timezone(&chrono::Local))
-                .map(|d| if ro { d.format("%d.%m.%Y").to_string() } else { d.format("%-m/%-d/%Y").to_string() })
-                .unwrap_or_default();
-            DKV { key: g.title.clone().into(), val: date.into() }
+        .enumerate()
+        .map(|(i, (id, sec))| {
+            let title = games.iter().find(|g| &g.id == id).map(|g| g.title.clone()).unwrap_or_default();
+            (title, *sec, i as i32)
         })
         .collect();
-    d.set_dash_recent(ModelRc::new(VecModel::from(recent)));
+    let rest: u64 = ranked.iter().skip(5).map(|r| r.1).sum();
+    if rest > 0 {
+        parts.push((t("dash.other"), rest, 5));
+    }
+    let paths = pie_paths(&parts.iter().map(|p| p.1).collect::<Vec<_>>());
+    let pie: Vec<DSlice> = parts
+        .into_iter()
+        .zip(paths)
+        .map(|((title, sec, idx), path)| DSlice {
+            title: title.into(),
+            value: fmt_duration(sec as f64).into(),
+            pct: format!("{}%", ((sec as f64 * 100.0 / period_total.max(1) as f64).round() as u64).max(1)).into(),
+            path: path.into(),
+            idx,
+        })
+        .collect();
+    let range_name = t(if range == 30 { "dash.this_month" } else { "dash.this_week" }).to_lowercase();
+    d.set_dash_pie_title(tv("dash.top_range", &[("range", &range_name)]).into());
+    d.set_dash_pie_total(fmt_hours(period_total).into());
+    d.set_dash_pie_empty(tv("dash.no_sessions_range", &[("range", &range_name)]).into());
+    d.set_dash_pie(ModelRc::new(VecModel::from(pie)));
 
     // Biblioteca
     let mut by_source: Vec<(&str, usize)> = Vec::new();
@@ -257,6 +269,45 @@ fn render_stats(ui: &AppWindow) {
     ];
     chips.extend(by_source.iter().map(|(s, n)| format!("{}: {n}", source_label(s))));
     d.set_dash_chips(ModelRc::new(VecModel::from(wrap_chips(chips, 700.0))));
+}
+
+/// Feliile unui grafic inelar (viewbox 0..100, centru 50,50), ca SVG path: arc exterior, linie
+/// spre interior, arc interior înapoi. O singură felie = inel întreg (două semicercuri).
+fn pie_paths(values: &[u64]) -> Vec<String> {
+    const R: f64 = 49.0;
+    const RI: f64 = 31.0;
+    let total: u64 = values.iter().sum();
+    if total == 0 {
+        return values.iter().map(|_| String::new()).collect();
+    }
+    let pt = |r: f64, a: f64| (50.0 + r * a.sin(), 50.0 - r * a.cos());
+    let nonzero = values.iter().filter(|v| **v > 0).count();
+    // un mic spațiu între felii
+    let gap = if nonzero > 1 { 0.03 } else { 0.0 };
+    let mut angle = 0.0f64;
+    values
+        .iter()
+        .map(|&v| {
+            let sweep = v as f64 / total as f64 * std::f64::consts::TAU;
+            let (a0, a1) = (angle + gap / 2.0, angle + sweep - gap / 2.0);
+            angle += sweep;
+            if v == 0 || a1 <= a0 {
+                return String::new();
+            }
+            if nonzero == 1 {
+                return format!(
+                    "M 50 {o0:.3} A {R} {R} 0 1 1 50 {o1:.3} A {R} {R} 0 1 1 50 {o0:.3} Z M 50 {i0:.3} A {RI} {RI} 0 1 0 50 {i1:.3} A {RI} {RI} 0 1 0 50 {i0:.3} Z",
+                    o0 = 50.0 - R, o1 = 50.0 + R, i0 = 50.0 - RI, i1 = 50.0 + RI
+                );
+            }
+            let large = if a1 - a0 > std::f64::consts::PI { 1 } else { 0 };
+            let (x0, y0) = pt(R, a0);
+            let (x1, y1) = pt(R, a1);
+            let (x2, y2) = pt(RI, a1);
+            let (x3, y3) = pt(RI, a0);
+            format!("M {x0:.3} {y0:.3} A {R} {R} 0 {large} 1 {x1:.3} {y1:.3} L {x2:.3} {y2:.3} A {RI} {RI} 0 {large} 0 {x3:.3} {y3:.3} Z")
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------

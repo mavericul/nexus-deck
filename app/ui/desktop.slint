@@ -130,6 +130,16 @@ export struct DTop {
     frac: float,
 }
 
+// Graficul circular din Dashboard: o felie (calea SVG în viewbox 0..100) și rândul ei din legendă
+export struct DSlice {
+    title: string,
+    value: string,
+    pct: string,
+    path: string,
+    // 0..4 = top 5, 5 = restul
+    idx: int,
+}
+
 export struct DTextRow {
     items: [string],
 }
@@ -676,8 +686,10 @@ export global Desk {
     in property <[DBar]> dash-bars;
     in property <string> dash-chart-title;
     in property <[DTop]> dash-top;
-    in property <[DKV]> dash-month;
-    in property <[DKV]> dash-recent;
+    in property <[DSlice]> dash-pie;
+    in property <string> dash-pie-title;
+    in property <string> dash-pie-total;
+    in property <string> dash-pie-empty;
     in property <[DTextRow]> dash-chips;
     in property <bool> dash-scanning;
     in property <bool> dash-has-report;
@@ -736,6 +748,10 @@ export global Desk {
     in property <string> ge-desc;
     in-out property <bool> ge-make-default: true;
     callback ge-action(string);
+
+    // Cardul pentru o versiune nouă NexusDeck (ca cel GE-Proton)
+    in-out property <bool> upd-open;
+    callback upd-action(string);
 
     // Notificările (showToast): 0 info, 1 succes, 2 eroare, 3 avertisment
     in property <string> toast;
@@ -1789,6 +1805,25 @@ component MenuSep inherits Rectangle {
 
 // glass-panel rounded-xl border p-1.5 shadow-2xl
 // Echivalentul atributului title din aplicație (tooltip-ul nativ al WebView-ului)
+// Butonul „i”: textul apare în tooltip-ul comun la hover
+component InfoDot inherits Rectangle {
+    in property <string> tip;
+    width: 16px;
+    height: 16px;
+    Icon { source: @image-url("icons/info.svg"); tint: ita.has-hover ? Theme.accent : Theme.text2; size: 14px; }
+    ita := TouchArea {
+        changed has-hover => {
+            if (self.has-hover) {
+                Desk.tip-x = root.absolute-position.x + root.width / 2;
+                Desk.tip-y = root.absolute-position.y + root.height;
+                Desk.tip-text = root.tip;
+            } else if (Desk.tip-text == root.tip) {
+                Desk.tip-text = "";
+            }
+        }
+    }
+}
+
 component Tip inherits Rectangle {
     in property <string> text;
     // centrul de jos al ancorei, în coordonatele părintelui
@@ -2333,16 +2368,6 @@ component DashH inherits Text {
     font-family: Theme.display-font;
     font-size: 12 * Theme.fpx;
     font-weight: 700;
-}
-
-component DashKV inherits HorizontalLayout {
-    in property <string> k;
-    in property <string> v;
-    spacing: 8px;
-    padding-top: 2px;
-    padding-bottom: 2px;
-    Text { text: k; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; horizontal-stretch: 1; }
-    Text { text: v; color: Theme.text2; font-size: 11 * Theme.fpx; }
 }
 
 component DashChip inherits Rectangle {
@@ -3622,7 +3647,10 @@ export component DesktopView inherits Rectangle {
                             HorizontalLayout {
                                 padding-top: 20px;
                                 padding-bottom: 8px;
-                                Text { text: Desk.p-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
+                                spacing: 6px;
+                                Text { text: Desk.p-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; }
+                                VerticalLayout { alignment: center; InfoDot { tip: Desk.t("gp.no_sessions"); } }
+                                Rectangle { horizontal-stretch: 1; }
                                 Text { text: Desk.p-days-played; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; }
                             }
                             // Graficul (playChartHtml)
@@ -3669,12 +3697,6 @@ export component DesktopView inherits Rectangle {
                                     font-size: 10 * Theme.fpx;
                                     horizontal-alignment: center;
                                 }
-                            }
-                            if Desk.p-no-sessions != "": Text {
-                                text: Desk.p-no-sessions;
-                                color: Theme.text2;
-                                font-size: 11 * Theme.fpx;
-                                wrap: word-wrap;
                             }
                         }
                     }
@@ -6281,7 +6303,7 @@ export component DesktopView inherits Rectangle {
                                 HorizontalLayout {
                                     padding-bottom: 8px;
                                     Text { text: Desk.dash-chart-title; color: Theme.text; font-family: Theme.display-font; font-size: 12 * Theme.fpx; font-weight: 700; horizontal-stretch: 1; }
-                                    Text { text: Desk.t("dash.sessions_note"); color: Theme.text2; font-size: 10 * Theme.fpx; vertical-alignment: center; }
+                                    VerticalLayout { alignment: center; InfoDot { tip: Desk.t("dash.sessions_note"); } }
                                 }
                                 dchart := Rectangle {
                                     height: 96px;
@@ -6356,27 +6378,73 @@ export component DesktopView inherits Rectangle {
                                     if Desk.dash-top.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                                 }
                             }
-                            VerticalLayout {
+                            // Top 5 în perioada aleasă (7 / 30 de zile), ca grafic circular
+                            DashCard {
                                 horizontal-stretch: 1;
                                 preferred-width: 0px;
-                                spacing: 10px;
-                                alignment: start;
-                                DashCard {
-                                    VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 4px;
-                                        DashH { text: Desk.t("dash.top_month"); }
-                                        for kv in Desk.dash-month: DashKV { k: kv.key; v: kv.val; }
-                                        if Desk.dash-month.length == 0: Text { text: Desk.t("dash.no_sessions"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
-                                    }
-                                }
-                                DashCard {
-                                    VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 4px;
-                                        DashH { text: Desk.t("dash.recent"); }
-                                        for kv in Desk.dash-recent: DashKV { k: kv.key; v: kv.val; }
-                                        if Desk.dash-recent.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    DashH { text: Desk.dash-pie-title; }
+                                    if Desk.dash-pie.length == 0: Text { text: Desk.dash-pie-empty; color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
+                                    if Desk.dash-pie.length > 0: pierow := HorizontalLayout {
+                                        spacing: 14px;
+                                        property <int> hov: -1;
+                                        pie := Rectangle {
+                                            width: 128px;
+                                            height: 128px;
+                                            for sl[i] in Desk.dash-pie: Path {
+                                                width: 128px;
+                                                height: 128px;
+                                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 100;
+                                                commands: sl.path;
+                                                fill: sl.idx == 0 ? Theme.accent : sl.idx == 1 ? Theme.accent2 : sl.idx == 2 ? Theme.accent.with-alpha(0.6)
+                                                    : sl.idx == 3 ? Theme.accent2.with-alpha(0.55) : sl.idx == 4 ? Theme.accent.with-alpha(0.3) : Theme.text2.with-alpha(0.22);
+                                                opacity: pierow.hov < 0 || pierow.hov == i ? 1 : 0.3;
+                                                animate opacity { duration: 120ms; }
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                spacing: 0px;
+                                                Text {
+                                                    text: pierow.hov >= 0 ? Desk.dash-pie[pierow.hov].pct : Desk.dash-pie-total;
+                                                    color: Theme.text; font-family: Theme.display-font; font-size: 13 * Theme.fpx; font-weight: 700;
+                                                    horizontal-alignment: center;
+                                                }
+                                                Text {
+                                                    text: pierow.hov >= 0 ? Desk.dash-pie[pierow.hov].value : Desk.t("dash.total");
+                                                    color: Theme.text2; font-size: 10 * Theme.fpx; horizontal-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 2px;
+                                            horizontal-stretch: 1;
+                                            for sl[i] in Desk.dash-pie: Rectangle {
+                                                height: 22px;
+                                                border-radius: 6px;
+                                                background: pierow.hov == i ? Theme.accent.with-alpha(0.08) : transparent;
+                                                HorizontalLayout {
+                                                    padding-left: 4px; padding-right: 4px;
+                                                    spacing: 8px;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Rectangle {
+                                                            width: 9px; height: 9px; border-radius: 3px;
+                                                            background: sl.idx == 0 ? Theme.accent : sl.idx == 1 ? Theme.accent2 : sl.idx == 2 ? Theme.accent.with-alpha(0.6)
+                                                                : sl.idx == 3 ? Theme.accent2.with-alpha(0.55) : sl.idx == 4 ? Theme.accent.with-alpha(0.3) : Theme.text2.with-alpha(0.22);
+                                                        }
+                                                    }
+                                                    Text { text: sl.title; color: Theme.text; font-size: 11 * Theme.fpx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                                    Text { text: sl.value; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; }
+                                                }
+                                                TouchArea {
+                                                    changed has-hover => { if (self.has-hover) { pierow.hov = i; } else if (pierow.hov == i) { pierow.hov = -1; } }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -7006,9 +7074,12 @@ export component DesktopView inherits Rectangle {
     }
 
     // ------------------------------------------------------------------ GE-Proton nou (dreapta-jos)
+    property <length> ge-card-h;
     if Desk.ge-open: Rectangle {
         width: 320px;
         height: gel.preferred-height;
+        init => { root.ge-card-h = self.height; }
+        changed height => { root.ge-card-h = self.height; }
         x: root.width - 20px - self.width;
         y: root.height - 20px - self.height;
         border-radius: 16px;
@@ -7074,13 +7145,88 @@ export component DesktopView inherits Rectangle {
         }
     }
 
+    // ------------------------------------------------------------------ NexusDeck nou (dreapta-jos, deasupra cardului GE-Proton)
+    property <length> upd-card-h;
+    if Desk.upd-open && Desk.app-update != "": Rectangle {
+        width: 320px;
+        height: updl.preferred-height;
+        init => { root.upd-card-h = self.height; }
+        changed height => { root.upd-card-h = self.height; }
+        x: root.width - 20px - self.width;
+        y: root.height - 20px - self.height - (Desk.ge-open ? root.ge-card-h + 12px : 0px);
+        border-radius: 16px;
+        background: Theme.bg2.with-alpha(0.97);
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.45);
+        drop-shadow-offset-y: 25px;
+        drop-shadow-blur: 50px;
+        drop-shadow-color: #00000059;
+        TouchArea { }
+        updl := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 36px; height: 36px; border-radius: 12px;
+                        background: Theme.accent.with-alpha(0.16);
+                        Icon { source: @image-url("icons/arrow-up-circle.svg"); tint: Theme.accent; size: 18px; }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { font-family: Theme.display-font; text: Desk.t1("upd.title", "version", Desk.app-update); color: Theme.text; font-size: 14 * Theme.fpx; font-weight: 700; wrap: word-wrap; }
+                    Text {
+                        text: Desk.cfg-upd-installing ? Desk.t("upd.installing") : Desk.cfg-upd-can-install ? Desk.t("upd.desc") : Desk.t("upd.desc_page");
+                        color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap;
+                    }
+                }
+                if !Desk.cfg-upd-installing: VerticalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 16px; height: 16px;
+                        Icon { source: @image-url("icons/x.svg"); tint: updx.has-hover ? #ffffff : Theme.text2; size: 16px; }
+                        updx := TouchArea { mouse-cursor: pointer; clicked => { Desk.upd-action("later"); } }
+                    }
+                }
+            }
+            if Desk.cfg-upd-installing: VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.accent.with-alpha(0.15);
+                    Rectangle { x: 0; width: parent.width * Desk.cfg-upd-progress; border-radius: 3px; background: Theme.accent; animate width { duration: 150ms; } }
+                }
+                Text { text: Desk.cfg-upd-progress-label; color: Theme.text2; font-size: 10 * Theme.fpx; horizontal-alignment: right; }
+            }
+            if !Desk.cfg-upd-installing: HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ModalButton { h: 30px; radius: 8px; pad-x: 12px; text: Desk.t("upd.later"); clicked => { Desk.upd-action("later"); } }
+                ModalButton {
+                    h: 30px; radius: 8px; pad-x: 14px; kind: 1;
+                    has-icon: true;
+                    icon: Desk.cfg-upd-can-install ? @image-url("icons/download.svg") : @image-url("icons/external-link.svg");
+                    text: Desk.cfg-upd-can-install ? Desk.t("upd.now") : Desk.t("upd.view");
+                    clicked => { Desk.upd-action("install"); }
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ notificările (dreapta-jos)
     if Desk.toast != "": Rectangle {
         property <color> c: Desk.toast-kind == 1 ? #10b981 : Desk.toast-kind == 2 ? #ef4444 : Desk.toast-kind == 3 ? #f59e0b : Theme.accent;
         width: min(448px, root.width - 40px, tl.preferred-width);
         height: tl.preferred-height;
         x: root.width - 20px - self.width;
-        y: root.height - 20px - self.height;
+        // deasupra cardurilor GE-Proton / NexusDeck, dacă sunt deschise
+        y: root.height - 20px - self.height - (Desk.ge-open ? root.ge-card-h + 12px : 0px)
+            - (Desk.upd-open && Desk.app-update != "" ? root.upd-card-h + 12px : 0px);
         border-radius: 12px;
         background: Theme.bg2.with-alpha(0.97);
         border-width: 1px;
@@ -7120,7 +7266,7 @@ export component DesktopView inherits Rectangle {
         triggered => { self.running = false; tip-shown = true; }
     }
     if tip-shown && Desk.tip-text != "": Rectangle {
-        width: tipl.preferred-width + 16px;
+        width: min(340px, tipl.preferred-width + 16px);
         height: tipl.preferred-height + 10px;
         x: max(4px, min(root.width - self.width - 4px, Desk.tip-x - root.absolute-position.x - self.width / 2));
         y: Desk.tip-y - root.absolute-position.y + 6px;
@@ -7131,7 +7277,7 @@ export component DesktopView inherits Rectangle {
         drop-shadow-offset-y: 4px;
         drop-shadow-blur: 12px;
         drop-shadow-color: #00000066;
-        tipl := Text { text: Desk.tip-text; color: Theme.text; font-size: 11 * Theme.fpx; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        tipl := Text { x: 8px; width: parent.width - 16px; text: Desk.tip-text; color: Theme.text; font-size: 11 * Theme.fpx; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
     }
 
     public function reset-scroll() {

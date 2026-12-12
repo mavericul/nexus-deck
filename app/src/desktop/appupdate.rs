@@ -241,7 +241,15 @@ pub fn check(ui: &AppWindow, origin: Origin) {
                     PENDING.with(|p| *p.borrow_mut() = Some(rel));
                     d.set_cfg_upd_status(plain(&tv("modal.cfg.update_available_html", &[("version", &ver)])).into());
                     d.set_cfg_upd_state(1);
-                    crate::toast(&ui, &tv("toast.update_available", &[("version", &ver)]));
+                    // În vederea desktop: cardul din dreapta-jos (Install now / Install later);
+                    // din Launcher Config starea apare deja în fereastră; în Big Picture, notificarea
+                    if super::is_active() {
+                        if origin != Origin::Config {
+                            d.set_upd_open(true);
+                        }
+                    } else {
+                        crate::toast(&ui, &tv("toast.update_available", &[("version", &ver)]));
+                    }
                 }
                 Ok(_) => {
                     PENDING.with(|p| *p.borrow_mut() = None);
@@ -268,6 +276,21 @@ pub fn check(ui: &AppWindow, origin: Origin) {
             crate::quick::refresh(&ui);
         });
     });
+}
+
+/// Butoanele cardului „NexusDeck vX e disponibil”
+pub fn card_action(ui: &AppWindow, action: &str) {
+    let d = ui.global::<Desk>();
+    match action {
+        "install" => {
+            // Fără instalare din aplicație se deschide doar pagina release-ului: cardul se închide
+            if !pending().is_some_and(|r| can_install(&r)) {
+                d.set_upd_open(false);
+            }
+            install(ui);
+        }
+        _ => d.set_upd_open(false),
+    }
 }
 
 /// Pagina release-ului în browser (când nu se poate instala din aplicație)

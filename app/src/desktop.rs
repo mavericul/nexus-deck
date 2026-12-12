@@ -1506,6 +1506,7 @@ pub fn wire(ui: &AppWindow) {
     });
     on!(on_emu_action, |ui, a| emus::action(&ui, &a));
     on!(on_ge_action, |ui, a| runmgr::ge_action(&ui, &a));
+    on!(on_upd_action, |ui, a| appupdate::card_action(&ui, &a));
     on!(on_rm_action, |ui, a| runmgr::action(&ui, &a));
     on!(on_dash_action, |ui, a| dash::action(&ui, &a));
     on!(on_cfg_action, |ui, a| cfg::action(&ui, &a));
