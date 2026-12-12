@@ -4,6 +4,9 @@
   <p>
     A fast, native game launcher for <strong>Linux</strong> and <strong>Windows</strong>, written in <strong>Rust</strong> with a <a href="https://slint.dev">Slint</a> interface (no WebView), featuring both a sleek Desktop library and a console-style <strong>Big Picture</strong> mode.
   </p>
+  <p>
+    🌐 <a href="https://mavericul.github.io/nexus-deck/"><strong>Website</strong></a> &nbsp;·&nbsp; 📥 <a href="../../releases/latest"><strong>Download</strong></a>
+  </p>
 </div>
 
 ---
@@ -89,7 +92,7 @@ cd nexus-deck
 cargo run --release --manifest-path app/Cargo.toml
 ```
 
-`-- --bp` starts directly in Big Picture. More details (packaging, the release workflow, every screen) are in [`app/README.md`](app/README.md) (in Romanian).
+`-- --bp` starts directly in Big Picture. More details (packaging, the release workflow, every screen) are in [`app/README.md`](app/README.md).
 
 ---
 

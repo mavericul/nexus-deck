@@ -1,237 +1,234 @@
 # NexusDeck 2 (Slint)
 
-Aplicația NexusDeck: interfața desenată nativ (Slint, OpenGL), fără WebView, peste logica din
-`crates/nexusdeck-core`. Are vederea desktop (biblioteca și pagina jocului) și Big Picture, în
-aceeași fereastră. Rulează pe Linux și pe Windows (pe Windows, opțiunile doar pentru Linux, ca
-runner-ele, prefixele Wine, GameMode sau MangoHud, sunt ascunse; `NEXUSDECK_WINDOWS_UI=1` arată
-interfața de Windows și pe Linux). Aplicația Tauri (1.x) e arhivată în branch-ul `tauri-legacy`.
+The NexusDeck app: a natively drawn interface (Slint, OpenGL), with no WebView, on top of the logic
+in `crates/nexusdeck-core`. It has the desktop view (the library and the game page) and Big Picture,
+in the same window. It runs on Linux and Windows (on Windows, Linux-only options such as runners,
+Wine prefixes, GameMode or MangoHud are hidden; `NEXUSDECK_WINDOWS_UI=1` shows the Windows interface
+on Linux too). The Tauri app (1.x) is archived in the `tauri-legacy` branch.
 
-Folosește biblioteca reală (`~/.config/nexusdeck/games.json`) și pornește jocurile exact ca
-aplicația: Steam, Proton / Wine, Epic, GOG, emulatoare, cu hook-uri, Gamescope și MangoHud.
-După fiecare sesiune salvează timpul de joc și ultima rulare în `games.json` (fișierul e citit
-din nou înainte de scriere, ca să nu se piardă schimbările făcute între timp de aplicație).
-Istoricul din Steam completează rândul „Continue” (doar în memorie).
+It uses the real library (`~/.config/nexusdeck/games.json`) and launches games through Steam,
+Proton / Wine, Epic, GOG and emulators, with hooks, Gamescope and MangoHud. After every session it
+saves the play time and the last run to `games.json` (the file is read again before writing, so
+changes made in the meantime are not lost). Steam's play history fills in the "Continue playing"
+row (in memory only).
 
-## Setările: `~/.config/nexusdeck/settings.json`
+## Settings: `~/.config/nexusdeck/settings.json`
 
-Tema, limba, Launcher Config și setările rapide
-sunt în `~/.config/nexusdeck/settings.json` (un obiect JSON, aceleași chei ca în aplicația Tauri:
-`nexus_theme_config`, `nexus_language`, `nexusdeck_ui_config`, `nexus_bp_system_state_v1` etc.).
-La prima pornire, dacă fișierul nu există, setările sunt importate o singură dată din
-localStorage-ul aplicației Tauri 1.x (`~/.local/share/com.andrei.nexus-deck`), care rămâne neatins.
-Pentru a reface importul, șterge `settings.json`. Biblioteca (`games.json`) și
-`tray_settings.json` sunt aceleași ca în aplicația Tauri. Variabila `NEXUSDECK_SETTINGS` schimbă calea
-(pentru teste).
+The theme, the language, Launcher Config and the quick settings live in
+`~/.config/nexusdeck/settings.json` (a JSON object with the same keys as the Tauri app:
+`nexus_theme_config`, `nexus_language`, `nexusdeck_ui_config`, `nexus_bp_system_state_v1` and so on).
+On the first start, if the file doesn't exist, the settings are imported once from the localStorage
+of the Tauri 1.x app (`~/.local/share/com.andrei.nexus-deck`), which is left untouched. To redo the
+import, delete `settings.json`. The library (`games.json`) and `tray_settings.json` are the same as
+in the Tauri app. The `NEXUSDECK_SETTINGS` variable changes the path (for tests).
 
-## Aspectul: aceeași temă, aceleași fonturi, aceeași limbă
+## Look and feel: same theme, same fonts, same language
 
-- **Tema** (preseturile și temele proprii din Theme Studio) e în setările proprii (mai jos).
-  Fără setări se folosește Nexus Dark.
-- **Fonturile** sunt cele din aplicație: Chakra Petch pentru titluri, file și logo, Manrope pentru
-  text (`ui/fonts`, licențele OFL alături). Fontul textului se poate schimba din Launcher Config →
-  Interfață (Inter, Plus Jakarta Sans, DM Sans, Outfit, Nunito sau fontul sistemului); titlurile
-  rămân Chakra Petch.
-- **Textele** sunt în `ui/i18n.json` (engleză și română; o cheie cu sufixul `_win` înlocuiește
-  textul pe Windows).
-- **Blur-ul**: Slint nu are `backdrop-filter`, așa că la deschiderea unei ferestre
-  sau a meniului contextual aplicația face o captură a ferestrei fără stratul nou, o estompează în
-  Rust (echivalentul lui `blur(16px)`) și o pune sub overlay (`src/backdrop.rs`). Captura se reface
-  când redimensionezi fereastra sau comuți setarea. **Modul Performanță** (Launcher Config →
-  Interfață) oprește blur-ul (fundaluri opace), animațiile și umbra glow de pe carduri; cine
-  dezactivase Glassmorphism în versiunile vechi îl are pornit automat.
-- **Dimensiunea fontului** și **Scalarea interfeței** din Launcher Config se aplică pe loc.
-- **Ferestrele** se deschid și se închid cu fade (deschiderea ca în aplicație: scale 0.95 → 1,
-  250 ms; închiderea 150 ms). Tux Runner nu se închide la click pe fundal.
-- **Tooltip-urile** de pe graficele din Dashboard și de pe pagina jocului („28 nov: 1h 20m”)
-  înlocuiesc atributul `title` al aplicației, pe care Slint nu îl are.
-- **Iconițele** sunt cele Lucide din aplicație (`ui/icons`).
-- **Mesajele din `nexusdeck-core`** (erori, progresul instalărilor) sunt scrise în română; cu
-  interfața în engleză sunt traduse după tipar în `src/core_msgs.rs`.
-- **Blur-ul** se reface și când se schimbă tema (Theme Centre), fontul, scalarea sau limba.
-- **Sunetele de navigare** se aud doar în Big Picture.
-- **Glifele** din bara de jos urmează controller-ul: Xbox (A B X Y), PlayStation (✕ ○ □ △),
+- **The theme** (the presets and your own themes from Theme Studio) is stored in the settings
+  (above). Without settings, Nexus Dark is used.
+- **Fonts**: Chakra Petch for headings, tabs and the logo, Manrope for text (`ui/fonts`, with the
+  OFL licences next to them). The text font can be changed in Launcher Config → Interface (Inter,
+  Plus Jakarta Sans, DM Sans, Outfit, Nunito or the system font); headings stay Chakra Petch.
+- **Texts** are in `ui/i18n.json` (English and Romanian; a key with the `_win` suffix replaces the
+  text on Windows).
+- **Blur**: Slint has no `backdrop-filter`, so when a window or a context menu opens, the app takes
+  a capture of the window without the new layer, blurs it in Rust (the equivalent of `blur(16px)`)
+  and puts it under the overlay (`src/backdrop.rs`). The capture is redone when you resize the
+  window, change the theme, the font, the scale or the language, or toggle the setting.
+  **Performance Mode** (Launcher Config → Interface) turns off the blur (opaque backgrounds),
+  animations and the glow shadow on cards.
+- **Font size** and **interface scaling** from Launcher Config apply immediately.
+- **Windows** open and close with a fade (opening: scale 0.95 → 1, 250 ms; closing: 150 ms).
+  Tux Runner doesn't close on a click outside it.
+- **Tooltips** on the Dashboard and game page charts ("Nov 28: 1h 20m"), on the game page badges and
+  on the ⓘ buttons replace the HTML `title` attribute, which Slint doesn't have.
+- **Icons** are Lucide icons (`ui/icons`).
+- **Messages from `nexusdeck-core`** (errors, install progress) are written in Romanian; with the
+  interface in English they are translated by pattern in `src/core_msgs.rs`.
+- **Navigation sounds** play only in Big Picture.
+- **Button glyphs** in the bottom bar follow the controller: Xbox (A B X Y), PlayStation (✕ ○ □ △),
   Nintendo.
 
-## Rulare
+## Running
 
 ```
 cd app
-cargo run --release                           # vederea desktop, în fereastră
-cargo run --release -- --bp                   # direct în Big Picture (ecran complet)
-cargo run --release -- --bp --windowed        # Big Picture în fereastră
+cargo run --release                           # desktop view, in a window
+cargo run --release -- --bp                   # straight into Big Picture (fullscreen)
+cargo run --release -- --bp --windowed        # Big Picture in a window
 cargo run --release -- --theme emerald-matrix --lang ro
-cargo run --release -- --launch steam_570          # pornește un joc (ca scurtăturile aplicației)
+cargo run --release -- --launch steam_570          # launches a game (like the app's shortcuts)
 ```
 
-`--theme` primește ID-ul unui preset (`nexus-default`, `cyber-crimson`, `emerald-matrix`,
-`nordic-frost`, `daylight-clean`, `sakura-blossom`, `mint-breeze`), `--lang` e `en` sau `ro`.
-Prima compilare durează câteva minute. Binarul final e în `target/release/nexusdeck`.
-`--background` pornește doar în tray; `--version` afișează versiunea.
+`--theme` takes a preset ID (`nexus-default`, `cyber-crimson`, `emerald-matrix`, `nordic-frost`,
+`daylight-clean`, `sakura-blossom`, `mint-breeze`), `--lang` is `en` or `ro`. The first build takes
+a few minutes. The final binary is `target/release/nexusdeck`. `--background` starts in the tray
+only; `--version` prints the version.
 
-## Instalare și pachete
+## Installing and packages
 
-Versiunea e cea din `Cargo.toml` (acum `2.1.6`), afișată și în bara de sus.
+The version is the one in `Cargo.toml` (currently `2.1.6`), also shown in the top bar.
 
-- **Local, fără pachet**: `bash app/packaging/install-local.sh` (din rădăcina
-  repo-ului) pune binarul în `~/.local/bin`, intrarea din meniu și iconițele în `~/.local/share`.
-  `--remove` le șterge.
-- **Arch / CachyOS**: `packaging/PKGBUILD` construiește din tag-ul `native-v<versiune>`
-  (`makepkg -si`). Pachetul se numește `nexusdeck`.
-- **Release pe GitHub**: un tag `native-v2.1.6` pornește `.github/workflows/release-native.yml`:
-  testează `nexusdeck-core`; pe Linux construiește arhiva (binar, `.desktop`, iconițe) cu
-  PKGBUILD-ul (container Arch) și AppImage-ul (Ubuntu 22.04); pe Windows installer-ul Inno Setup
-  (`packaging/windows/nexusdeck.iss`) și varianta portabilă `.zip`. Fiecare fișier are suma
-  SHA-256 alături. Rulat manual (fără tag), păstrează build-urile ca artifacte.
-- **Windows**: installer-ul pune NexusDeck în `%LOCALAPPDATA%\Programs\NexusDeck` (sau, la
-  alegere, pentru toți utilizatorii), cu scurtăturile din Start Menu (și Big Picture) și
-  dezinstalarea; actualizarea din aplicație descarcă installer-ul nou, îl verifică și îl rulează
-  fără întrebări, apoi NexusDeck repornește. Varianta `.zip` nu se actualizează singură.
-- **Intrarea din meniu** (`packaging/nexusdeck.desktop`) are acțiunea „Big Picture”; fereastra are
-  app_id-ul `nexusdeck`, deci KDE îi arată iconița în bara de activități.
-- **Pornește în fundal** (Launcher Config → General) scrie și
-  `~/.config/autostart/nexusdeck.desktop`, ca NexusDeck să pornească în tray la logare;
-  dezactivarea îl șterge.
-- **Resursele** sunt toate în `app`: iconițele în `assets/icons`, fonturile în `ui/fonts`,
-  traducerile în `ui/i18n.json`.
+- **Locally, without a package**: `bash app/packaging/install-local.sh` (from the repository root)
+  puts the binary in `~/.local/bin` and the menu entry and icons in `~/.local/share`. `--remove`
+  deletes them.
+- **Arch / CachyOS**: `packaging/PKGBUILD` builds from the `native-v<version>` tag
+  (`makepkg -si`). The package is called `nexusdeck`.
+- **GitHub release**: a `native-v2.1.6` tag starts `.github/workflows/release-native.yml`. It tests
+  `nexusdeck-core`; on Linux it builds the archive (binary, `.desktop`, icons) with the PKGBUILD
+  (Arch container) and the AppImage (Ubuntu 22.04); on Windows, the Inno Setup installer
+  (`packaging/windows/nexusdeck.iss`) and the portable `.zip`. Every file has its SHA-256 checksum
+  next to it. Run manually (without a tag), it keeps the builds as artifacts.
+- **Windows**: the installer puts NexusDeck in `%LOCALAPPDATA%\Programs\NexusDeck` (or, if you
+  choose, for all users), with Start Menu shortcuts (Big Picture included) and an uninstaller. The
+  in-app update downloads the new installer, verifies it and runs it silently, then NexusDeck
+  restarts. The `.zip` version doesn't update itself.
+- **The menu entry** (`packaging/nexusdeck.desktop`) has a "Big Picture" action; the window's
+  app_id is `nexusdeck`, so KDE shows its icon in the task bar.
+- **Start in background** (Launcher Config → General) also writes
+  `~/.config/autostart/nexusdeck.desktop`, so NexusDeck starts in the tray when you log in;
+  turning it off deletes the file.
+- **Resources** all live in `app`: icons in `assets/icons`, fonts in `ui/fonts`, translations in
+  `ui/i18n.json`.
 
-## Vederea desktop
+## Desktop view
 
-- **Aspectul**: culorile și pattern-ul de fundal ale temei (grid, puncte, diagonale, iconițe
-  etc., ca în Theme Centre), tab-urile din bara laterală și butoanele colorate după accentul temei.
-- **Bara de sus**: versiunea aplicației și logo-ul (deschid „Despre NexusDeck”, cu informațiile
-  despre sistem), meniul Add Game, căutarea (filtrează după titlu, Ctrl+F, Esc o șterge),
-  CPU / RAM, butonul Big Picture.
-- **Bara laterală**: Installed / Favorites / Hidden cu numărul de jocuri, sursele (Steam, Epic,
-  GOG, Lutris, Emulation), colecțiile (etichetele), descărcarea în curs.
-- **Emulare**: câte o secțiune pe sistem, iar la final „Sisteme pregătite · fără ROM-uri” (sistemele
-  cu emulator instalat, cu folderul lor și „Deschide folderul”, care îl creează dacă lipsește).
-  Wine Tools și „Rulează .exe în prefix” nu apar la jocurile emulate.
-- **Biblioteca**: grilă sau listă, sortare (nume, sursă, ultima rulare, timp de joc), „Continue
-  playing” pe Installed, secțiuni ca în aplicație (instalate / neinstalate la magazine, câte una
-  pe sistem la Emulare). Coperțile jocurilor neinstalate sunt gri și își recapătă culoarea la
-  hover. Pe card: Play / Stop / Install, steaua de favorit, starea (rulează, se instalează).
-  Coperțile se încarcă doar când cardul ajunge pe ecran.
-- **Meniul contextual** (click dreapta pe un joc sau „…” pe pagina lui): pornește jocul,
-  folderul jocului, jurnalul ultimei lansări (cu Copiază / Deschide fișierul), un .exe în prefix,
-  Wine Tools (Winetricks, Task Manager, Control Panel, registry, winecfg, consola, Bash),
-  scurtătura pe desktop, Adaugă în Steam, favorit, ascunde / arată, eliminarea din bibliotecă
-  (cu dezinstalarea opțională a fișierelor).
-- **Pagina jocului** (click pe card): bannerul, Play / Stop / Install, folderul jocului, sursa,
-  ProtonDB, runner-ul, GameMode / MangoHud, etichetele; ultimele 7 / 30 de zile, timpul de joc,
-  sesiunile, graficul pe zile; „Despre joc” de pe Steam / PCGamingWiki (ținut minte 30 de zile);
-  backup-urile salvărilor, cu Creează și Restaurează (restaurarea cere a doua apăsare). Esc sau
-  „Bibliotecă” te întorc.
-- **Setările jocului** (Configurare din meniu, rotița de pe card / pagină, „Adaugă Joc” pentru un
-  joc nou): titlul, executabilul, runner-ul, prefixul, emularea (emulatorul și core-ul RetroArch),
-  backup-urile salvărilor (folder, Auto-Detectare, Creează / Restaurează / Șterge, backup automat),
-  argumentele, coperta, GameMode / MangoHud, salvările în cloud Epic / GOG și opțiunile avansate:
-  DXVK, VKD3D, Esync, Fsync, FSR, BattlEye, EAC, Gamescope, DLL override-uri, variabile de mediu,
-  scripturile la lansare, importul / exportul profilului. Confirmările folosesc fereastra
-  aplicației (Anulează / Da / Șterge).
-- **Etichetele** (meniul contextual → Etichete): câmpul cu virgule și presetările Backlog /
-  Completed / Multiplayer / Co-Op; apar la Colecții în bara laterală.
-- **Coperta automată** (meniul contextual): SteamGridDB (cu `STEAMGRIDDB_API_KEY`) sau Steam.
-- **Actualizările Epic**: la pornire, dacă legendary e instalat, jocurile Epic cu actualizări
-  primesc eticheta pe card și „Actualizează” în meniu, cu progresul pe card.
-- **Sursele din bara laterală**: Steam / Lutris re-scanează și adaugă jocurile noi; Epic și GOG
-  deschid fereastra de conectare (pagina de login, codul / adresa, Autentifică și Sincronizează),
-  iar GOG conectat re-sincronizează biblioteca.
-- **Instalatorul de .exe** (Adaugă Joc → Instalează Setup .exe): numele, fișierul (Răsfoiește
-  completează și numele), runner-ul; la final jocul e adăugat cu prefixul creat și coperta caută.
-- **Emulator Manager** (Administrare, „Setup” la Emulare, Adaugă Joc → Scanează folderele de
-  ROM-uri): folderul ROM-urilor, crearea folderelor lipsă, emulatoarele (instalarea Flatpak,
-  alegerea manuală a executabilului), sistemele (emulatorul ales, core-urile RetroArch, importul
-  BIOS-ului) și scanarea ROM-urilor în bibliotecă (cele dispărute sunt marcate neinstalate).
-- **Runner Manager**: runner-ele instalate (Proton / Wine, NexusDeck, implicit), runner-ul
-  implicit (salvat în setările aplicației), ștergerea celor din NexusDeck, descărcarea GE-Proton
-  de pe GitHub cu bannerul de progres.
-- **Dashboard**: statisticile de joc (săptămâna / luna, cu graficul pe zile, totalul, sesiunile,
-  cele mai jucate, luna aceasta, recente, biblioteca pe surse) și spațiul pe disc (jocuri,
-  prefixe, runneri, shader cache, compatdata Steam), cu ștergerea celor nefolosite.
-- **Configurare Launcher**: General (Big Picture la pornire, minimizare la pornirea jocului,
-  tray, limita de viteză, notificările GE-Proton, exportul / importul bibliotecii), Performanță
-  (GameMode / MangoHud global, compilarea shaderelor), Căi (folderele jocurilor, prefixelor și
-  backup-urilor), Interfață (monitorul de resurse, fontul, scala); limba din General se aplică pe loc.
-  Se salvează în setările aplicației, deci cele două rămân sincronizate. Actualizările
-  aplicației rămân doar în aplicație.
-- **Theme Centre**: galeria (preseturile și temele salvate, cu personalizarea și ștergerea lor),
-  Studio-ul (previzualizarea live, numele, contrastul, culorile cu roata de culori, pattern-ul
-  de fundal și iconițele lui), importul / exportul .json (exportul ajunge în Descărcări). Tema se
-  aplică pe loc și se salvează în setările aplicației, la fel ca temele personalizate. Iconițele
-  pattern-ului se aleg din toate iconițele lucide (categorii, căutare după nume sau etichete) sau
-  se tastează în cele 3 sloturi; datele sunt în `ui/lucide.txt`, generat din fișierele aplicației.
-- **Descărcările** (jos în bara laterală): progresul, viteza și ETA-ul, pauza / reluarea
-  descărcărilor Epic (pauza rămâne salvată și după repornire, ca în aplicație), anularea și coada
-  (Epic + GOG, una câte una, cel mult 3). La un joc Epic, Instalează deschide întâi fereastra cu
-  folderul, spațiul necesar / liber și verificarea lui legendary.
-- **Asistentul de dependențe** (Wine, Winetricks, GameMode, MangoHud, legendary): apare la pornire
-  dacă lipsește ceva (cu „Nu afișa automat la pornire”) și din Configurare Launcher; instalează
-  pachetele bifate prin managerul distribuției sau dă comanda pentru terminal.
-- **Tux Runner**: 5 clicuri rapide pe logo deschid mini-jocul (Space / săgeata sus / clic pentru
-  săritură); recordul se păstrează în setările aplicației, același ca în aplicație.
-- **Cardul GE-Proton** (dreapta-jos): la 15 s după pornire, cel mult o dată la 6 ore, anunță o
-  versiune nouă; „Sari peste versiune” sau Instalează (opțional devine runner-ul implicit și mută pe
-  el jocurile care foloseau runner-ul implicit vechi). Se oprește din Configurare Launcher.
-- **La pornire, ca în aplicație**: actualizările GOG (la 10 s), numele jocurilor Steam rămase
-  „Steam Game 123” și ratingurile ProtonDB; mesajele de sincronizare cloud GOG / Epic ale salvărilor.
-- **O singură instanță și scurtăturile**: `--launch <id>` pornește jocul; dacă NexusDeck rulează
-  deja, a doua pornire îi trimite doar cererea (sau îi aduce fereastra în față).
-- **Tray-ul** (Linux, libayatana-appindicator, ca aplicația): Deschide NexusDeck, Lansare rapidă
-  (primele 6 jocuri după timpul de joc), Ieșire; „Închide în tray” și „Pornește în fundal” din
-  Configurare Launcher sunt respectate.
-- **Actualizările aplicației**: la pornire (și din Launcher Config / setările rapide) se caută un
-  release `native-v*` mai nou; AppImage-ul și installer-ul de Windows se actualizează din aplicație,
-  în rest se deschide pagina release-ului.
+- **Look**: the theme's colours and background pattern (grid, dots, diagonals, icons and so on, as
+  set in Theme Centre); sidebar tabs and buttons coloured by the theme's accent.
+- **Top bar**: the app version and the logo (both open "About NexusDeck", with system information),
+  the Add Game menu, search (filters by title; Ctrl+F focuses it, Esc clears it), CPU / RAM and the
+  Big Picture button.
+- **Sidebar**: Installed / Favorites / Hidden with their game counts, the sources (Steam, Epic, GOG,
+  Lutris, Emulation), collections (tags) and the current download.
+- **Emulation**: one section per system and, at the end, "Ready systems · no ROMs" (systems with an
+  emulator installed, with their folder and "Open folder", which creates it if it's missing).
+  Wine Tools and "Run .exe in prefix" don't appear for emulated games.
+- **Library**: grid or list, sorting (name, source, last played, play time), "Continue playing" on
+  Installed, sections (installed / not installed for stores, one per system for Emulation). Covers
+  of games that aren't installed are greyed out and regain their colour on hover. On each card:
+  Play / Stop / Install, the favourite star and the state (running, installing). Covers load only
+  when the card scrolls into view.
+- **Context menu** (right-click on a game, or "…" on its page): launch the game, open its folder,
+  the last launch log (with Copy / Open file), run an .exe in the prefix, Wine Tools (Winetricks,
+  Task Manager, Control Panel, registry, winecfg, console, Bash), desktop shortcut, Add to Steam,
+  favourite, hide / show, and removing it from the library (optionally uninstalling its files).
+- **Game page** (click a card): the banner, Play / Stop / Install, the game folder, and badges for
+  the source, ProtonDB, HowLongToBeat, size on disk, the runner, GameMode / MangoHud and tags.
+  Below: the last 7 / 30 days, play time, sessions and the per-day chart (an ⓘ button explains that
+  sessions are recorded from v1.5.5 on); "About" from Steam / PCGamingWiki (cached for 30 days; when
+  there is none, the stats take the full row); save backups; recent sessions; and notes, saved
+  automatically. Esc or "Library" takes you back.
+- **Game settings** (Configure in the menu, the gear on the card / page, "Add Game" for a new game):
+  title, executable, runner, prefix, emulation (emulator and RetroArch core), save backups (folder,
+  Auto-Detect, Create / Restore / Delete, automatic backup), arguments, cover, GameMode / MangoHud,
+  Epic / GOG cloud saves and the advanced options: DXVK, VKD3D, Esync, Fsync, FSR, BattlEye, EAC,
+  Gamescope, DLL overrides, environment variables, launch scripts and profile import / export.
+  Confirmations use the app's own dialog (Cancel / Yes / Delete).
+- **Tags** (context menu → Tags): a comma-separated field plus the Backlog / Completed /
+  Multiplayer / Co-Op presets; they show up under Collections in the sidebar.
+- **Automatic cover** (context menu): SteamGridDB (with `STEAMGRIDDB_API_KEY`) or Steam.
+- **Epic updates**: on start, if legendary is installed, Epic games with an update get a badge on
+  their card and "Update" in the menu, with progress on the card.
+- **Sidebar sources**: Steam / Lutris rescan and add new games; Epic and GOG open the login window
+  (login page, code / address, Authenticate and Sync); a connected GOG account resyncs the library.
+- **.exe installer** (Add Game → Install .exe Setup): name, file (Browse also fills in the name)
+  and runner; when it's done the game is added with the prefix it created, and a cover is fetched.
+- **Emulator Manager** (Management, "Setup" next to Emulation, Add Game → Scan ROM folders): the ROM
+  folder, creating missing folders, emulators (Flatpak install, picking the executable manually),
+  systems (chosen emulator, RetroArch cores, BIOS import) and scanning ROMs into the library (ROMs
+  that disappeared are marked as not installed).
+- **Runner Manager**: installed runners (Proton / Wine, NexusDeck's own, the default), the default
+  runner (saved in the app settings), deleting NexusDeck's runners, and downloading GE-Proton from
+  GitHub with a progress banner.
+- **Dashboard**: play stats and disk usage.
+  - *Play Stats*: last 7 days / last 30 days / all time / sessions, the per-day chart for the chosen
+    range, "Most played (all time)", a donut chart of the top 5 games for the chosen range (hover a
+    game in the legend to highlight its slice and see its share), and the library by source.
+  - *Storage & Cleanup*: games, prefixes, runners, Steam shader cache and Steam compatdata, with
+    deletion of the ones nothing uses.
+- **Launcher Config**: General (Big Picture on start, minimise when a game starts, tray, speed limit,
+  GE-Proton notifications, Discord Rich Presence, library export / import), Performance (global
+  GameMode / MangoHud, shader pre-compilation), Paths (game, prefix and backup folders), Interface
+  (resource monitor, font, scale). The language in General applies immediately. Settings are saved
+  in the app settings, so both views stay in sync.
+- **Theme Centre**: the gallery (presets and saved themes, which you can customise or delete), the
+  Studio (live preview, name, contrast, colours with a colour wheel, background pattern and its
+  icons), and .json import / export (exports go to Downloads). The theme applies immediately and is
+  saved in the app settings, like custom themes. Pattern icons can be picked from every Lucide icon
+  (categories, search by name or tag) or typed into the 3 slots; the data is in `ui/lucide.txt`.
+- **Downloads** (bottom of the sidebar): progress, speed and ETA, pause / resume for Epic downloads
+  (the pause survives a restart), cancel, and the queue (Epic + GOG, one at a time, at most 3). For
+  an Epic game, Install first opens a window with the folder, the space needed / free and
+  legendary's check.
+- **Dependency assistant** (Wine, Winetricks, GameMode, MangoHud, legendary): shows on start if
+  something is missing (with "Don't show automatically on start") and from Launcher Config; installs
+  the ticked packages through the distribution's package manager or gives you the terminal command.
+- **Tux Runner**: 5 quick clicks on the logo open the mini-game (Space / Up arrow / click to jump);
+  the high score is kept in the app settings.
+- **GE-Proton card** (bottom-right): 15 s after start, at most once every 6 hours, it announces a new
+  release; "Skip this version" or Install (optionally making it the default runner and moving the
+  games that used the old default onto it). It can be turned off in Launcher Config.
+- **App update card** (bottom-right): when a newer `native-v*` release exists, "Install now" updates
+  the AppImage or the Windows installer in place and restarts NexusDeck (other installs get "View
+  release", which opens the release page), with a progress bar; "Install later" hides the card until
+  the next start. Updates can also be checked from Launcher Config and from the quick settings.
+- **On start**: GOG updates (after 10 s), the names of Steam games still called "Steam Game 123",
+  ProtonDB ratings, and GOG / Epic cloud save sync messages.
+- **Single instance and shortcuts**: `--launch <id>` starts the game; if NexusDeck is already
+  running, the second start only forwards the request (or brings the window to the front).
+- **Tray** (Linux, libayatana-appindicator): Open NexusDeck, Quick launch (the top 6 games by play
+  time), Quit; "Close to tray" and "Start in background" from Launcher Config are respected.
+- **Discord Rich Presence** (optional, Launcher Config → General): shows the game you're playing and
+  for how long on your Discord profile.
 
-## Big Picture (ca în aplicație)
+## Big Picture
 
-- **File**: Installed, Favorites, Steam, Epic, GOG, Emulation.
-  - Installed are rândurile Continue / Favorites / All games.
-  - Steam / Epic / GOG au două niveluri: jocurile instalate plus cardul „Not installed” (un
-    mozaic cu coperțile), iar în el jocurile neinstalate. B te întoarce.
-  - Emulation are întâi sistemele (PS2, SNES...), apoi jocurile sistemului ales.
-- **Eroul**: sursa sau sistemul și emulatorul, timpul de joc, ultima rulare, ProtonDB, runner-ul,
-  argumentele; butonul Play / Install / Open; fundalul estompat al jocului selectat.
-- **Opțiunile jocului (X)**: Play / Install / Stop, Favorite, Manage (Hide, Browse local files,
-  Last launch log, Uninstall, Remove from library), Properties, Cancel. Uninstall și Remove
-  cer a doua apăsare.
-- **Properties**: runner-ul Wine / Proton, GameMode, MangoHud, DXVK, VKD3D, Esync, Fsync, FSR,
-  BattlEye, Easy Anti-Cheat; pentru jocurile emulate emulatorul și core-ul RetroArch.
-- **Jurnalul ultimei lansări**, derulat cu D-pad-ul (LB / RB: o pagină).
-- **Bara de sus**: rețeaua, bateria dispozitivului (laptop / Steam Deck), bateria controller-ului,
-  ceasul.
-- **Căutarea (Y)**: tastatura virtuală (A scrie, X șterge, Y spațiu, B închide) sau tastatura
-  fizică; filtrează fila curentă după titlu, sursă și etichete. B pe bibliotecă șterge căutarea.
-- **Setările rapide (View / Select)**: volum, luminozitate, mut, lumină nocturnă, FPS,
-  MangoHud / GameMode global, sunete; Wi-Fi și Bluetooth; verificarea dependențelor și
-  reîncărcarea bibliotecii; temele; Sleep / Repornire / Oprire (repornirea și oprirea cer a doua
-  apăsare). Comutatoarele interfeței și tema se aplică doar cât rulează aplicația (setările
-  aplicației sunt doar citite).
-- **Instalarea Epic și GOG** din „Neinstalate” → Instalează, cu progresul pe card și pe buton;
-  din opțiuni (X) se poate anula. Folderul e „Folderul jocurilor” din setările aplicației, altfel
-  cel implicit. Steam se instalează prin clientul Steam.
-- Coperțile pot fi și fișiere locale (căi, `file://`, `asset://`) sau `data:`.
+- **Tabs**: Installed, Favorites, Steam, Epic, GOG, Emulation.
+  - Installed has the Continue / Favorites / All games rows.
+  - Steam / Epic / GOG have two levels: the installed games plus a "Not installed" card (a mosaic of
+    covers), and inside it the games that aren't installed. B goes back.
+  - Emulation shows the systems first (PS2, SNES…), then the games of the chosen system.
+- **Hero**: the source or the system and emulator, play time, last played, ProtonDB, runner,
+  arguments; the Play / Install / Open button; the blurred background of the selected game.
+- **Game options (X)**: Play / Install / Stop, Favorite, Manage (Hide, Browse local files, Last
+  launch log, Uninstall, Remove from library), Properties, Cancel. Uninstall and Remove need a second
+  press.
+- **Properties**: Wine / Proton runner, GameMode, MangoHud, DXVK, VKD3D, Esync, Fsync, FSR, BattlEye,
+  Easy Anti-Cheat; for emulated games, the emulator and RetroArch core.
+- **Last launch log**, scrolled with the D-pad (LB / RB: one page).
+- **Top bar**: network, the device battery (laptop / Steam Deck), the controller battery, the clock.
+- **Search (Y)**: the on-screen keyboard (A types, X deletes, Y adds a space, B closes) or a
+  physical keyboard; filters the current tab by title, source and tags. B on the library clears the
+  search.
+- **Quick settings (View / Select)**: volume, brightness, mute, night light, FPS, global MangoHud /
+  GameMode, sounds; Wi-Fi and Bluetooth; dependency check and library reload; themes; Sleep /
+  Restart / Shut down (restart and shut down need a second press). Interface toggles and the theme
+  apply only while the app runs (the app settings are only read).
+- **Epic and GOG installs** from "Not installed" → Install, with progress on the card and the
+  button; they can be cancelled from the options (X). The folder is "Games folder" from the app
+  settings, otherwise the default. Steam games install through the Steam client.
+- Covers can also be local files (paths, `file://`, `asset://`) or `data:` URLs.
 
-## Comenzi
+## Controls
 
-| Tastatură | Controller | |
+| Keyboard | Controller | |
 |---|---|---|
-| Săgeți | D-pad, stick stâng | navigare (ține apăsat pentru repetare) |
-| Enter / Space | A | pornește jocul, intră în sistem / „Not installed”, alege în meniuri |
-| A | X | opțiunile jocului |
-| Q / E | LB / RB | fila anterioară / următoare |
-| Esc / Backspace | B | înapoi; din bibliotecă, înapoi la desktop |
-| S sau / | Y | căutare (tastatura fizică scrie direct) |
-| W | View / Select | setări rapide (LB / RB sau stânga / dreapta: fila) |
-| | Start | înapoi la desktop |
+| Arrows | D-pad, left stick | navigate (hold to repeat) |
+| Enter / Space | A | launch the game, enter a system / "Not installed", choose in menus |
+| A | X | game options |
+| Q / E | LB / RB | previous / next tab |
+| Esc / Backspace | B | back; from the library, back to the desktop |
+| S or / | Y | search (a physical keyboard types directly) |
+| W | View / Select | quick settings (LB / RB or left / right: tab) |
+| | Start | back to the desktop |
 
-Glifele de jos arată tastele sau butoanele controller-ului, după ultimul dispozitiv folosit.
-Mouse-ul merge și el: un click selectează cardul, al doilea îl pornește.
-Cât rulează un joc, fereastra se minimizează și revine când jocul se închide.
+The glyphs at the bottom show the keys or controller buttons of the last device you used. The mouse
+works too: one click selects a card, a second click launches it. While a game runs, the window
+minimises and comes back when the game closes.
 
-## Ce urmărim
+## Size
 
-- **Dimensiunea**: binarul release are ~22 MB (cu fonturile și traducerile incluse), față de
-  AppImage-ul aplicației Tauri, cu WebKitGTK (comparația e pe site, secțiunea NexusDeck 2).
+The release binary is ~22 MB (fonts and translations included), compared with the Tauri app's
+AppImage with WebKitGTK (the comparison is on the website, in the NexusDeck 2 section).
 
-Artwork-ul se descarcă de pe CDN-ul Steam și se ține în `~/.cache/nexusdeck-bp-proto`.
+Artwork is downloaded from Steam's CDN and cached in `~/.cache/nexusdeck-bp-proto`.
