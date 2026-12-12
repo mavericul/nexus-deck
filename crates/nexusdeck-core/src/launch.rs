@@ -1847,7 +1847,7 @@ pub fn kill_pids(pids: &[u32]) {
 }
 
 #[cfg(not(target_os = "windows"))]
-/// Stub-ul EpicGamesLauncher.exe al NexusDeck (sursa: src-tauri/stub/egl_stub.c). Jocurile Rockstar
+/// Stub-ul EpicGamesLauncher.exe al NexusDeck (sursa e pe branch-ul tauri-legacy: src-tauri/stub/egl_stub.c). Jocurile Rockstar
 /// de pe Epic verifică faptul că au fost pornite de un proces numit EpicGamesLauncher.exe; stub-ul
 /// doar pornește jocul și așteaptă (aceeași abordare ca Heroic). Înlocuiește instalarea
 /// Epic Games Launcher-ului real în prefix.

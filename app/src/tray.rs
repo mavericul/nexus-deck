@@ -1,4 +1,4 @@
-// Iconița din tray, ca în aplicație (create_tray din src-tauri): Deschide NexusDeck, Lansare rapidă
+// Iconița din tray, ca în vechea aplicație Tauri: Deschide NexusDeck, Lansare rapidă
 // (primele 6 jocuri instalate după timpul de joc) și Ieșire. Cu „Închide în tray” fereastra doar se
 // ascunde; cu „Pornește în fundal” nici nu apare la pornire. Pe Linux, prin libayatana-appindicator
 // (aceeași ca aplicația), pe un fir GTK separat.

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -47,6 +47,10 @@ const META_ENTRY: &str = ".nexusdeck_meta.json";
 
 /// Plafon pentru dimensiunea necomprimată a unui backup (protecție împotriva unui save_path greșit).
 const MAX_BACKUP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Limitele la restaurare: totalul dezarhivat, numărul de intrări și metadatele interne
+const MAX_RESTORE_BYTES: u64 = MAX_BACKUP_BYTES;
+const MAX_RESTORE_ENTRIES: usize = 100_000;
+const MAX_META_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Foldere direct din home care nu pot fi folderul de salvări al unui singur joc.
 const UNSAFE_HOME_CHILDREN: &[&str] = &[
@@ -163,7 +167,12 @@ fn read_manifest(backup_dir: &Path) -> BackupManifest {
         Err(_) => return rebuild_manifest_from_disk(backup_dir),
     };
     match serde_json::from_str::<BackupManifest>(&raw) {
-        Ok(m) => m,
+        Ok(mut m) => {
+            // Manifestul poate veni dintr-un folder de backup importat: un nume de fișier cu
+            // separatori sau `..` ar face ca ștergerea/restaurarea să atingă fișiere din afara lui.
+            m.entries.retain(|e| is_plain_file_name(&e.filename));
+            m
+        }
         Err(_) => {
             // Înainte: manifest corupt => listă goală, iar următorul backup rescria manifestul
             // doar cu el însuși. Toate backup-urile vechi dispăreau din aplicație (zip-urile rămâneau
@@ -172,6 +181,11 @@ fn read_manifest(backup_dir: &Path) -> BackupManifest {
             rebuild_manifest_from_disk(backup_dir)
         }
     }
+}
+
+/// Doar un nume simplu de fișier (fără separatori, `..`, litere de unitate)
+fn is_plain_file_name(name: &str) -> bool {
+    crate::fsutil::safe_relative_path(name).is_some_and(|p| p.components().count() == 1)
 }
 
 /// Lista de backup-uri refăcută din fișierele `bkp_*.zip` din folder (eticheta se pierde,
@@ -498,26 +512,31 @@ fn restore_backup_internal(
     let file = File::open(&zip_path).map_err(io_err)?;
     let mut archive = ZipArchive::new(file).map_err(io_err)?;
 
+    // Căile relative validate (ambele tipuri de separator, fără `..`, fără căi absolute sau
+    // litere de unitate) și dimensiunea totală dezarhivată, verificată înainte de orice scriere.
+    if archive.len() > MAX_RESTORE_ENTRIES {
+        return Err("ERR_BACKUP_TOO_LARGE".to_string());
+    }
     let mut plan: Vec<(usize, PathBuf, bool, String)> = Vec::with_capacity(archive.len());
+    let mut declared_total: u64 = 0;
     for i in 0..archive.len() {
         let zip_file = archive.by_index(i).map_err(io_err)?;
         if zip_file.name() == META_ENTRY {
             continue; // intrare internă, nu face parte din salvările jocului
         }
-        let enclosed = zip_file
-            .enclosed_name()
-            .ok_or_else(|| "ERR_INVALID_ARCHIVE".to_string())?;
-
-        if enclosed.components().any(|c| {
-            matches!(
-                c,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        }) {
+        let is_dir = zip_file.is_dir();
+        if zip_file.enclosed_name().is_none() {
             return Err("ERR_INVALID_ARCHIVE".to_string());
         }
-
-        plan.push((i, target_dir.join(&enclosed), zip_file.is_dir(), zip_file.name().to_string()));
+        let name = zip_file.name().to_string();
+        let raw = if is_dir { name.trim_end_matches(['/', '\\']) } else { name.as_str() };
+        let rel = crate::fsutil::safe_relative_path(raw)
+            .ok_or_else(|| "ERR_INVALID_ARCHIVE".to_string())?;
+        declared_total = declared_total
+            .checked_add(zip_file.size())
+            .filter(|t| *t <= MAX_RESTORE_BYTES)
+            .ok_or_else(|| "ERR_BACKUP_TOO_LARGE".to_string())?;
+        plan.push((i, rel, is_dir, name));
     }
 
     fs::create_dir_all(&target_dir).map_err(io_err)?;
@@ -539,48 +558,67 @@ fn restore_backup_internal(
     // Datele de modificare originale (lipsesc la backup-urile mai vechi: atunci nu se restabilește nimic)
     let mtimes: HashMap<String, u64> = match archive.by_name(META_ENTRY) {
         Ok(mut meta_file) => {
+            // Limită separată: metadatele sunt doar datele de modificare, nu au de ce să fie mari
             let mut buf = Vec::new();
-            match meta_file.read_to_end(&mut buf) {
-                Ok(_) => serde_json::from_slice(&buf).unwrap_or_default(),
-                Err(_) => HashMap::new(),
+            match (&mut meta_file).take(MAX_META_BYTES + 1).read_to_end(&mut buf) {
+                Ok(n) if n as u64 <= MAX_META_BYTES => serde_json::from_slice(&buf).unwrap_or_default(),
+                _ => HashMap::new(),
             }
         }
         Err(_) => HashMap::new(),
     };
 
-    // Pasul 3: extragere
-    for (index, out_path, is_dir, name) in plan {
+    // Pasul 3: extragere. Folderele se creează fără să urmeze link-uri existente, iar totalul
+    // scris e limitat din nou în timpul scrierii (dimensiunile declarate în zip pot minți).
+    let mut remaining = MAX_RESTORE_BYTES;
+    for (index, rel, is_dir, name) in plan {
         let mut zip_file = archive.by_index(index).map_err(io_err)?;
         if is_dir {
-            fs::create_dir_all(&out_path).map_err(io_err)?;
-        } else {
-            if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent).map_err(io_err)?;
+            crate::fsutil::create_dirs_no_follow(&target_dir, &rel)?;
+            continue;
+        }
+        let parent = crate::fsutil::create_dirs_no_follow(
+            &target_dir,
+            rel.parent().unwrap_or_else(|| Path::new("")),
+        )?;
+        let file_name = rel
+            .file_name()
+            .ok_or_else(|| "ERR_INVALID_ARCHIVE".to_string())?
+            .to_string_lossy()
+            .to_string();
+        let out_path = parent.join(&file_name);
+        // Scriem lângă fișierul final și redenumim la sfârșit:
+        //  - un disc plin / o eroare la jumătate nu mai lasă o salvare trunchiată (coruptă);
+        //  - dacă în folder există un symlink cu același nume, rename îl înlocuiește, în loc ca
+        //    scrierea să-l urmeze și să suprascrie un fișier din afara folderului de salvări.
+        let tmp_path = parent.join(format!(".{}.nexusdeck-tmp", file_name));
+        // Un fișier temporar rămas (sau un link pus în locul lui) e șters, apoi creat exclusiv
+        if fs::symlink_metadata(&tmp_path).is_ok() {
+            fs::remove_file(&tmp_path).map_err(io_err)?;
+        }
+        let write_result = (|| -> Result<(), String> {
+            let mut out_file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp_path)
+                .map_err(io_err)?;
+            let written = std::io::copy(&mut (&mut zip_file).take(remaining + 1), &mut out_file)
+                .map_err(io_err)?;
+            if written > remaining {
+                return Err("ERR_BACKUP_TOO_LARGE".to_string());
             }
-            // Scriem lângă fișierul final și redenumim la sfârșit:
-            //  - un disc plin / o eroare la jumătate nu mai lasă o salvare trunchiată (coruptă);
-            //  - dacă în folder există un symlink cu același nume, rename îl înlocuiește, în loc ca
-            //    File::create să-l urmeze și să suprascrie un fișier din afara folderului de salvări.
-            let file_name = out_path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let tmp_path = out_path.with_file_name(format!(".{}.nexusdeck-tmp", file_name));
-            let write_result = (|| -> Result<(), String> {
-                let mut out_file = File::create(&tmp_path).map_err(io_err)?;
-                std::io::copy(&mut zip_file, &mut out_file).map_err(io_err)?;
-                out_file.sync_all().map_err(io_err)?;
-                // Altfel toate fișierele ar căpăta data restaurării, iar un joc care alege
-                // "cea mai recentă salvare" după dată ar putea alege greșit.
-                if let Some(secs) = mtimes.get(&name) {
-                    let _ = out_file.set_modified(UNIX_EPOCH + Duration::from_secs(*secs));
-                }
-                Ok(())
-            })();
-            if let Err(e) = write_result.and_then(|_| fs::rename(&tmp_path, &out_path).map_err(io_err)) {
-                let _ = fs::remove_file(&tmp_path);
-                return Err(e);
+            remaining -= written;
+            out_file.sync_all().map_err(io_err)?;
+            // Altfel toate fișierele ar căpăta data restaurării, iar un joc care alege
+            // "cea mai recentă salvare" după dată ar putea alege greșit.
+            if let Some(secs) = mtimes.get(&name) {
+                let _ = out_file.set_modified(UNIX_EPOCH + Duration::from_secs(*secs));
             }
+            Ok(())
+        })();
+        if let Err(e) = write_result.and_then(|_| fs::rename(&tmp_path, &out_path).map_err(io_err)) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
         }
     }
 
@@ -1215,6 +1253,26 @@ mod tests {
         assert_eq!(fs::read(&outside).unwrap(), b"must stay intact");
         // nu rămân fișiere temporare
         assert!(fs::read_dir(&saves).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("nexusdeck-tmp")));
+
+        // Un folder-părinte devenit symlink spre exterior: restaurarea refuză, exteriorul rămâne neatins
+        fs::create_dir_all(saves.join("sub")).unwrap();
+        fs::write(saves.join("sub/slot2.sav"), b"nested").unwrap();
+        let nested = create_backup_internal("game_rt", saves.to_str().unwrap(), None).unwrap();
+        let outside_dir = root.join("outside_dir");
+        fs::create_dir_all(&outside_dir).unwrap();
+        fs::remove_dir_all(saves.join("sub")).unwrap();
+        std::os::unix::fs::symlink(&outside_dir, saves.join("sub")).unwrap();
+        let err = restore_backup_internal("game_rt", &nested.id, saves.to_str().unwrap()).unwrap_err();
+        assert_eq!(err, "ERR_UNSAFE_PATH");
+        assert_eq!(fs::read_dir(&outside_dir).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn manifest_drops_entries_with_unsafe_file_names() {
+        assert!(is_plain_file_name("bkp_1_0.zip"));
+        for bad in ["../x.zip", "..\\x.zip", "a/b.zip", "C:x.zip", "", ".."] {
+            assert!(!is_plain_file_name(bad), "{bad:?}");
+        }
     }
 }

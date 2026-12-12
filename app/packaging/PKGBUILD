@@ -5,7 +5,7 @@
 # pacman să o vadă mai veche decât 2.0.0.
 
 pkgname=nexusdeck
-_ver=2.1.2
+_ver=2.1.5
 pkgver=${_ver//-/}
 pkgrel=1
 pkgdesc="Native game launcher for Linux: Steam, Epic, GOG, Proton/Wine and emulators, with Big Picture"

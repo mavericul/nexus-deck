@@ -148,9 +148,12 @@ pub fn resolve_location(location: &str, game: &CloudGame) -> Option<PathBuf> {
         };
         (base, rest)
     };
-    let rest = rest.trim_start_matches('/');
-    // Fără ieșiri din folder (`..`)
-    if rest.split('/').any(|p| p == "..") {
+    let rest = rest.trim_start_matches(['/', '\\']);
+    // Fără ieșiri din folder (`..`, cu oricare separator) și fără căi absolute/litere de unitate,
+    // care la `join` ar înlocui complet folderul de bază
+    if rest.contains(':')
+        || rest.split(['/', '\\']).any(|p| p.starts_with("..") && p.trim_matches(['.', ' ']).is_empty())
+    {
         return None;
     }
     Some(if rest.is_empty() { base } else { base.join(rest) })
@@ -298,10 +301,11 @@ async fn sync_inner(client: &reqwest::Client, game: &CloudGame, upload: bool) ->
         } else {
             let prefix = format!("{}/", name);
             for (key, r) in remote.iter().filter(|(k, _)| k.starts_with(&prefix)) {
-                let rel = &key[prefix.len()..];
-                if rel.is_empty() || rel.split('/').any(|p| p == ".." || p.is_empty()) {
+                // Numele vin de la server: validate la fel pe Linux și Windows (și `\\` e separator
+                // acolo), ca o intrare de tipul `..\\..\\x` să nu poată ieși din folderul de salvări
+                let Some(rel) = crate::fsutil::safe_relative_path(&key[prefix.len()..]) else {
                     continue;
-                }
+                };
                 let newer = match local.get(key) {
                     Some(l) => l.hash != r.hash && r.modified > l.modified,
                     None => true,
@@ -319,13 +323,29 @@ async fn sync_inner(client: &reqwest::Client, game: &CloudGame, upload: bool) ->
                     return Err(format!("descărcarea {} a eșuat (HTTP {})", key, resp.status()));
                 }
                 let data = resp.bytes().await.map_err(|e| e.to_string())?;
-                let dest = dir.join(rel);
-                if let Some(parent) = dest.parent() {
-                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                // Scriere atomică: un fișier temporar mutat peste salvare doar când e complet
+                // Folderele intermediare se creează fără să urmeze link-uri deja existente
+                fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let parent = crate::fsutil::create_dirs_no_follow(
+                    &dir,
+                    rel.parent().unwrap_or_else(|| Path::new("")),
+                )?;
+                let Some(file_name) = rel.file_name() else { continue };
+                let dest = parent.join(file_name);
+                // Scriere atomică: un fișier temporar mutat peste salvare doar când e complet.
+                // Temporarul e creat exclusiv (un link rămas în locul lui e șters, nu urmat).
                 let tmp = dest.with_extension("nexusdeck-tmp");
-                fs::write(&tmp, &data).map_err(|e| e.to_string())?;
+                if fs::symlink_metadata(&tmp).is_ok() {
+                    fs::remove_file(&tmp).map_err(|e| e.to_string())?;
+                }
+                {
+                    use std::io::Write;
+                    let mut f = fs::File::options()
+                        .write(true)
+                        .create_new(true)
+                        .open(&tmp)
+                        .map_err(|e| e.to_string())?;
+                    f.write_all(&data).map_err(|e| e.to_string())?;
+                }
                 fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
                 if r.modified > 0 {
                     if let Ok(f) = fs::File::options().write(true).open(&dest) {

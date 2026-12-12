@@ -232,6 +232,8 @@ pub(super) fn backup_error(e: &str) -> String {
         "ERR_INVALID_ARCHIVE" => "backup_err_invalid_archive",
         "ERR_SAVE_DIR_UNSAFE" => "backup_err_unsafe_dir",
         "ERR_SAVE_DIR_TOO_LARGE" => "backup_err_too_large",
+        "ERR_UNSAFE_PATH" => "backup_err_unsafe_link",
+        "ERR_BACKUP_TOO_LARGE" => "backup_err_archive_too_large",
         _ => return format!("{} ({e})", t("backup_err_generic")),
     };
     t(key)
