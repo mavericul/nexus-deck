@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="NexusDeck: one open source launcher for Steam, Epic, GOG, Lutris and emulators, on Linux and Windows. Your data stays on your device.">
+<meta property="og:title" content="NexusDeck">
+<meta property="og:description" content="All your games. One launcher. Free and open source, for Linux and Windows.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://mavericul.github.io/nexus-deck/shots/library.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>NexusDeck — All your games. One launcher.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#080b17; --surface:#0f1426; --surface-2:#161c33; --line:#232b4a;
+  --fg:#eef1fb; --muted:#9aa3c2; --faint:#6b7496;
+  --indigo:#6366f1; --indigo-soft:#a5b4fc; --cyan:#22d3ee; --purple:#a855f7;
+  --ok:#34d399; --focus:#fbbf24;
+  --display:"Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --body:"Manrope", system-ui, -apple-system, sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:6px}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+h1,h2,h3{font-family:var(--display);letter-spacing:.01em;line-height:1.1;margin:0}
+h2{font-size:clamp(28px,4vw,40px);font-weight:700}
+p{margin:0}
+.eyebrow{font:500 12px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--cyan);margin-bottom:14px}
+.lead{color:var(--muted);font-size:17px;max-width:46ch}
+
+/* brand */
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
+.brand svg{width:36px;height:36px;flex:none;filter:drop-shadow(0 4px 14px rgba(99,102,241,.45))}
+.word{font:700 21px/1 var(--display);letter-spacing:.06em}
+.word .n{background:linear-gradient(90deg,#fff,#cbd5e1 55%,#a5b4fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.word .d{color:var(--cyan)}
+
+/* top bar */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:rgba(8,11,23,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:24px;height:64px}
+.top nav{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
+.top nav a{text-decoration:none}
+.top nav a:hover{color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:12px;font:600 15px/1 var(--display);letter-spacing:.03em;text-decoration:none;border:1px solid transparent;white-space:nowrap}
+.btn-primary{background:linear-gradient(135deg,var(--purple),var(--indigo));color:#fff;box-shadow:0 8px 28px -8px rgba(124,58,237,.7)}
+.btn-primary:hover{filter:brightness(1.1)}
+.btn-ghost{border-color:var(--line);background:var(--surface);color:var(--fg)}
+.btn-ghost:hover{border-color:var(--indigo)}
+.top .btn{padding:9px 16px;font-size:14px}
+@media (max-width:760px){.top nav{display:none}.top .btn{margin-left:auto}}
+
+/* screenshot frame */
+.shot{border-radius:16px;border:1px solid var(--line);background:var(--surface);padding:6px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.02) inset;min-width:0}
+.shot img{display:block;width:100%;height:auto;border-radius:11px;aspect-ratio:16/10;object-fit:cover;background:var(--surface-2)}
+
+/* hero */
+.hero{position:relative;padding-block:72px 40px;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:-200px -10% auto;height:640px;background:radial-gradient(60% 60% at 30% 40%,rgba(168,85,247,.22),transparent 70%),radial-gradient(50% 50% at 75% 30%,rgba(34,211,238,.14),transparent 70%);pointer-events:none}
+.hero .wrap{position:relative}
+.hero h1{font-size:clamp(40px,7vw,76px);font-weight:700;max-width:14ch}
+.hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--purple),var(--indigo) 45%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .lead{margin-top:20px;font-size:19px;max-width:52ch}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.meta{margin-top:18px;font:13px var(--mono);color:var(--faint)}
+.hero .shot{margin-top:56px}
+
+/* feature sections */
+section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top,0px))}
+.feat{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:center}
+.feat.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.feat.flip .text{order:2}
+.feat .text p+p{margin-top:14px}
+.points{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:10px}
+.points li{display:flex;gap:12px;color:var(--muted);font-size:15px}
+.points li::before{content:"";flex:none;width:6px;height:6px;margin-top:9px;border-radius:2px;background:var(--cyan);transform:rotate(45deg)}
+.points b{color:var(--fg);font-weight:600}
+@media (max-width:900px){.feat,.feat.flip{grid-template-columns:minmax(0,1fr);gap:32px}.feat.flip .text{order:0}}
+
+.sources{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.src{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:600 13px var(--display);letter-spacing:.04em}
+.src i{width:8px;height:8px;border-radius:50%}
+
+.systems{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.sys{padding:16px 4px;border:1px solid var(--line);background:var(--surface);border-radius:10px;text-align:center;font:600 13px var(--display);letter-spacing:.06em;color:var(--muted)}
+.combo{display:grid;gap:14px;margin-top:16px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:14px;color:var(--muted)}
+.combo-row{display:flex;align-items:center;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
+.combo .plus{color:var(--faint);font:500 13px var(--mono)}
+.combo .hint{white-space:nowrap;font:12px var(--mono);color:var(--faint)}
+.key{font:600 12px var(--mono);padding:5px 9px;border-radius:7px;background:var(--surface-2);border:1px solid var(--line);color:var(--fg)}
+.meter{flex:1;min-width:40px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--indigo),var(--cyan));animation:hold 2.4s ease-in-out infinite}
+@keyframes hold{0%{width:0}70%,100%{width:100%}}
+@media (max-width:520px){.systems{grid-template-columns:repeat(3,minmax(0,1fr))}.combo-row{flex-wrap:wrap}.combo .hint{flex-basis:100%}}
+
+/* tab switchers (dashboard + themes) */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.tab{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--muted);padding:8px 14px;border-radius:10px;font:600 13px var(--display);letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.tab:hover{color:var(--fg)}
+.tab[aria-selected="true"]{color:var(--fg);border-color:var(--indigo);background:rgba(99,102,241,.14)}
+.dots{display:inline-flex;gap:3px}
+.dots i{width:8px;height:8px;border-radius:50%}
+
+.wide-head{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:48px;align-items:end;margin-bottom:36px}
+.wide-head .points{margin:0}
+@media (max-width:900px){.wide-head{grid-template-columns:minmax(0,1fr);gap:20px}}
+.shot.wide img{aspect-ratio:16/9}
+/* theme showcase */
+.themes{position:relative;background:linear-gradient(180deg,transparent,rgba(99,102,241,.06) 30%,rgba(99,102,241,.06) 70%,transparent)}
+.themes-head{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:48px;align-items:end;margin-bottom:36px}
+@media (max-width:900px){.themes-head{grid-template-columns:minmax(0,1fr);gap:20px}}
+.track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;gap:16px;scrollbar-width:none;border-radius:16px;min-width:0}
+.track::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:center;min-width:0}
+.slide figcaption{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:14px;color:var(--muted)}
+.slide figcaption b{color:var(--fg);font:600 15px var(--display);letter-spacing:.03em}
+.slide{margin:0}
+.carousel-nav{display:flex;align-items:center;gap:8px;margin-left:auto}
+.arrow{appearance:none;width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer;display:grid;place-items:center}
+.arrow:hover{border-color:var(--indigo)}
+.arrow svg{width:18px;height:18px}
+.bar{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.bar .tabs{margin-bottom:16px;flex:1;min-width:0}
+.engine{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:40px}
+.engine div{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.engine h3{font-size:16px;margin-bottom:6px}
+.engine p{font-size:14px;color:var(--muted)}
+@media (max-width:900px){.engine{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.engine{grid-template-columns:minmax(0,1fr)}}
+.studio{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px;align-items:center;margin-top:56px}
+@media (max-width:900px){.studio{grid-template-columns:minmax(0,1fr)}}
+
+.shot.natural img{aspect-ratio:auto}
+.shot.portrait{max-width:520px;margin-inline:auto;width:100%}
+.studio.flip{grid-template-columns:minmax(0,6fr) minmax(0,5fr)}
+@media (max-width:900px){.studio.flip{grid-template-columns:minmax(0,1fr)}}
+.studio.flip .shot.portrait{max-width:480px}
+/* lightbox */
+.shot img{cursor:zoom-in;transition:transform .2s ease}
+.shot:hover img{transform:scale(1.01)}
+.zoom-hint{position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;background:rgba(8,11,23,.78);border:1px solid var(--line);font:500 12px var(--mono);color:var(--fg);opacity:0;transition:opacity .2s;pointer-events:none}
+.zoom-hint svg{width:14px;height:14px}
+.shot{position:relative}
+.shot:hover .zoom-hint,.shot:focus-within .zoom-hint{opacity:1}
+@media (hover:none){.zoom-hint{opacity:1}}
+.lightbox{border:0;padding:0;margin:0;background:transparent;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;color:var(--fg)}
+.lightbox::backdrop{background:rgba(4,6,14,.94)}
+.lb-inner{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;cursor:zoom-out;
+  padding:max(56px, calc(env(safe-area-inset-top,0px) + 56px)) max(16px, env(safe-area-inset-right,0px)) max(20px, env(safe-area-inset-bottom,0px)) max(16px, env(safe-area-inset-left,0px))}
+.lb-inner img{display:block;max-width:100%;max-height:calc(100% - 40px);width:auto;height:auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);box-shadow:0 30px 90px -20px rgba(0,0,0,.9)}
+.lb-cap{font-size:14px;color:var(--muted);text-align:center;max-width:80ch}
+.lb-close{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);right:max(12px, env(safe-area-inset-right,0px));width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer;display:grid;place-items:center}
+.lb-close svg{width:18px;height:18px}
+.lb-close:hover{border-color:var(--indigo)}
+
+/* NexusDeck 2: comparația cu 1.7 */
+.v2{border-top:1px solid var(--line);background:radial-gradient(70% 60% at 85% 0%,rgba(34,211,238,.08),transparent 70%)}
+.v2-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:start}
+@media (max-width:900px){.v2-grid{grid-template-columns:minmax(0,1fr);gap:32px}}
+.cmp{padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:18px;font:500 12px var(--mono);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{width:14px;height:8px;border-radius:2px}
+.metric+.metric{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.metric-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+.metric-head h3{font-size:16px}
+.gain{font:600 13px var(--mono);color:var(--ok);white-space:nowrap}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) 76px;gap:10px;align-items:center}
+.row+.row{margin-top:6px}
+.row .who{font:500 12px var(--mono);color:var(--faint)}
+.track-bar{height:14px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.track-bar i{display:block;height:100%;border-radius:4px}
+.old i{background:#4b5374}
+.new i{background:linear-gradient(90deg,var(--indigo),var(--cyan))}
+.row .val{font:500 13px var(--mono);text-align:right;color:var(--muted)}
+.row.new .val{color:var(--fg)}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.facts span{font:12px var(--mono);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.facts b{color:var(--fg);font-weight:500}
+.method{margin-top:16px;font-size:13px;color:var(--faint);line-height:1.55}
+.upgrade{margin-top:28px;padding:18px 20px;border-radius:14px;border:1px solid rgba(99,102,241,.45);background:rgba(99,102,241,.08)}
+.upgrade h3{font-size:16px;margin-bottom:6px}
+.upgrade p{font-size:14px;color:var(--muted)}
+
+/* privacy */
+.privacy{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surface)}
+.priv-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px}
+@media (max-width:900px){.priv-grid{grid-template-columns:minmax(0,1fr);gap:32px}}
+.promises{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:620px){.promises{grid-template-columns:minmax(0,1fr)}}
+.promise{padding:20px;border-radius:14px;border:1px solid var(--line);background:var(--bg)}
+.promise svg{width:22px;height:22px;color:var(--cyan);margin-bottom:12px}
+.promise h3{font-size:17px;margin-bottom:6px}
+.promise p{font-size:14px;color:var(--muted)}
+.tree{margin-top:28px;padding:18px 20px;border-radius:14px;border:1px solid var(--line);background:var(--bg);font:13px/1.9 var(--mono);color:var(--muted);overflow-x:auto;white-space:pre}
+.tree b{color:var(--fg);font-weight:500}
+.tree span{color:var(--faint)}
+.hosts{margin-top:28px}
+.hosts h3{font-size:15px;margin-bottom:10px;color:var(--muted);font-weight:600}
+.host-list{display:flex;flex-wrap:wrap;gap:6px}
+.host-list span{font:12px var(--mono);padding:5px 9px;border-radius:7px;border:1px solid var(--line);color:var(--muted);background:var(--bg)}
+.host-list span.none{border-color:rgba(52,211,153,.4);color:var(--ok)}
+.priv-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+
+/* faq */
+.faq-grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:56px;align-items:start}
+@media (max-width:900px){.faq-grid{grid-template-columns:minmax(0,1fr);gap:28px}}
+.faq-grid .lead a{color:var(--indigo-soft)}
+.faq{display:grid;gap:10px}
+.faq details{border:1px solid var(--line);border-radius:14px;background:var(--surface);transition:border-color .2s}
+.faq details[open]{border-color:rgba(99,102,241,.55)}
+.faq summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:16px;padding:16px 20px;font:600 16px/1.35 var(--display);letter-spacing:.01em}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";flex:none;margin-left:auto;width:10px;height:10px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-3px) rotate(45deg);transition:transform .2s}
+.faq details[open] summary::after{transform:translateY(2px) rotate(-135deg);border-color:var(--cyan)}
+.faq summary:hover{color:#fff}
+.faq .a{padding:0 20px 18px;color:var(--muted);font-size:15px}
+.faq .a p+p{margin-top:10px}
+.faq .a b{color:var(--fg);font-weight:600}
+.faq .a a{color:var(--indigo-soft)}
+.faq code{font:13px var(--mono);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+@media (prefers-reduced-motion:reduce){.faq summary::after{transition:none}}
+
+/* final */
+.final{text-align:center;padding-block:96px}
+.final .logo-big{width:84px;height:84px;margin:0 auto 26px;filter:drop-shadow(0 12px 40px rgba(99,102,241,.55))}
+.final h2{font-size:clamp(32px,5vw,52px)}
+.final .lead{margin:14px auto 0}
+.final .ctas{justify-content:center}
+footer{border-top:1px solid var(--line);padding-block:28px;color:var(--faint);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+footer .brand svg{width:26px;height:26px}
+footer .word{font-size:16px}
+@media (prefers-reduced-motion:reduce){.meter i{animation:none;width:70%}.track{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="nexus-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a855f7"/><stop offset="50%" stop-color="#4f46e5"/><stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+    <symbol id="logo" viewBox="0 0 100 100">
+      <rect width="100" height="100" rx="24" ry="24" fill="url(#nexus-grad)"/>
+      <path d="M26,38 C26,32.4 31,28 37,28 L63,28 C69,28 74,32.4 74,38 L74,54 C74,59.6 71.5,68 64,68 C59,68 56.5,60 50,60 C43.5,60 41,68 36,68 C28.5,68 26,59.6 26,54 Z" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M37,45 L45,45 M41,41 L41,49" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>
+      <circle cx="59" cy="41" r="3" fill="#fff"/><circle cx="65" cy="47" r="3" fill="#fff"/>
+      <circle cx="59" cy="47" r="2.2" fill="#fff"/><circle cx="65" cy="41" r="2.2" fill="#fff"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="NexusDeck home"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></a>
+    <nav aria-label="Sections">
+      <a href="#native">What's new</a><a href="#library">Library</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div class="eyebrow">NexusDeck 2.1.5 · Linux &amp; Windows · Native</div>
+      <h1>All your games. <em>One launcher.</em></h1>
+      <p class="lead">Steam, Epic, GOG, Lutris and your retro collection in one library, with Proton tuned per game, a couch mode for the TV and saves you can always roll back.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 2.1.5</a>
+        <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">View source on GitHub</a>
+      </div>
+      <p class="meta">Free and open source · MIT licensed · No account needed</p>
+      <div class="shot"><img src="shots/library.jpg" alt="NexusDeck library: a Continue playing row with four recent games above a grid of installed games from Steam, Epic and GOG with ProtonDB ratings and playtime" width="2160" height="1350"></div>
+    </div>
+  </section>
+
+  <section id="native" class="v2">
+    <div class="wrap v2-grid">
+      <div class="text">
+        <div class="eyebrow">New in 2.0</div>
+        <h2>Rebuilt native. Same NexusDeck.</h2>
+        <p class="lead" style="margin-top:16px">NexusDeck 2.0 drops the web view. The interface is drawn straight on your GPU by Rust and Slint, on top of the same core that finds, installs and launches your games. Everything from 1.7 is still here: the library, Big Picture, themes, per-game settings, playtime.</p>
+        <ul class="points">
+          <li><span><b>Smaller</b>: one 24 MB AppImage, no WebKitGTK inside</span></li>
+          <li><span><b>Lighter</b>: one process instead of three, less than half the memory</span></li>
+          <li><span><b>Smooth</b> animations at your monitor's refresh rate</span></li>
+          <li><span><b>Windows</b> gets an installer with a Start Menu entry and in-app updates</span></li>
+        </ul>
+        <div class="upgrade">
+          <h3>Coming from 1.7?</h3>
+          <p>Download 2.0 once; 1.7 doesn't update itself to it. On the first start, 2.0 picks up your library and playtime by itself, and on Linux your themes and settings too. 1.7 keeps working until you remove it.</p>
+        </div>
+      </div>
+      <div class="cmp" role="group" aria-label="NexusDeck 1.7 compared with 2.0">
+        <div class="legend" aria-hidden="true"><span><i style="background:#4b5374"></i>1.7 · Tauri + WebKitGTK</span><span><i style="background:linear-gradient(90deg,var(--indigo),var(--cyan))"></i>2.0 · native Slint</span></div>
+
+        <div class="metric">
+          <div class="metric-head"><h3>Download</h3><span class="gain">4.6× smaller</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">108.3 MB</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:21.8%"></i></span><span class="val">23.6 MB</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-head"><h3>Space on disk</h3><span class="gain">5.1× smaller</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">313.8 MB</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:19.7%"></i></span><span class="val">61.7 MB</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-head"><h3>Memory, library open</h3><span class="gain">2.6× less</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">557 MB</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:37.9%"></i></span><span class="val">211 MB</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-head"><h3>Start, until the library is on screen</h3><span class="gain">1.9× faster</span></div>
+          <div class="row old"><span class="who">1.7</span><span class="track-bar"><i style="width:100%"></i></span><span class="val">0.91 s</span></div>
+          <div class="row new"><span class="who">2.0</span><span class="track-bar"><i style="width:52.7%"></i></span><span class="val">0.48 s</span></div>
+        </div>
+
+        <div class="facts">
+          <span>Processes <b>3 → 1</b></span>
+          <span>Threads <b>62 → 22</b></span>
+          <span>Web engine <b>WebKitGTK → none</b></span>
+        </div>
+        <p class="method">Linux x86_64 at 1920×1080, the same 9-game library, no GPU acceleration for either app. Download and disk: the 1.7.3 and 2.0 (beta 5) AppImages from GitHub Releases, packed and unpacked. Memory: proportional set size of all the app's processes after 20 s idle. Start: median of three warm starts. 1.7 was built from source against the system's WebKitGTK 2.52 for the runtime numbers.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="library">
+    <div class="wrap feat">
+      <div class="text">
+        <div class="eyebrow">One library</div>
+        <h2>Every launcher, one library</h2>
+        <p class="lead" style="margin-top:16px">Log in once and every game you own shows up side by side, installed or not. Install Epic and GOG games without opening another app.</p>
+        <div class="sources">
+          <span class="src"><i style="background:#38bdf8"></i>Steam</span>
+          <span class="src"><i style="background:#cbd5e1"></i>Epic Games</span>
+          <span class="src"><i style="background:#c084fc"></i>GOG</span>
+          <span class="src"><i style="background:#fb923c"></i>Lutris / Wine</span>
+          <span class="src"><i style="background:#facc15"></i>Emulation</span>
+        </div>
+      </div>
+      <div>
+        <div class="systems" aria-label="Supported retro systems">
+          <div class="sys">NES</div><div class="sys">SNES</div><div class="sys">N64</div><div class="sys">GBA</div><div class="sys">NDS</div><div class="sys">GC</div>
+          <div class="sys">WII</div><div class="sys">SWITCH</div><div class="sys">PS1</div><div class="sys">PS2</div><div class="sys">PS3</div><div class="sys">PSP</div>
+          <div class="sys">MD</div><div class="sys">SATURN</div><div class="sys">DC</div><div class="sys">XBOX</div><div class="sys">X360</div><div class="sys">+6</div>
+        </div>
+        <div class="combo"><p>Retro too: drop your ROMs in a folder and they join your library. 23 systems, the right emulator for each.</p><div class="combo-row"><span class="key">SELECT</span><span class="plus">+</span><span class="key">START</span><span class="meter" aria-hidden="true"><i></i></span><span class="hint">hold to quit a game</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="game-page">
+    <div class="wrap">
+      <div class="wide-head">
+        <div>
+          <div class="eyebrow">Game page</div>
+          <h2>A page for every game</h2>
+          <p class="lead" style="margin-top:16px">Open a game and see everything about it in one place: its artwork, how much you play it, what it is about and the saves you have kept. Your last four games wait in a Continue playing row at the top of the library.</p>
+        </div>
+        <ul class="points">
+          <li><span><b>Play time chart</b> for the last 7 or 30 days, with dates</span></li>
+          <li><span><b>About</b>: description, developer and release date from Steam or PCGamingWiki</span></li>
+          <li><span><b>Save backups</b> right next to the Launch button</span></li>
+        </ul>
+      </div>
+      <div class="shot"><img src="shots/gamepage.jpg" alt="Game page for ELDEN RING: hero artwork with Launch and Settings buttons, play time tiles and a 7-day bar chart, an About panel with developer, publisher, release date and genres, and the save backups panel" loading="lazy" width="2160" height="1350"></div>
+    </div>
+  </section>
+
+  <section id="couch">
+    <div class="wrap">
+      <div class="wide-head">
+        <div>
+          <div class="eyebrow">Big Picture</div>
+          <h2>Made for the couch</h2>
+          <p class="lead" style="margin-top:16px">Big Picture turns your PC into a console. Pick up any controller and NexusDeck shows its own buttons, with your games in rows behind the artwork of the one you are on.</p>
+        </div>
+        <ul class="points">
+          <li><span><b>Rows</b>: Continue playing, Favorites, then all your games</span></li>
+          <li><span><b>Controller battery</b>, Wi-Fi and the clock at a glance</span></li>
+          <li><span><b>Xbox, PlayStation and Nintendo</b> button glyphs, automatically</span></li>
+          <li><span><b>Navigation sounds</b>, and the keyboard works too</span></li>
+        </ul>
+      </div>
+      <div class="shot wide"><img src="shots/bigpicture.jpg" alt="Big Picture mode: ELDEN RING selected in a Continue row with its artwork blurred behind, a Favorites row below, the network and the clock at the top and button hints at the bottom" loading="lazy" width="2400" height="1350"></div>
+    </div>
+  </section>
+
+  <section id="proton">
+    <div class="wrap feat">
+      <div class="text">
+        <div class="eyebrow">Per-game settings</div>
+        <h2>Windows games on Linux, tuned</h2>
+        <p class="lead" style="margin-top:16px">Pick the Proton or Wine runner for each game, keep its prefix where you want it, and add launch options. GE-Proton downloads in one click, and ProtonDB ratings tell you what to expect before you press play.</p>
+        <ul class="points">
+          <li><span><b>Save backups</b> with a note, in a folder you choose</span></li>
+          <li><span><b>Automatic backup</b> before each launch, the last 3 kept</span></li>
+          <li><span><b>DXVK, GameMode and MangoHud</b> switches per game</span></li>
+        </ul>
+      </div>
+      <div class="shot natural portrait"><img src="shots/settings.jpg" alt="Settings for The Witcher 3: runner set to GE-Proton10-26, a Wine prefix path and a list of save backups with Restore and Delete buttons" loading="lazy" width="864" height="1215"></div>
+    </div>
+  </section>
+
+  <section id="themes" class="themes">
+    <div class="wrap">
+      <div class="themes-head">
+        <div>
+          <div class="eyebrow">Theme engine</div>
+          <h2>Make it look like yours</h2>
+        </div>
+        <p class="lead">Seven presets, dark and light, and a Studio to build your own. Colors, glow and background patterns change across the whole app, the logo included.</p>
+      </div>
+
+      <div class="bar">
+        <div class="tabs" role="tablist" aria-label="Themes">
+          <button class="tab" role="tab" aria-selected="true" data-i="0"><span class="dots"><i style="background:#6366f1"></i><i style="background:#a855f7"></i><i style="background:#06b6d4"></i></span>Nexus Dark</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="1"><span class="dots"><i style="background:#e11d48"></i><i style="background:#f43f5e"></i><i style="background:#f97316"></i></span>Cyber Crimson</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="2"><span class="dots"><i style="background:#10b981"></i><i style="background:#22c55e"></i><i style="background:#06b6d4"></i></span>Emerald Matrix</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="3"><span class="dots"><i style="background:#5e81ac"></i><i style="background:#81a1c1"></i><i style="background:#88c0d0"></i></span>Nordic Frost</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="4"><span class="dots"><i style="background:#4f46e5"></i><i style="background:#7c3aed"></i><i style="background:#0284c7"></i></span>Daylight Clean</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="5"><span class="dots"><i style="background:#db2777"></i><i style="background:#ec4899"></i><i style="background:#e11d48"></i></span>Sakura Blossom</button>
+        </div>
+        <div class="carousel-nav">
+          <button class="arrow" id="prev" aria-label="Previous theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <button class="arrow" id="next" aria-label="Next theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+        </div>
+      </div>
+
+      <div class="track" id="track" tabindex="0" aria-label="Theme screenshots, use arrow keys to browse">
+        <figure class="slide"><div class="shot"><img src="shots/library.jpg" alt="Library in the Nexus Dark theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Nexus Dark</b><span>The default: indigo, violet and cyan</span></figcaption></figure>
+        <figure class="slide"><div class="shot"><img src="shots/theme-cyber-crimson.jpg" alt="Library in the Cyber Crimson theme with a grid background" loading="lazy" width="2160" height="1350"></div><figcaption><b>Cyber Crimson</b><span>Dark · grid pattern</span></figcaption></figure>
+        <figure class="slide"><div class="shot"><img src="shots/theme-emerald-matrix.jpg" alt="Library in the Emerald Matrix theme with a dotted background" loading="lazy" width="2160" height="1350"></div><figcaption><b>Emerald Matrix</b><span>Dark · dot pattern</span></figcaption></figure>
+        <figure class="slide"><div class="shot"><img src="shots/theme-nordic-frost.jpg" alt="Library in the Nordic Frost theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Nordic Frost</b><span>Dark · cool slate blues</span></figcaption></figure>
+        <figure class="slide"><div class="shot"><img src="shots/theme-daylight-clean.jpg" alt="Library in the light Daylight Clean theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Daylight Clean</b><span>Light</span></figcaption></figure>
+        <figure class="slide"><div class="shot"><img src="shots/theme-sakura-blossom.jpg" alt="Library in the light Sakura Blossom theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Sakura Blossom</b><span>Light · dot pattern</span></figcaption></figure>
+      </div>
+
+      <div class="studio">
+        <div class="shot natural"><img src="shots/theme-centre.jpg" alt="Theme Centre: a gallery of seven preset themes, a Studio tab and Import and Export JSON buttons" loading="lazy" width="1152" height="873"></div>
+        <div>
+          <h2 style="font-size:28px">Theme Centre</h2>
+          <p class="lead" style="margin-top:14px">Every preset is one click away in the gallery. When none fits, open the Studio and build your own.</p>
+          <ul class="points">
+            <li><span><b>Seven presets</b>: four dark, three light</span></li>
+            <li><span><b>Your themes</b> sit next to the presets, and in Big Picture's Quick Settings too</span></li>
+            <li><span><b>Import and export</b> themes as <code>.json</code> to share them</span></li>
+            <li><span><b>The logo follows</b> your theme's colors</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="studio flip">
+        <div>
+          <div class="eyebrow">Theme Studio</div>
+          <h2 style="font-size:28px">Build a theme from scratch</h2>
+          <p class="lead" style="margin-top:14px">Start from any preset, change what you want and watch the preview update as you go. Save it and it's one click away, like the built-in ones.</p>
+          <ul class="points">
+            <li><span><b>Six colors</b>: background, panels, accent, secondary highlight, card hover glow and a three-color logo gradient</span></li>
+            <li><span><b>Dark or light</b> base, so text and borders stay readable</span></li>
+            <li><span><b>Eleven background patterns</b>: dots, grid, blueprint, diagonal, crosshatch, scanlines, carbon and more</span></li>
+            <li><span><b>Your own icon pattern</b>: pick up to three of the 1,500+ <a href="https://lucide.dev/icons" target="_blank" rel="noopener">Lucide</a> icons to tile behind your library</span></li>
+            <li><span><b>Live preview</b> of surfaces, borders and buttons before you save</span></li>
+          </ul>
+        </div>
+        <div class="shot natural portrait"><img src="shots/theme-studio.jpg" alt="Theme Studio: a live preview of a custom theme called Midnight Arcade, its name, dark base, six color pickers and eleven background patterns with a gamepad icon pattern selected" loading="lazy" width="962" height="1192"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="dashboard">
+    <div class="wrap feat flip">
+      <div class="text">
+        <div class="eyebrow">Dashboard</div>
+        <h2>Know where your time and space go</h2>
+        <p class="lead" style="margin-top:16px">The Dashboard shows how much you play, day by day, and which games, prefixes and runners take up your disk.</p>
+        <ul class="points">
+          <li><span><b>Play Stats</b>: a chart of the last 7 or 30 days, all time, most played</span></li>
+          <li><span><b>Storage &amp; Cleanup</b>: space per game with its Wine prefix</span></li>
+          <li><span><b>Free space</b>: unused runners and prefixes, Steam shader cache, Proton data of uninstalled Steam games</span></li>
+        </ul>
+      </div>
+      <div style="min-width:0">
+        <div class="tabs" role="tablist" aria-label="Dashboard tabs" id="dash-tabs">
+          <button class="tab" role="tab" aria-selected="true" data-src="shots/dashboard.jpg" data-alt="Dashboard Play Stats: playtime totals, a bar chart of the last 7 days and the most played games">Play Stats</button>
+          <button class="tab" role="tab" aria-selected="false" data-src="shots/storage.jpg" data-alt="Dashboard Storage and Cleanup: disk usage for games, prefixes, runners and Steam shader cache, and what can be freed">Storage &amp; Cleanup</button>
+        </div>
+        <div class="shot natural"><img id="dash-img" src="shots/dashboard.jpg" alt="Dashboard Play Stats: playtime totals, a bar chart of the last 7 days and the most played games" loading="lazy" width="1152" height="1188"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy" class="privacy">
+    <div class="wrap priv-grid">
+      <div>
+        <div class="eyebrow">Open source · Private by design</div>
+        <h2>Your games stay on your machine</h2>
+        <p class="lead" style="margin-top:16px">NexusDeck has no server of its own and no account to make. Nothing about you or your library is sent anywhere. The code is on GitHub for anyone to read.</p>
+        <div class="tree" aria-label="Where NexusDeck keeps your data"><b>~/.config/nexusdeck/</b>
+├─ library            <span># your games, playtime, sessions</span>
+├─ backups/           <span># save backups</span>
+└─ epic, gog sessions <span># readable only by you (0600)</span>
+<b>~/.local/share/nexusdeck/icons/</b>  <span># shortcut icons</span>
+<span># Export it all to one file, import it on a new PC</span></div>
+        <div class="priv-links">
+          <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">Read the code</a>
+        </div>
+      </div>
+      <div>
+        <div class="promises">
+          <div class="promise">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
+            <h3>Open source, MIT</h3>
+            <p>Every line is public. Read it, build it yourself, fork it.</p>
+          </div>
+          <div class="promise">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 6.1A9.9 9.9 0 0 1 12 6c5 0 9 4 10 6a13 13 0 0 1-2.7 3.4M6.6 6.6C4.4 8 2.8 10.2 2 12c1 2 5 6 10 6 1.6 0 3.1-.4 4.4-1"/></svg>
+            <h3>No telemetry</h3>
+            <p>No analytics, no tracking, no crash reports sent home. There is no home to send them to.</p>
+          </div>
+          <div class="promise">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+            <h3>Data stays local</h3>
+            <p>Library, playtime, settings and save backups are files on your disk. Nothing is uploaded.</p>
+          </div>
+          <div class="promise">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <h3>Logins stay yours</h3>
+            <p>Store sessions are saved on your machine, readable only by you, and hidden in launch logs.</p>
+          </div>
+        </div>
+        <div class="hosts">
+          <h3>The only places NexusDeck connects to</h3>
+          <div class="host-list">
+            <span>Steam, Epic, GOG · the stores you log in to</span>
+            <span>ProtonDB · ratings</span>
+            <span>Steam store, SteamGridDB · artwork, game info</span>
+            <span>PCGamingWiki · game info</span>
+            <span>GitHub · updates, GE-Proton</span>
+            <span>libretro, Flathub · emulators</span>
+            <span class="none">NexusDeck servers · none</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap faq-grid">
+      <div>
+        <div class="eyebrow">FAQ</div>
+        <h2>Questions, answered</h2>
+        <p class="lead" style="margin-top:16px">Something missing? Ask on <a href="https://github.com/mavericul/nexus-deck/issues" target="_blank" rel="noopener">GitHub Issues</a>.</p>
+      </div>
+      <div class="faq">
+        <details open>
+          <summary>Is NexusDeck free?</summary>
+          <div class="a"><p>Yes. It's open source under the MIT license, with no account, no ads and no paid tier. You only need accounts for the stores whose games you want to see.</p></div>
+        </details>
+        <details>
+          <summary>Which systems does it run on?</summary>
+          <div class="a">
+            <p><b>Linux</b> on x86_64, any distribution: download the AppImage, make it executable and run it. It adds itself to your application menu. On Arch and CachyOS you can also build the <code>PKGBUILD</code> attached to each release.</p>
+            <p><b>Windows 10 and 11</b>: an installer with a Start Menu entry, or a portable <code>.zip</code>. Wine, Proton and the other Linux-only tools are hidden there.</p>
+          </div>
+        </details>
+        <details>
+          <summary>Does it replace Steam, Heroic or Lutris?</summary>
+          <div class="a">
+            <p>It brings them together. Steam games still start through Steam, so your Steam friends, overlay and cloud saves keep working. Epic games are installed and launched through <code>legendary</code>, the tool Heroic uses too, and GOG games are installed by NexusDeck itself.</p>
+            <p>Games you already installed with Heroic or Lutris are picked up, so you don't have to download them again.</p>
+          </div>
+        </details>
+        <details>
+          <summary>Can I play Windows games on Linux?</summary>
+          <div class="a"><p>Yes, through Proton or Wine. Pick the runner for each game, download GE-Proton in one click, and check its ProtonDB rating before you press play. Games whose anti-cheat blocks Linux won't run, as with any other launcher.</p></div>
+        </details>
+        <details>
+          <summary>What else do I need to install?</summary>
+          <div class="a"><p>Nothing for Steam, GOG or your own games. Epic needs <code>legendary</code> (<code>pip install legendary-gl</code>). On Linux, Wine, winetricks, GameMode and MangoHud are optional. <b>Launcher Config → Check Dependencies</b> shows what is missing and installs it for you.</p></div>
+        </details>
+        <details>
+          <summary>Can I use it from the couch?</summary>
+          <div class="a"><p>That's what Big Picture is for. Any Xbox, PlayStation or Nintendo controller works, with its own button glyphs. A keyboard works too: arrows to move, <code>Enter</code> to launch, <code>Esc</code> to go back, <code>A</code> for game options, <code>S</code> to search and <code>W</code> for settings. The hints at the bottom switch to whatever you used last.</p></div>
+        </details>
+        <details>
+          <summary>What happens to my saves?</summary>
+          <div class="a"><p>Epic and GOG saves sync with their cloud. For every game you can also keep local backups with a note, in a folder you choose, and NexusDeck can make one automatically before each launch, keeping the last three. Restoring makes a safety copy first.</p></div>
+        </details>
+        <details>
+          <summary>How do I move to a new PC?</summary>
+          <div class="a"><p><b>Launcher Config → Paths &amp; Libraries → Library &amp; Settings → Export</b> saves your library, playtime, collections, themes and settings to one file. Import it on the new PC. Store logins and save backups aren't included; point the backup folder at a synced folder (Nextcloud, Syncthing) to carry those over.</p></div>
+        </details>
+        <details>
+          <summary>How does it update?</summary>
+          <div class="a"><p>The AppImage and the Windows installer check GitHub for a new version when they start and update themselves in a click. If you built the <code>PKGBUILD</code>, build the new one from the release.</p></div>
+        </details>
+        <details>
+          <summary>Is NexusDeck affiliated with Valve, Epic or GOG?</summary>
+          <div class="a"><p>No. It's an independent project. Steam, Epic Games and GOG are trademarks of their owners.</p></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="final">
+    <div class="wrap">
+      <svg class="logo-big" aria-hidden="true"><use href="#logo"/></svg>
+      <h2>Bring your games home</h2>
+      <p class="lead">Free, for Linux and Windows.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 2.1.5</a>
+        <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">Star on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></span>
+    <span>Version 2.1.5 · MIT License · <a href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">github.com/mavericul/nexus-deck</a></span>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-label="Screenshot">
+  <div class="lb-inner" id="lb-inner">
+    <img id="lb-img" alt="">
+    <p class="lb-cap" id="lb-cap"></p>
+  </div>
+  <button class="lb-close" id="lb-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+</dialog>
+
+<script>
+(function(){
+  var track=document.getElementById('track');
+  var slides=[].slice.call(track.children);
+  var tabs=[].slice.call(document.querySelectorAll('#themes .tab'));
+  var current=0;
+  function go(i){
+    current=(i+slides.length)%slides.length;
+    track.scrollTo({left:slides[current].getBoundingClientRect().left-track.getBoundingClientRect().left+track.scrollLeft,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    mark(current);
+  }
+  function mark(i){tabs.forEach(function(t,k){t.setAttribute('aria-selected',k===i?'true':'false')});}
+  tabs.forEach(function(t){t.addEventListener('click',function(){go(+t.dataset.i)})});
+  document.getElementById('prev').addEventListener('click',function(){go(current-1)});
+  document.getElementById('next').addEventListener('click',function(){go(current+1)});
+  track.addEventListener('keydown',function(e){
+    if(e.key==='ArrowRight'){e.preventDefault();go(current+1)}
+    if(e.key==='ArrowLeft'){e.preventDefault();go(current-1)}
+  });
+  var t;
+  track.addEventListener('scroll',function(){
+    clearTimeout(t);
+    t=setTimeout(function(){
+      var i=Math.round(track.scrollLeft/(slides[1].getBoundingClientRect().left-slides[0].getBoundingClientRect().left));
+      if(i!==current&&i>=0&&i<slides.length){current=i;mark(i)}
+    },80);
+  });
+
+  var dimg=document.getElementById('dash-img');
+  var dtabs=[].slice.call(document.querySelectorAll('#dash-tabs .tab'));
+  dtabs.forEach(function(b){
+    b.addEventListener('click',function(){
+      dtabs.forEach(function(x){x.setAttribute('aria-selected',x===b?'true':'false')});
+      dimg.src=b.dataset.src; dimg.alt=b.dataset.alt;
+    });
+  });
+  var lb=document.getElementById('lightbox'),lbImg=document.getElementById('lb-img'),lbCap=document.getElementById('lb-cap');
+  var hint='<span class="zoom-hint" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg>Click to zoom</span>';
+  [].forEach.call(document.querySelectorAll('.shot img'),function(img){
+    img.tabIndex=0; img.setAttribute('role','button');
+    img.setAttribute('aria-label','Zoom: '+img.alt);
+    img.insertAdjacentHTML('afterend',hint);
+  });
+  function openLb(img){
+    lbImg.src=img.currentSrc||img.src; lbImg.alt=img.alt; lbCap.textContent=img.alt;
+    if(lb.showModal){lb.showModal()}else{lb.setAttribute('open','')}
+    lastFocus=img;
+  }
+  var lastFocus=null;
+  function closeLb(){ if(lb.open){lb.close()} }
+  lb.addEventListener('close',function(){ lbImg.removeAttribute('src'); if(lastFocus) lastFocus.focus({preventScroll:true}); });
+  document.addEventListener('click',function(e){
+    var img=e.target.closest&&e.target.closest('.shot img'); if(img) openLb(img);
+  });
+  document.addEventListener('keydown',function(e){
+    var img=e.target.closest&&e.target.closest('.shot img');
+    if(img&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLb(img)}
+  });
+  document.getElementById('lb-inner').addEventListener('click',closeLb);
+  document.getElementById('lb-close').addEventListener('click',closeLb);
+})();
+</script>
+</body>
+</html>
