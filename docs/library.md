@@ -2,12 +2,13 @@
 
 ## Layout
 
-- **Top bar**: the version (click it for **About**), the **Add Game** menu, search, light/dark mode, **Theme Centre**, the resource
-  monitor (CPU, RAM, GameMode), and the **Big Picture** button.
+- **Top bar**: the version (click it for **About**), **Add Game** and its menu, search, **Theme Centre**,
+  the resource monitor (CPU and RAM, can be turned off in [Launcher Config](customization.md#interface)),
+  and the **Big Picture** button.
 - **Sidebar**:
   - **Library**: Installed, Favorites, Hidden.
   - **Sources**: Steam, Epic Games, GOG Galaxy, Lutris / Wine, Emulation, each with its game count.
-  - **Collections**: your tags.
+  - **Collections**: your collections (see [Collections](#collections)).
   - **Management**: Dashboard, Runner Manager, Emulator Manager, Launcher Config.
   - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel,
     and the queued downloads below it.
@@ -28,16 +29,21 @@ The per-day chart only shows sessions started from NexusDeck.
 Click a game card (anywhere but its buttons), or **Details** on hover, to open its page:
 - a banner with the title, **Play** / **Stop** / **Install**, **Settings**, the game folder and **⋯**
   (the same menu as right-click)
-- chips for the source, ProtonDB rating, runner, GameMode, MangoHud and collections
+- chips for the source, ProtonDB rating, **HowLongToBeat** time (the main story; hover it for Main + Extras and
+  Completionist, click it to open the game on HowLongToBeat), size on disk, runner, GameMode, MangoHud and
+  collections
 - time played in the last 7 and 30 days, total playtime (with when you last played) and the number of
   sessions (with the average session length)
-- a chart of the last 7 or 30 days, one bar per day; click **Last 7 days** or **Last 30 days** to switch
+- a chart of the last 7 or 30 days, one bar per day; click **Last 7 days** or **Last 30 days** to switch.
+  The **ⓘ** next to its title explains that sessions are recorded from NexusDeck 1.5.5 on.
 - **About**: a short description of the game with its developer, publisher, release date and genres,
   from the Steam store (in Romanian when the game's page is translated) or, for games that are not on
   Steam, from PCGamingWiki. It's saved on your PC for 30 days, so the page doesn't wait for the network
-  every time. Not shown for emulated games.
-- the game's latest save backups, with **Restore** and **Create backup** (needs a save path in the
-  [game settings](game-settings.md))
+  every time. When a game has no description (for example emulated games), the stats take the whole row.
+- **Save backups**: the save folder, the game's backups and the option to back up before each launch.
+  See [Save backups](backups.md).
+- **Recent sessions**: your last 8 sessions, with the date, start time and length.
+- **Notes**: free text for the game (where you left off, settings that work, codes). Saved automatically.
 
 **Back** or **Esc** returns to the library.
 
@@ -118,18 +124,17 @@ games started through Steam, Lutris or a launcher.
 | Item | |
 |---|---|
 | **Launch Game** | |
-| **Update game** | Only when an Epic update is available. See [Epic Games](epic-games.md#updates). |
 | **Browse Game Files** | Opens the game's folder in your file manager. |
+| **Update game** | Only when an Epic or GOG update is available. See [Epic Games](epic-games.md#updates) and [GOG](gog.md#updates). |
 | **Last launch log** | What happened at the last launch. See [Troubleshooting](troubleshooting.md#the-launch-log). |
 | **Run .EXE in Prefix** | Runs another Windows program (a patch, a mod installer, a trainer) inside this game's prefix (Linux). |
-| **Wine Tools** | Task Manager, Control Panel, Registry editor, Wine Configuration, Wine console, or a Bash terminal set up for the game's prefix (Linux). |
+| **Wine Tools** | Winetricks (GUI), Task Manager, Control Panel, Registry editor, Wine Configuration, Wine console, or a Bash terminal set up for the game's prefix (Linux). |
 | **Create Desktop Shortcut** | Puts a shortcut on your desktop (and, on Linux, in the applications menu) that starts the game through NexusDeck. See [Shortcuts](#shortcuts). |
 | **Add to Steam** | Adds the game to Steam as a non-Steam game, with its cover. See [Shortcuts](#shortcuts). |
 | **Toggle Favorite** | |
 | **Fetch Cover Art** | Searches for a cover by title. Uses SteamGridDB when the `STEAMGRIDDB_API_KEY` environment variable is set, otherwise the Steam store. |
-| **Manage Collections / Tags** | Add or remove collections (comma-separated), with quick presets. |
+| **Add to Collection** | Tick or untick the game in any of your collections. **New Collection / Edit...** opens the list of the game's collections (comma-separated), with quick presets. |
 | **Hide Game** / **Unhide Game** | Hidden games appear only under **Hidden**. |
-| **Export Profile** | Saves the game's configuration as a `.json` profile. |
 | **Configure** | Opens the game settings. |
 | **Remove from library** | |
 
@@ -166,5 +171,7 @@ removes that source's games from your library.
 
 ## Collections
 
-Collections are tags you assign to games (**Manage Collections / Tags**). Every collection appears in
-the sidebar. Hover a collection to **rename** it or **delete** it from all games.
+Collections are tags you assign to games: right-click a game → **Add to Collection**, then tick an
+existing collection or choose **New Collection / Edit...** to type new ones. Every collection appears in
+the sidebar with its game count; click it to see its games. Hover a collection to **rename** it or
+**delete** it from all games.

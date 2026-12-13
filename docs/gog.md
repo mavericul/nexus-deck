@@ -16,7 +16,8 @@ Every game you own appears in the library with its cover art, installed or not. 
 once.
 
 Once logged in, the **Login** button, or right-click on GOG Galaxy → **Resync Library**, refreshes the
-library. **Disconnect** removes GOG games from the library and logs you out.
+library. **Disconnect & Remove** (right-click on GOG Galaxy) removes GOG games from the library and logs
+you out.
 
 ## Installing
 
@@ -79,8 +80,9 @@ Heroic; NexusDeck notices it at the next sync. Heroic also handles their cloud s
 
 ## Uninstalling
 
-**Uninstall** deletes the game folder and its NexusDeck prefix. The game stays in your library, ready to be
-installed again.
+Click the **Delete** button (trash icon) on the game's card, or **Remove from library** in the right-click
+menu, and tick **Uninstall game** (in Big Picture: **X → Manage → Uninstall**). NexusDeck deletes the game
+folder and its NexusDeck prefix. The game stays in your library, ready to be installed again.
 
 ## Not supported
 

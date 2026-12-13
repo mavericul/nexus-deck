@@ -7,9 +7,12 @@ Open it from **Management → Dashboard** in the sidebar. It has two tabs.
 - **Last 7 days**, **Last 30 days**, **All time** and **Sessions** (with the average session length).
 - **Chart**: a bar per day with the time you played, labelled with the date; today's bar is highlighted.
   It shows the last 7 days by default; click **Last 7 days** or **Last 30 days** above it to switch. The
-  choice is remembered and also applies to the chart on each game's page.
-- **Most played**: the games with the most total playtime.
-- **Most played (last 30 days)** and **Recently played**.
+  choice also applies to the chart on each game's page, until NexusDeck restarts. The **ⓘ** next to the
+  chart's title explains that sessions are recorded from NexusDeck 1.5.5 on.
+- **Top games**: a donut chart of the 5 games you played most in the selected range (7 or 30 days), with
+  the rest grouped as **Other** and the total in the middle. Hover a game in the legend to highlight its
+  slice.
+- **Most played (all time)**: the games with the most total playtime.
 - **Library**: how many games you have, how many are installed and favorited, and how many come from each
   source.
 

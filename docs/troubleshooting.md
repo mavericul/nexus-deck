@@ -30,7 +30,7 @@ to 4 MB and replaced at every launch.
 3. DirectX 12 games need **vkd3d-proton** (on by default); DirectX 9–11 games usually run better with
    **DXVK**. See [Game settings](game-settings.md#advanced-options--wine-tweaks-linux).
 4. Missing runtimes (Visual C++, .NET) can be installed into the prefix with **Run .EXE in Prefix** or
-   Winetricks.
+   **Wine Tools → Winetricks** in the right-click menu.
 5. Check the game on [ProtonDB](https://www.protondb.com) for game-specific tips.
 
 ### "`legendary` is not installed"

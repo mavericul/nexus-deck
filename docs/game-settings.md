@@ -16,10 +16,11 @@ or **Properties** in [Big Picture](big-picture.md#properties). Changes are saved
 | **Cover Image URL** | The cover shown on the card. |
 | **Enable GameMode** | Runs the game through `gamemoderun` (Linux, needs GameMode installed). |
 | **Enable MangoHud** | Shows the MangoHud overlay in the game (Linux, needs MangoHud installed). |
+| **Sync saves with the Epic cloud** | Epic games only. See [Epic Games](epic-games.md#cloud-saves). |
+| **Sync saves with the GOG cloud** | GOG games installed through NexusDeck only. See [GOG](gog.md#cloud-saves). |
 
 GameMode and MangoHud also have global master switches in [Launcher Config](customization.md#performance)
 and in Big Picture's quick settings: when one is off, no game uses it.
-| **Sync saves with the Epic cloud** | Epic games only. See [Epic Games](epic-games.md#cloud-saves). |
 
 Emulated games have their own **Emulation** section with the emulator and the RetroArch core. See
 [Emulation](emulation.md#per-game-emulator-and-core).
@@ -85,9 +86,10 @@ arguments, Wine tweaks, DLL overrides and environment variables, GameMode / Mang
 the cover and collections. Paths on your disk (executable, prefix) are not included, so profiles can be
 shared.
 
-- **Export Profile** (in the settings or the right-click menu) saves the profile.
-- **Import Profile** (in the settings) applies a profile to the current game.
-- **Add Game → Import Game Profile (.json)** adds a new game from a profile.
+- **Export Profile** (in the game's settings window) saves the profile.
+- **Import Profile** (in the game's settings window) applies a profile to the current game.
+- In the **Add Game** window, **Import Profile** fills in a new game from a profile; you then pick its
+  executable.
 
 When an imported profile contains variables that can change how programs are loaded (`LD_PRELOAD`,
 `LD_LIBRARY_PATH`, `PATH` and similar), NexusDeck points them out, since a profile from someone else
@@ -99,8 +101,9 @@ From the right-click menu of a game:
 
 - **Run .EXE in Prefix**: runs any Windows program inside the game's prefix, with the game's runner.
   Useful for patches, mod installers or redistributables.
-- **Wine Tools**: Wine Task Manager, Control Panel, Registry editor (regedit), Wine Configuration
-  (winecfg), the Wine console, or a Bash terminal with `WINEPREFIX` already set for the game.
+- **Wine Tools**: Winetricks (its graphical interface, for installing DLLs and runtimes), Wine Task
+  Manager, Control Panel, Registry editor (regedit), Wine Configuration (winecfg), the Wine console, or a
+  Bash terminal with `WINEPREFIX` already set for the game.
 
 ## How a game is launched (Linux)
 

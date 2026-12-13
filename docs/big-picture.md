@@ -1,28 +1,29 @@
 # Big Picture mode
 
-Big Picture (called **NexusTV** on screen) is a fullscreen interface for playing on a TV or a handheld with
+Big Picture is a fullscreen interface for playing on a TV or a handheld with
 a controller. The keyboard works too.
 
 ## Entering and leaving
 
-- **Enter**: the **Big Picture** button in the top bar, the **F** key, or the **Start / Menu** button on
-  the controller. To always start in Big Picture, turn on **Start in Big Picture Mode** in
-  [Launcher Config](customization.md#launcher-configuration).
-- **Leave**: **Exit to Desktop (ESC)** at the top right, **Escape** or **F** on the keyboard, **Start /
-  Menu** on the controller, or **B** on the main screen.
+- **Enter**: the **Big Picture** button in the top bar, or the **Start / Menu** button on the controller.
+  To always start in Big Picture, turn on **Start in Big Picture Mode** in
+  [Launcher Config](customization.md#launcher-configuration), or start NexusDeck with `--bp`.
+- **Leave**: **Exit to Desktop (ESC)** at the top right, **Start / Menu** on the controller, **B** (or
+  **Escape** / **Backspace**) on the main screen, or **Exit to Desktop Mode** in the quick settings'
+  **Power** tab.
 
 ## Controls
 
 | Controller | Keyboard | Action |
 |---|---|---|
-| D-pad / left stick | Arrow keys / WASD | Move |
-| **A** | Enter | Launch the game, open a system or a section, confirm |
+| D-pad / left stick | Arrow keys (Page Up / Page Down jump 10) | Move |
+| **A** | Enter / Space | Launch the game, open a system or a section, confirm |
 | **B** | Escape / Backspace | Back: close a menu, clear the search, go back one level, leave Big Picture |
-| **X** | — | Game options |
-| **Y** | — | Search (on-screen keyboard) |
+| **X** | A | Game options |
+| **Y** | S or / | Search (on-screen keyboard) |
 | **LB / RB** | Q / E | Previous / next tab |
-| **View / Select** | — | Quick settings |
-| **Start / Menu** | F | Leave Big Picture |
+| **View / Select** | W | Quick settings |
+| **Start / Menu** | — | Leave Big Picture (or close the keyboard or quick settings) |
 
 The hints at the bottom of the screen and in every menu show the buttons of the controller you're using:
 
@@ -60,8 +61,8 @@ Windows, Xbox controllers.
 The **Installed** tab is split into rows: **Continue** (the 5 games you played most recently, from any
 source), **Favorites**, then **All games** in alphabetical order. **Left / Right** move within a row,
 **Up / Down** move between rows. A game can appear in more than one row. The game you played last is
-selected when you enter Big Picture. Games appear in **Continue** once you have launched them with
-NexusDeck 1.4.6 or later.
+selected when you enter Big Picture. **Continue** includes the games you launched from NexusDeck and, for
+Steam games, the last played date Steam keeps, so games you started from Steam itself show up too.
 
 ### Steam, Epic and GOG
 

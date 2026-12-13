@@ -3,16 +3,20 @@
 NexusDeck can back up a game's save folder into compressed archives and restore them later. Backups are
 useful before a risky update, a hard boss, or before trying mods.
 
-The **Save Backups** section is in each game's [settings](game-settings.md) (it appears once the game is
-in your library).
+The **Save backups** section is on each game's [page](library.md#game-page): click the game's card or
+**Details** on hover.
 
 ## Choosing the save folder
 
 - **Browse**: pick the folder that holds the game's saves.
-- **Auto-Detect**: NexusDeck looks for save folders inside the game's Wine/Proton prefix or Steam
-  `compatdata`: `Documents`, `Saved Games`, `AppData/Local`, `AppData/LocalLow`, `AppData/Roaming`.
-  Shared folders such as `My Games` or your home folder are never chosen as a whole, so a restore can't
-  overwrite other games' saves.
+- **Auto-Detect**: NexusDeck looks the game up in the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest)
+  (save locations collected from PCGamingWiki) and resolves those locations inside the game's Wine/Proton
+  prefix, Steam `compatdata`, install folder or your home folder. The manifest is downloaded the first time
+  you need it and kept for 14 days. When the game isn't in the manifest, NexusDeck falls back to looking for
+  a folder named after the game in `Documents`, `Saved Games`, `AppData/Local`, `AppData/LocalLow` and
+  `AppData/Roaming` (and `~/.local/share` and `~/.config` for native games). Shared folders such as
+  `My Games` or your home folder are never chosen as a whole, so a restore can't overwrite other games'
+  saves.
 
 For **emulated games**, Auto-Detect finds the save folder of the emulator that runs the game: RetroArch's
 `saves`, the DuckStation and PCSX2 memory cards, PPSSPP's `SAVEDATA`, Dolphin's GameCube or Wii saves, and
@@ -43,9 +47,14 @@ and the game starts anyway.
 1. makes an **Auto Snapshot (Pre-Restore)** of your current saves, so a restore can always be undone;
 2. writes the backup's files into the save folder.
 
-The restore is done carefully: each file is first written to a temporary file and moved into place only
-once it is complete, so an interrupted restore never leaves half-written saves, and archive entries that
-would write outside the save folder are refused.
+The restore is done carefully:
+
+- each file is first written to a new temporary file and moved into place only once it is complete, so
+  an interrupted restore never leaves half-written saves;
+- archive entries that would write outside the save folder are refused, and so is a restore into a save
+  folder reached through a symbolic link or junction;
+- archives that would unpack to more than 2 GB or more than 100,000 files are refused, so a damaged or
+  hostile archive can't fill your disk.
 
 NexusDeck keeps the **5 most recent automatic snapshots** per game and deletes older ones. Your manual
 backups are never deleted automatically.

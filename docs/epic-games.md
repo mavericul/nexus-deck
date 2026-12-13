@@ -86,5 +86,7 @@ only the games it installed itself.
 
 ## Uninstalling
 
-Click **Delete** on the game's card (or **Remove from library** in the right-click menu) and tick
-**Uninstall game**. NexusDeck uninstalls the game through legendary and deletes its files.
+Click the **Delete** button (trash icon) on the game's card when you hover it, or **Remove from library**
+in the right-click menu, and tick **Uninstall game**. NexusDeck uninstalls the game through legendary and
+deletes its files; the game stays in your library under **Uninstalled Games (Cloud)**, ready to be installed
+again. In Big Picture, use **X → Manage → Uninstall**.

@@ -31,8 +31,6 @@ Build your own theme, with a live preview:
 
 Give the theme a name and **Save theme**. **Reset Theme** returns to the default.
 
-The **light/dark** button in the top bar switches the base contrast of the current theme.
-
 ## Launcher configuration
 
 Open **Management → Launcher Config** in the sidebar.
@@ -43,6 +41,7 @@ Open **Management → Launcher Config** in the sidebar.
 |---|---|
 | **Start in Big Picture Mode** | NexusDeck opens directly in [Big Picture](big-picture.md). |
 | **Minimize on Game Launch** | The window minimizes when a game starts and comes back when the last running game closes. On by default. |
+| **Discord Rich Presence** | Shows the game you're playing, and for how long, on your Discord profile. Discord must be running on the same computer. |
 | **Close Window Keeps App Running** | Closing the window hides NexusDeck in the system tray instead of quitting. |
 | **Start in Background** | NexusDeck starts hidden in the system tray. |
 | **Download Speed Limit** | In MB/s; empty or 0 means unlimited. Applies to GOG and GE-Proton downloads, and can be changed during a download. Epic downloads (made by legendary) aren't limited. |

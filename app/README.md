@@ -111,7 +111,8 @@ The version is the one in `Cargo.toml` (currently `2.1.6`), also shown in the to
 - **Context menu** (right-click on a game, or "…" on its page): launch the game, open its folder,
   the last launch log (with Copy / Open file), run an .exe in the prefix, Wine Tools (Winetricks,
   Task Manager, Control Panel, registry, winecfg, console, Bash), desktop shortcut, Add to Steam,
-  favourite, hide / show, and removing it from the library (optionally uninstalling its files).
+  favourite, fetch cover art, Add to Collection, hide / show, Configure, and removing it from the
+  library (optionally uninstalling its files).
 - **Game page** (click a card): the banner, Play / Stop / Install, the game folder, and badges for
   the source, ProtonDB, HowLongToBeat, size on disk, the runner, GameMode / MangoHud and tags.
   Below: the last 7 / 30 days, play time, sessions and the per-day chart (an ⓘ button explains that
@@ -119,13 +120,15 @@ The version is the one in `Cargo.toml` (currently `2.1.6`), also shown in the to
   there is none, the stats take the full row); save backups; recent sessions; and notes, saved
   automatically. Esc or "Library" takes you back.
 - **Game settings** (Configure in the menu, the gear on the card / page, "Add Game" for a new game):
-  title, executable, runner, prefix, emulation (emulator and RetroArch core), save backups (folder,
-  Auto-Detect, Create / Restore / Delete, automatic backup), arguments, cover, GameMode / MangoHud,
+  title, executable, runner, prefix, emulation (emulator and RetroArch core), arguments, cover,
+  GameMode / MangoHud,
   Epic / GOG cloud saves and the advanced options: DXVK, VKD3D, Esync, Fsync, FSR, BattlEye, EAC,
   Gamescope, DLL overrides, environment variables, launch scripts and profile import / export.
   Confirmations use the app's own dialog (Cancel / Yes / Delete).
-- **Tags** (context menu → Tags): a comma-separated field plus the Backlog / Completed /
-  Multiplayer / Co-Op presets; they show up under Collections in the sidebar.
+- **Collections** (context menu → Add to Collection): tick or untick existing collections, or "New
+  Collection / Edit..." for a comma-separated field plus the Backlog / Completed / Multiplayer / Co-Op
+  presets; they show up under Collections in the sidebar, where hovering one lets you rename or
+  delete it.
 - **Automatic cover** (context menu): SteamGridDB (with `STEAMGRIDDB_API_KEY`) or Steam.
 - **Epic updates**: on start, if legendary is installed, Epic games with an update get a badge on
   their card and "Update" in the menu, with progress on the card.

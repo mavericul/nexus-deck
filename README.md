@@ -27,8 +27,10 @@ The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) b
 * **GOG Integration**: Log in, sync your GOG library, install and update games, with cloud save sync.
 * **Emulation**: Emulator Manager with ROM folders, per-system emulators and RetroArch cores, BIOS import and ROM scanning.
 * **Lutris & Custom Games** (Linux): Auto-scans existing Lutris libraries, installs Windows `.exe` setups via the built-in **Installer Wizard**, or lets you add custom native/Windows executables manually.
-* **Collections, Favorites & Search**: Organize games with custom tags, filter by store or status, hide titles, and track playtime automatically.
-* **Dashboard**: Weekly and monthly play statistics, most played games, disk usage per game, and one-click cleanup of unused runners and orphaned Wine prefixes.
+* **Collections, Favorites & Search**: Organize games into collections, filter by store or status, hide titles, and track playtime automatically.
+* **Game Page**: Play stats with a per-day chart, recent sessions, **HowLongToBeat** times, size on disk, a description from Steam or PCGamingWiki, save backups and your own notes for every game.
+* **Dashboard**: Weekly and monthly play statistics, a donut chart of your top games, most played games of all time, disk usage per game, and one-click cleanup of unused runners, orphaned Wine prefixes and Steam shader caches.
+* **Discord Rich Presence** (optional): Show what you're playing on your Discord profile.
 * **Download Queue**: Queue up to 3 Epic / GOG downloads, with an optional speed limit for GOG and GE-Proton downloads.
 * **Shortcuts**: Create desktop shortcuts (`.desktop` / `.lnk`) or add any game to Steam as a non-Steam game, with artwork.
 
@@ -44,7 +46,7 @@ The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) b
 * **Wine Prefix Utilities**: Launch `.exe` mods/patches inside a game's prefix or open `winetricks`, `winecfg`, `regedit`, `taskmgr`, `control`, or a terminal with one click.
 
 ### 💾 Save Backups & Shareable Profiles
-* **Save Backup Manager**: Create, restore, and manage compressed save-game archives with automatic save-folder detection, pre-restore safety backups, and optional automatic backups before every launch.
+* **Save Backup Manager**: Create, restore, and manage compressed save-game archives with automatic save-folder detection (based on the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest)), pre-restore safety backups, and optional automatic backups before every launch.
 * **Config Profiles**: Export and import per-game configuration profiles (runner, launch arguments, and environment tweaks).
 
 ### 🎨 Customization & Built-in Updater
@@ -52,7 +54,7 @@ The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) b
 * **Blur effects** with a Performance Mode for slower machines, a choice of text fonts, UI scaling, and font-size controls.
 * **System Tray Support**: Minimize on game launch, close to tray, or start in the background.
 * **Multi-Language UI**: Full support for **English** and **Română**.
-* **In-App Updater**: Automatic update checks; the AppImage and the Windows installer update themselves from GitHub Releases.
+* **In-App Updater**: Automatic update checks at startup, with an **Install now / Install later** card; the AppImage and the Windows installer update themselves from GitHub Releases.
 * *...plus a hidden 🐧 Easter Egg waiting to be discovered!*
 
 ---

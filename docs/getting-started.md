@@ -5,7 +5,9 @@
 Download the latest release from the [Releases](https://github.com/mavericul/nexus-deck/releases) page:
 
 - **Linux**: the `.AppImage`. Make it executable (`chmod +x NexusDeck-*.AppImage`) and run it. It adds
-  itself to the application menu (turn this off in **Launcher Config → General**).
+  itself to the application menu (`~/.local/share/applications/nexusdeck.desktop`) and keeps that entry
+  pointing to the AppImage if you move it. When NexusDeck is also installed as a package, it doesn't add a
+  second entry.
 - **Arch / CachyOS**: the `PKGBUILD` attached to the release (`makepkg -si`), or the `.tar.gz` archive.
 - **Windows 10 / 11**: the `-setup.exe` installer (Start Menu entry, uninstaller), or the portable `.zip`.
 
@@ -49,12 +51,19 @@ can copy and run yourself. It opens automatically at startup while something is 
 
 ## Updating NexusDeck
 
-NexusDeck checks GitHub Releases for new versions. Open **Launcher Config → General → Application
-Updates** (or **Settings → System** in Big Picture), then choose **Download & Install**. NexusDeck
-restarts with the new version.
+NexusDeck checks GitHub Releases for a new version when it starts. When one is found, a card appears at
+the bottom right of the library with the new version and two buttons:
 
-Download & Install works for the Linux AppImage and for the Windows version installed with the setup.
-The `.tar.gz`, the PKGBUILD and the portable Windows `.zip` open the release page instead.
+- **Install now** downloads the update, with a progress bar, and restarts NexusDeck with the new version;
+- **Install later** hides the card. A dot next to **Launcher Config** in the sidebar reminds you that an
+  update is waiting.
+
+You can also check yourself in **Launcher Config → General → Application Updates** (**Check for
+Updates**, then **Download & Install**), or in **Settings → System** in Big Picture.
+
+Installing from NexusDeck works for the Linux AppImage and for the Windows version installed with the
+setup. For the `.tar.gz`, the PKGBUILD and the portable Windows `.zip`, the card offers **View release**
+instead, which opens the release page.
 
 ## Where NexusDeck stores data
 
@@ -76,8 +85,9 @@ The `.tar.gz`, the PKGBUILD and the portable Windows `.zip` open the release pag
 
 **Windows:** the same files live under `%APPDATA%\nexusdeck\`.
 
-Interface preferences such as the theme, language, view mode and Big Picture settings are stored by the
-interface itself and survive updates.
+Interface preferences (theme and custom themes, language, view mode, sorting, Launcher Config options and
+Big Picture settings) are in `~/.config/nexusdeck/settings.json` (`%APPDATA%\nexusdeck\settings.json` on
+Windows) and survive updates.
 
 ## Linux and Windows
 

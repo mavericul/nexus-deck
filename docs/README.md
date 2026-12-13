@@ -9,7 +9,7 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 | Guide | What it covers |
 |---|---|
 | [Getting started](getting-started.md) | Installation, dependencies, first launch, updates, where NexusDeck stores its data |
-| [Your library](library.md) | Game sources (Steam, Epic, GOG, Lutris, custom), sidebar, search, sorting, collections, the context menu |
+| [Your library](library.md) | Game sources (Steam, Epic, GOG, Lutris, custom), sidebar, the game page, search, sorting, collections, the context menu |
 | [Game settings](game-settings.md) | Per-game configuration: Wine/Proton runner, prefix, tweaks, Gamescope, DLL overrides, environment variables, profiles, Wine tools |
 | [Wine & Proton runners](runners.md) | Runner Manager, downloading GE-Proton, the default runner, installing Windows games from a setup `.exe` |
 | [Epic Games](epic-games.md) | Login, installing, downloads, updates, cloud saves, Heroic integration |
@@ -17,7 +17,7 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 | [Emulation](emulation.md) | Supported systems and emulators, ROM folders, Emulator Manager, RetroArch cores, BIOS files, quitting with the controller |
 | [Big Picture mode](big-picture.md) | Controller navigation, tabs, the two-level library, on-screen keyboard, game options, quick settings |
 | [Save backups](backups.md) | Backing up and restoring game saves, automatic backups before each launch |
-| [Dashboard](dashboard.md) | Play statistics, disk usage per game, deleting unused runners and prefixes, system information |
+| [Dashboard](dashboard.md) | Play statistics and top games, disk usage per game, deleting unused runners and prefixes, system information |
 | [Customization](customization.md) | Theme Centre, launcher configuration, system tray, language |
 | [Troubleshooting](troubleshooting.md) | The launch log and solutions to common problems |
 
@@ -33,7 +33,10 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - Custom games: any Windows `.exe` or native executable, or install a game from its setup `.exe`
 - Emulated games from ROM folders (23 systems, from NES to Xbox 360)
 - Favorites, hidden games, collections (tags), search, sorting, grid and list views
-- Automatic playtime tracking, with a [Dashboard](dashboard.md) of play statistics
+- A page for every game: play stats and a per-day chart, recent sessions, HowLongToBeat times, size on disk,
+  a description from Steam or PCGamingWiki, save backups and your own notes
+- Automatic playtime tracking, with a [Dashboard](dashboard.md) of play statistics and a chart of your top
+  games
 - A download queue (up to 3 downloads) and an optional speed limit for GOG and GE-Proton downloads
 - Desktop shortcuts and "Add to Steam" for any installed game
 
@@ -43,7 +46,7 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - Disk usage per game, and deleting unused runners and orphaned prefixes
 - DXVK, vkd3d-proton, Esync, Fsync, FSR, BattlEye and Easy Anti-Cheat runtimes, DLL overrides, environment variables
 - GameMode, MangoHud and Gamescope support
-- Wine tools (winecfg, regedit, task manager, control panel, console) and running any `.exe` inside a game's prefix
+- Wine tools (Winetricks, winecfg, regedit, task manager, control panel, console) and running any `.exe` inside a game's prefix
 - A log of every launch, with login tokens hidden, for troubleshooting
 
 **Big Picture**
@@ -54,9 +57,11 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - Quick settings: volume, brightness, night light, Wi-Fi, Bluetooth, updates, power options
 
 **Everything else**
-- Save backups with automatic safety snapshots, and optional backups before every launch
+- Save backups with automatic save-folder detection (Ludusavi manifest), safety snapshots, and optional
+  backups before every launch
 - System information (CPU, GPU, memory, drives, OS) in About
 - Theme Centre with presets, a custom theme studio and background patterns
 - System tray, start in Big Picture or in the background
+- Discord Rich Presence (optional)
 - English and Romanian interface
-- In-app updates
+- In-app updates, with a card that offers **Install now** or **Install later**
