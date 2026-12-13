@@ -15,16 +15,48 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
+/* Theme tokens. They are registered as colors so a theme change (the Theme engine section
+   repaints the whole site) fades smoothly, gradients included. */
+@property --bg{syntax:"<color>";inherits:true;initial-value:#080b17}
+@property --surface{syntax:"<color>";inherits:true;initial-value:#0f1426}
+@property --surface-2{syntax:"<color>";inherits:true;initial-value:#161c33}
+@property --line{syntax:"<color>";inherits:true;initial-value:#232b4a}
+@property --fg{syntax:"<color>";inherits:true;initial-value:#eef1fb}
+@property --muted{syntax:"<color>";inherits:true;initial-value:#9aa3c2}
+@property --faint{syntax:"<color>";inherits:true;initial-value:#6b7496}
+@property --indigo{syntax:"<color>";inherits:true;initial-value:#6366f1}
+@property --indigo-soft{syntax:"<color>";inherits:true;initial-value:#a5b4fc}
+@property --cyan{syntax:"<color>";inherits:true;initial-value:#22d3ee}
+@property --purple{syntax:"<color>";inherits:true;initial-value:#a855f7}
+@property --logo-1{syntax:"<color>";inherits:true;initial-value:#a855f7}
+@property --logo-2{syntax:"<color>";inherits:true;initial-value:#4f46e5}
+@property --logo-3{syntax:"<color>";inherits:true;initial-value:#06b6d4}
+@property --shadow{syntax:"<color>";inherits:true;initial-value:rgba(0,0,0,.9)}
 :root{
   --bg:#080b17; --surface:#0f1426; --surface-2:#161c33; --line:#232b4a;
   --fg:#eef1fb; --muted:#9aa3c2; --faint:#6b7496;
   --indigo:#6366f1; --indigo-soft:#a5b4fc; --cyan:#22d3ee; --purple:#a855f7;
+  --logo-1:#a855f7; --logo-2:#4f46e5; --logo-3:#06b6d4; --shadow:rgba(0,0,0,.9);
   --ok:#34d399; --focus:#fbbf24;
   --display:"Chakra Petch", "Segoe UI", system-ui, sans-serif;
   --body:"Manrope", system-ui, -apple-system, sans-serif;
   --mono:"IBM Plex Mono", ui-monospace, monospace;
   color-scheme:dark;
+  transition:--bg .6s ease,--surface .6s ease,--surface-2 .6s ease,--line .6s ease,--fg .6s ease,--muted .6s ease,--faint .6s ease,
+    --indigo .6s ease,--indigo-soft .6s ease,--cyan .6s ease,--purple .6s ease,--logo-1 .6s ease,--logo-2 .6s ease,--logo-3 .6s ease,--shadow .6s ease;
 }
+/* The app's presets (Theme engine tabs). Nexus Dark keeps the defaults above. */
+:root[data-theme="cyber-crimson"]{--bg:#090408;--surface:#160a12;--surface-2:#1f0e19;--line:#3b1226;--fg:#fff1f2;--muted:#fda4af;--faint:#b4707c;
+  --indigo:#e11d48;--indigo-soft:#fda4af;--cyan:#f97316;--purple:#f43f5e;--logo-1:#f43f5e;--logo-2:#be123c;--logo-3:#fb923c}
+:root[data-theme="emerald-matrix"]{--bg:#020c08;--surface:#061c14;--surface-2:#0a2a1e;--line:#064e3b;--fg:#ecfdf5;--muted:#6ee7b7;--faint:#3f9e7c;
+  --indigo:#10b981;--indigo-soft:#6ee7b7;--cyan:#22d3ee;--purple:#34d399;--logo-1:#10b981;--logo-2:#059669;--logo-3:#06b6d4}
+:root[data-theme="nordic-frost"]{--bg:#191d24;--surface:#242933;--surface-2:#2e3440;--line:#3b4252;--fg:#eceff4;--muted:#d8dee9;--faint:#8f9bb0;
+  --indigo:#5e81ac;--indigo-soft:#88c0d0;--cyan:#88c0d0;--purple:#81a1c1;--logo-1:#88c0d0;--logo-2:#5e81ac;--logo-3:#b48ead}
+:root[data-theme="daylight-clean"]{--bg:#f1f5f9;--surface:#ffffff;--surface-2:#e8edf3;--line:#cbd5e1;--fg:#0f172a;--muted:#475569;--faint:#64748b;
+  --indigo:#4f46e5;--indigo-soft:#4f46e5;--cyan:#0284c7;--purple:#7c3aed;--logo-1:#9333ea;--logo-2:#4f46e5;--logo-3:#06b6d4;--shadow:rgba(15,23,42,.28);color-scheme:light}
+:root[data-theme="sakura-blossom"]{--bg:#fdf2f8;--surface:#ffffff;--surface-2:#fce7f3;--line:#fbcfe8;--fg:#500724;--muted:#9d174d;--faint:#be5a86;
+  --indigo:#db2777;--indigo-soft:#db2777;--cyan:#e11d48;--purple:#ec4899;--logo-1:#f472b6;--logo-2:#db2777;--logo-3:#fb7185;--shadow:rgba(80,7,36,.22);color-scheme:light}
+@media (prefers-reduced-motion:reduce){:root{transition:none}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:inherit}
@@ -38,20 +70,20 @@ p{margin:0}
 
 /* brand */
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none}
-.brand svg{width:36px;height:36px;flex:none;filter:drop-shadow(0 4px 14px rgba(99,102,241,.45))}
+.brand svg{width:36px;height:36px;flex:none;filter:drop-shadow(0 4px 14px color-mix(in srgb,var(--indigo) 45%,transparent))}
 .word{font:700 21px/1 var(--display);letter-spacing:.06em}
-.word .n{background:linear-gradient(90deg,#fff,#cbd5e1 55%,#a5b4fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.word .n{background:linear-gradient(90deg,var(--fg),var(--muted) 55%,var(--indigo-soft));-webkit-background-clip:text;background-clip:text;color:transparent}
 .word .d{color:var(--cyan)}
 
 /* top bar */
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
-.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:rgba(8,11,23,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;gap:24px;height:64px}
 .top nav{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
 .top nav a{text-decoration:none}
 .top nav a:hover{color:var(--fg)}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:12px;font:600 15px/1 var(--display);letter-spacing:.03em;text-decoration:none;border:1px solid transparent;white-space:nowrap}
-.btn-primary{background:linear-gradient(135deg,var(--purple),var(--indigo));color:#fff;box-shadow:0 8px 28px -8px rgba(124,58,237,.7)}
+.btn-primary{background:linear-gradient(135deg,var(--purple),var(--indigo));color:#fff;box-shadow:0 8px 28px -8px color-mix(in srgb,var(--purple) 70%,transparent)}
 .btn-primary:hover{filter:brightness(1.1)}
 .btn-ghost{border-color:var(--line);background:var(--surface);color:var(--fg)}
 .btn-ghost:hover{border-color:var(--indigo)}
@@ -59,12 +91,12 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 @media (max-width:760px){.top nav{display:none}.top .btn{margin-left:auto}}
 
 /* screenshot frame */
-.shot{border-radius:16px;border:1px solid var(--line);background:var(--surface);padding:6px;box-shadow:0 30px 80px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.02) inset;min-width:0}
+.shot{border-radius:16px;border:1px solid var(--line);background:var(--surface);padding:6px;box-shadow:0 30px 80px -30px var(--shadow),0 0 0 1px rgba(255,255,255,.02) inset;min-width:0}
 .shot img{display:block;width:100%;height:auto;border-radius:11px;aspect-ratio:16/10;object-fit:cover;background:var(--surface-2)}
 
 /* hero */
 .hero{position:relative;padding-block:72px 40px;overflow:hidden}
-.hero::before{content:"";position:absolute;inset:-200px -10% auto;height:640px;background:radial-gradient(60% 60% at 30% 40%,rgba(168,85,247,.22),transparent 70%),radial-gradient(50% 50% at 75% 30%,rgba(34,211,238,.14),transparent 70%);pointer-events:none}
+.hero::before{content:"";position:absolute;inset:-200px -10% auto;height:640px;background:radial-gradient(60% 60% at 30% 40%,color-mix(in srgb,var(--purple) 22%,transparent),transparent 70%),radial-gradient(50% 50% at 75% 30%,color-mix(in srgb,var(--cyan) 14%,transparent),transparent 70%);pointer-events:none}
 .hero .wrap{position:relative}
 .hero h1{font-size:clamp(40px,7vw,76px);font-weight:700;max-width:14ch}
 .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--purple),var(--indigo) 45%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -105,7 +137,7 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .tab{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--muted);padding:8px 14px;border-radius:10px;font:600 13px var(--display);letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
 .tab:hover{color:var(--fg)}
-.tab[aria-selected="true"]{color:var(--fg);border-color:var(--indigo);background:rgba(99,102,241,.14)}
+.tab[aria-selected="true"]{color:var(--fg);border-color:var(--indigo);background:color-mix(in srgb,var(--indigo) 14%,transparent)}
 .dots{display:inline-flex;gap:3px}
 .dots i{width:8px;height:8px;border-radius:50%}
 
@@ -114,12 +146,13 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 @media (max-width:900px){.wide-head{grid-template-columns:minmax(0,1fr);gap:20px}}
 .shot.wide img{aspect-ratio:16/9}
 /* theme showcase */
-.themes{position:relative;background:linear-gradient(180deg,transparent,rgba(99,102,241,.06) 30%,rgba(99,102,241,.06) 70%,transparent)}
+.themes{position:relative;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--indigo) 6%,transparent) 30%,color-mix(in srgb,var(--indigo) 6%,transparent) 70%,transparent)}
 .themes-head{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:48px;align-items:end;margin-bottom:36px}
 @media (max-width:900px){.themes-head{grid-template-columns:minmax(0,1fr);gap:20px}}
-.track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;gap:16px;scrollbar-width:none;border-radius:16px;min-width:0}
-.track::-webkit-scrollbar{display:none}
-.slide{flex:0 0 100%;scroll-snap-align:center;min-width:0}
+/* the screenshots sit on top of each other and cross-fade: one window that changes theme */
+.track{display:grid;min-width:0;border-radius:16px}
+.slide{grid-area:1/1;min-width:0;opacity:0;visibility:hidden;transition:opacity .6s ease,visibility 0s linear .6s}
+.slide.on{opacity:1;visibility:visible;transition:opacity .6s ease,visibility 0s}
 .slide figcaption{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:14px;color:var(--muted)}
 .slide figcaption b{color:var(--fg);font:600 15px var(--display);letter-spacing:.03em}
 .slide{margin:0}
@@ -146,7 +179,7 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 /* lightbox */
 .shot img{cursor:zoom-in;transition:transform .2s ease}
 .shot:hover img{transform:scale(1.01)}
-.zoom-hint{position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;background:rgba(8,11,23,.78);border:1px solid var(--line);font:500 12px var(--mono);color:var(--fg);opacity:0;transition:opacity .2s;pointer-events:none}
+.zoom-hint{position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--bg) 78%,transparent);border:1px solid var(--line);font:500 12px var(--mono);color:var(--fg);opacity:0;transition:opacity .2s;pointer-events:none}
 .zoom-hint svg{width:14px;height:14px}
 .shot{position:relative}
 .shot:hover .zoom-hint,.shot:focus-within .zoom-hint{opacity:1}
@@ -155,14 +188,14 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .lightbox::backdrop{background:rgba(4,6,14,.94)}
 .lb-inner{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;cursor:zoom-out;
   padding:max(56px, calc(env(safe-area-inset-top,0px) + 56px)) max(16px, env(safe-area-inset-right,0px)) max(20px, env(safe-area-inset-bottom,0px)) max(16px, env(safe-area-inset-left,0px))}
-.lb-inner img{display:block;max-width:100%;max-height:calc(100% - 40px);width:auto;height:auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);box-shadow:0 30px 90px -20px rgba(0,0,0,.9)}
+.lb-inner img{display:block;max-width:100%;max-height:calc(100% - 40px);width:auto;height:auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);box-shadow:0 30px 90px -20px var(--shadow)}
 .lb-cap{font-size:14px;color:var(--muted);text-align:center;max-width:80ch}
 .lb-close{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);right:max(12px, env(safe-area-inset-right,0px));width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer;display:grid;place-items:center}
 .lb-close svg{width:18px;height:18px}
 .lb-close:hover{border-color:var(--indigo)}
 
 /* NexusDeck 2: comparația cu 1.7 */
-.v2{border-top:1px solid var(--line);background:radial-gradient(70% 60% at 85% 0%,rgba(34,211,238,.08),transparent 70%)}
+.v2{border-top:1px solid var(--line);background:radial-gradient(70% 60% at 85% 0%,color-mix(in srgb,var(--cyan) 8%,transparent),transparent 70%)}
 .v2-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:start}
 @media (max-width:900px){.v2-grid{grid-template-columns:minmax(0,1fr);gap:32px}}
 .cmp{padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
@@ -186,7 +219,7 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .facts span{font:12px var(--mono);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
 .facts b{color:var(--fg);font-weight:500}
 .method{margin-top:16px;font-size:13px;color:var(--faint);line-height:1.55}
-.upgrade{margin-top:28px;padding:18px 20px;border-radius:14px;border:1px solid rgba(99,102,241,.45);background:rgba(99,102,241,.08)}
+.upgrade{margin-top:28px;padding:18px 20px;border-radius:14px;border:1px solid color-mix(in srgb,var(--indigo) 45%,transparent);background:color-mix(in srgb,var(--indigo) 8%,transparent)}
 .upgrade h3{font-size:16px;margin-bottom:6px}
 .upgrade p{font-size:14px;color:var(--muted)}
 
@@ -216,12 +249,12 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .faq-grid .lead a{color:var(--indigo-soft)}
 .faq{display:grid;gap:10px}
 .faq details{border:1px solid var(--line);border-radius:14px;background:var(--surface);transition:border-color .2s}
-.faq details[open]{border-color:rgba(99,102,241,.55)}
+.faq details[open]{border-color:color-mix(in srgb,var(--indigo) 55%,transparent)}
 .faq summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:16px;padding:16px 20px;font:600 16px/1.35 var(--display);letter-spacing:.01em}
 .faq summary::-webkit-details-marker{display:none}
 .faq summary::after{content:"";flex:none;margin-left:auto;width:10px;height:10px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-3px) rotate(45deg);transition:transform .2s}
 .faq details[open] summary::after{transform:translateY(2px) rotate(-135deg);border-color:var(--cyan)}
-.faq summary:hover{color:#fff}
+.faq summary:hover{color:var(--fg)}
 .faq .a{padding:0 20px 18px;color:var(--muted);font-size:15px}
 .faq .a p+p{margin-top:10px}
 .faq .a b{color:var(--fg);font-weight:600}
@@ -231,7 +264,7 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 
 /* final */
 .final{text-align:center;padding-block:96px}
-.final .logo-big{width:84px;height:84px;margin:0 auto 26px;filter:drop-shadow(0 12px 40px rgba(99,102,241,.55))}
+.final .logo-big{width:84px;height:84px;margin:0 auto 26px;filter:drop-shadow(0 12px 40px color-mix(in srgb,var(--indigo) 55%,transparent))}
 .final h2{font-size:clamp(32px,5vw,52px)}
 .final .lead{margin:14px auto 0}
 .final .ctas{justify-content:center}
@@ -239,7 +272,7 @@ footer{border-top:1px solid var(--line);padding-block:28px;color:var(--faint);fo
 footer .wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
 footer .brand svg{width:26px;height:26px}
 footer .word{font-size:16px}
-@media (prefers-reduced-motion:reduce){.meter i{animation:none;width:70%}.track{scroll-behavior:auto}}
+@media (prefers-reduced-motion:reduce){.meter i{animation:none;width:70%}.slide,.slide.on{transition:none}}
 </style>
 </head>
 <body>
@@ -247,7 +280,7 @@ footer .word{font-size:16px}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <linearGradient id="nexus-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#a855f7"/><stop offset="50%" stop-color="#4f46e5"/><stop offset="100%" stop-color="#06b6d4"/>
+      <stop offset="0%" style="stop-color:var(--logo-1)"/><stop offset="50%" style="stop-color:var(--logo-2)"/><stop offset="100%" style="stop-color:var(--logo-3)"/>
     </linearGradient>
     <symbol id="logo" viewBox="0 0 100 100">
       <rect width="100" height="100" rx="24" ry="24" fill="url(#nexus-grad)"/>
@@ -425,12 +458,12 @@ footer .word{font-size:16px}
 
       <div class="bar">
         <div class="tabs" role="tablist" aria-label="Themes">
-          <button class="tab" role="tab" aria-selected="true" data-i="0"><span class="dots"><i style="background:#6366f1"></i><i style="background:#a855f7"></i><i style="background:#06b6d4"></i></span>Nexus Dark</button>
-          <button class="tab" role="tab" aria-selected="false" data-i="1"><span class="dots"><i style="background:#e11d48"></i><i style="background:#f43f5e"></i><i style="background:#f97316"></i></span>Cyber Crimson</button>
-          <button class="tab" role="tab" aria-selected="false" data-i="2"><span class="dots"><i style="background:#10b981"></i><i style="background:#22c55e"></i><i style="background:#06b6d4"></i></span>Emerald Matrix</button>
-          <button class="tab" role="tab" aria-selected="false" data-i="3"><span class="dots"><i style="background:#5e81ac"></i><i style="background:#81a1c1"></i><i style="background:#88c0d0"></i></span>Nordic Frost</button>
-          <button class="tab" role="tab" aria-selected="false" data-i="4"><span class="dots"><i style="background:#4f46e5"></i><i style="background:#7c3aed"></i><i style="background:#0284c7"></i></span>Daylight Clean</button>
-          <button class="tab" role="tab" aria-selected="false" data-i="5"><span class="dots"><i style="background:#db2777"></i><i style="background:#ec4899"></i><i style="background:#e11d48"></i></span>Sakura Blossom</button>
+          <button class="tab" role="tab" aria-selected="true" data-i="0" data-theme="nexus-default"><span class="dots"><i style="background:#6366f1"></i><i style="background:#a855f7"></i><i style="background:#06b6d4"></i></span>Nexus Dark</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="1" data-theme="cyber-crimson"><span class="dots"><i style="background:#e11d48"></i><i style="background:#f43f5e"></i><i style="background:#f97316"></i></span>Cyber Crimson</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="2" data-theme="emerald-matrix"><span class="dots"><i style="background:#10b981"></i><i style="background:#22c55e"></i><i style="background:#06b6d4"></i></span>Emerald Matrix</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="3" data-theme="nordic-frost"><span class="dots"><i style="background:#5e81ac"></i><i style="background:#81a1c1"></i><i style="background:#88c0d0"></i></span>Nordic Frost</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="4" data-theme="daylight-clean"><span class="dots"><i style="background:#4f46e5"></i><i style="background:#7c3aed"></i><i style="background:#0284c7"></i></span>Daylight Clean</button>
+          <button class="tab" role="tab" aria-selected="false" data-i="5" data-theme="sakura-blossom"><span class="dots"><i style="background:#db2777"></i><i style="background:#ec4899"></i><i style="background:#e11d48"></i></span>Sakura Blossom</button>
         </div>
         <div class="carousel-nav">
           <button class="arrow" id="prev" aria-label="Previous theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -438,8 +471,8 @@ footer .word{font-size:16px}
         </div>
       </div>
 
-      <div class="track" id="track" tabindex="0" aria-label="Theme screenshots, use arrow keys to browse">
-        <figure class="slide"><div class="shot"><img src="shots/library.jpg" alt="Library in the Nexus Dark theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Nexus Dark</b><span>The default: indigo, violet and cyan</span></figcaption></figure>
+      <div class="track" id="track" tabindex="0" aria-label="Theme screenshots, use the arrow keys to change the theme">
+        <figure class="slide on"><div class="shot"><img src="shots/library.jpg" alt="Library in the Nexus Dark theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Nexus Dark</b><span>The default: indigo, violet and cyan</span></figcaption></figure>
         <figure class="slide"><div class="shot"><img src="shots/theme-cyber-crimson.jpg" alt="Library in the Cyber Crimson theme with a grid background" loading="lazy" width="2160" height="1350"></div><figcaption><b>Cyber Crimson</b><span>Dark · grid pattern</span></figcaption></figure>
         <figure class="slide"><div class="shot"><img src="shots/theme-emerald-matrix.jpg" alt="Library in the Emerald Matrix theme with a dotted background" loading="lazy" width="2160" height="1350"></div><figcaption><b>Emerald Matrix</b><span>Dark · dot pattern</span></figcaption></figure>
         <figure class="slide"><div class="shot"><img src="shots/theme-nordic-frost.jpg" alt="Library in the Nordic Frost theme" loading="lazy" width="2160" height="1350"></div><figcaption><b>Nordic Frost</b><span>Dark · cool slate blues</span></figcaption></figure>
@@ -644,30 +677,27 @@ footer .word{font-size:16px}
 
 <script>
 (function(){
+  // Theme engine: the screenshot cross-fades and the whole site takes on the preset's colors
   var track=document.getElementById('track');
   var slides=[].slice.call(track.children);
   var tabs=[].slice.call(document.querySelectorAll('#themes .tab'));
   var current=0;
   function go(i){
     current=(i+slides.length)%slides.length;
-    track.scrollTo({left:slides[current].getBoundingClientRect().left-track.getBoundingClientRect().left+track.scrollLeft,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-    mark(current);
+    slides.forEach(function(s,k){s.classList.toggle('on',k===current);s.setAttribute('aria-hidden',k===current?'false':'true')});
+    tabs.forEach(function(t,k){t.setAttribute('aria-selected',k===current?'true':'false')});
+    var id=tabs[current].dataset.theme;
+    if(id==='nexus-default'){document.documentElement.removeAttribute('data-theme')}else{document.documentElement.setAttribute('data-theme',id)}
   }
-  function mark(i){tabs.forEach(function(t,k){t.setAttribute('aria-selected',k===i?'true':'false')});}
+  slides.forEach(function(s,k){if(k)s.setAttribute('aria-hidden','true')});
+  // the other screenshots load right away, so the first switch doesn't fade into an empty frame
+  slides.forEach(function(s){var im=s.querySelector('img');if(im)im.loading='eager'});
   tabs.forEach(function(t){t.addEventListener('click',function(){go(+t.dataset.i)})});
   document.getElementById('prev').addEventListener('click',function(){go(current-1)});
   document.getElementById('next').addEventListener('click',function(){go(current+1)});
   track.addEventListener('keydown',function(e){
     if(e.key==='ArrowRight'){e.preventDefault();go(current+1)}
     if(e.key==='ArrowLeft'){e.preventDefault();go(current-1)}
-  });
-  var t;
-  track.addEventListener('scroll',function(){
-    clearTimeout(t);
-    t=setTimeout(function(){
-      var i=Math.round(track.scrollLeft/(slides[1].getBoundingClientRect().left-slides[0].getBoundingClientRect().left));
-      if(i!==current&&i>=0&&i<slides.length){current=i;mark(i)}
-    },80);
   });
 
   var dimg=document.getElementById('dash-img');
