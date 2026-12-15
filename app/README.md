@@ -186,10 +186,13 @@ The version is the one in `Cargo.toml` (currently `2.1.7`), also shown in the to
 
 ## Big Picture
 
-- **Tabs**: Installed, Favorites, Steam, Epic, GOG, Emulation.
+- **Tabs**: Installed, Favorites, Stores, Sideloaded, Emulation.
   - Installed has the Continue / Favorites / All games rows.
-  - Steam / Epic / GOG have two levels: the installed games plus a "Not installed" card (a mosaic of
-    covers), and inside it the games that aren't installed. B goes back.
+  - Stores has three levels: the stores (Steam, Epic, GOG), then a store's installed games plus a
+    "Not installed" card (a mosaic of covers), and inside it the games that aren't installed. B goes
+    back one level.
+  - Sideloaded has the games that don't come from a store: Linux Native, Lutris and Windows games added
+    by hand (Wine / Proton), one row each.
   - Emulation shows the systems first (PS2, SNES…), then the games of the chosen system.
 - **Hero**: the source or the system and emulator, play time, last played, ProtonDB, runner,
   arguments; the Play / Install / Open button; the blurred background of the selected game.

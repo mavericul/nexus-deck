@@ -447,9 +447,28 @@ fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWin
 // Starea interfeței (doar pe firul UI)
 // ---------------------------------------------------------------------------------------------
 
-/// Filele de sus, în ordinea din aplicație (BP_LIBRARY_TABS)
-const TABS: [&str; 6] = ["installed", "favorites", "steam", "epic", "gog", "emulator"];
-const STORE_TABS: [&str; 3] = ["steam", "epic", "gog"];
+/// Filele de sus: magazinele sunt într-o singură filă, pe niveluri (ca Emularea), iar jocurile
+/// din afara magazinelor (Lutris, Linux Native, adăugate de mână) în „Sideloaded”
+const TABS: [&str; 5] = ["installed", "favorites", "stores", "sideloaded", "emulator"];
+/// Magazinele din fila Stores, în ordine
+const STORES: [&str; 3] = ["steam", "epic", "gog"];
+
+/// Magazinul unui joc (steam / epic / gog); jocurile Heroic merg la magazinul din care vin
+fn store_of(g: &Game) -> Option<&'static str> {
+    match source_tag(g) {
+        "STEAM" => Some("steam"),
+        "EPIC" => Some("epic"),
+        "GOG" => Some("gog"),
+        "HEROIC" if g.id.starts_with("epic_") => Some("epic"),
+        "HEROIC" if g.id.starts_with("gog_") => Some("gog"),
+        _ => None,
+    }
+}
+
+/// Jocurile din fila Sideloaded: nici din magazine, nici emulate
+fn is_sideloaded(g: &Game) -> bool {
+    !is_emulated(g) && store_of(g).is_none()
+}
 const RECENT_MAX: usize = 5;
 
 #[derive(Clone, PartialEq)]
@@ -457,7 +476,9 @@ enum Entry {
     Game(usize),
     /// Un sistem din Emulare (nivelul 1)
     System(String),
-    /// Cardul „Neinstalate” din Steam / Epic / GOG (nivelul 1)
+    /// Un magazin din fila Stores (nivelul 1)
+    Shop(String),
+    /// Cardul „Neinstalate” din magazinul ales (nivelul 2)
     Store,
 }
 
@@ -518,6 +539,9 @@ struct State {
     tab: usize,
     emu_system: Option<String>,
     emu_return: usize,
+    /// Magazinul deschis în fila Stores (nivelul 2) și cardul la care se întoarce B
+    store: Option<String>,
+    shop_return: usize,
     store_level2: bool,
     store_return: usize,
 
@@ -617,7 +641,7 @@ impl State {
             self.tr.t("runner.steam")
         } else if win_ui() {
             self.tr.t("runner.native")
-        } else if p == "native" {
+        } else if p == "native" || source_tag(g) == "NATIVE" {
             self.tr.t("runner.linux_native")
         } else if p.is_empty() || p == "/usr/bin/wine" {
             "System Wine".into()
@@ -707,8 +731,36 @@ fn build_rows(state: &mut State) -> (Vec<(String, String, Vec<Entry>)>, bool) {
             systems.sort_by_key(|s| sys_name(s).to_lowercase());
             (vec![("systems".into(), String::new(), systems.into_iter().map(Entry::System).collect())], true)
         }
-        src => {
-            let mine: Vec<usize> = all.iter().copied().filter(|&i| source_tag(&games[i]).eq_ignore_ascii_case(src)).collect();
+        "sideloaded" => {
+            // Câte un rând pe fel: Linux Native, Lutris, Windows prin Wine / Proton
+            let side: Vec<usize> = all.iter().copied().filter(|&i| is_sideloaded(&games[i]) && games[i].is_installed()).collect();
+            let of = |tag: &str| side.iter().copied().filter(|&i| source_tag(&games[i]) == tag).collect::<Vec<_>>();
+            let rest: Vec<usize> = side.iter().copied().filter(|&i| !matches!(source_tag(&games[i]), "NATIVE" | "LUTRIS")).collect();
+            let mut rows = vec![
+                ("native".to_string(), tr.t("runner.linux_native").to_uppercase(), to_entries(of("NATIVE"))),
+                ("lutris".to_string(), "LUTRIS".to_string(), to_entries(of("LUTRIS"))),
+                ("wine".to_string(), tr.t("bp.row.wine").to_uppercase(), to_entries(rest)),
+            ];
+            rows.retain(|r| !r.2.is_empty());
+            if rows.len() > 1 {
+                return (rows, false);
+            }
+            (vec![("side".into(), String::new(), to_entries(side))], true)
+        }
+        _ => {
+            // Nivelul 1: magazinele care au jocuri
+            let Some(src) = state.store.clone() else {
+                let shops: Vec<Entry> =
+                    STORES.iter().filter(|st| all.iter().any(|&i| store_of(&games[i]) == Some(**st))).map(|st| Entry::Shop(st.to_string())).collect();
+                return (vec![("shops".into(), String::new(), shops)], true);
+            };
+            let mine: Vec<usize> = all.iter().copied().filter(|&i| store_of(&games[i]) == Some(src.as_str())).collect();
+            if mine.is_empty() {
+                // Magazinul nu mai are jocuri (deconectat): înapoi la magazine
+                state.store = None;
+                state.store_level2 = false;
+                return build_rows(state);
+            }
             let installed: Vec<usize> = mine.iter().copied().filter(|&i| games[i].is_installed()).collect();
             let uninstalled: Vec<usize> = mine.iter().copied().filter(|&i| !games[i].is_installed()).collect();
             if state.store_level2 {
@@ -729,7 +781,7 @@ fn build_rows(state: &mut State) -> (Vec<(String, String, Vec<Entry>)>, bool) {
 
 /// Jocurile din spatele unei intrări (pentru sisteme și „Neinstalate”)
 fn entry_games(state: &State, e: &Entry) -> Vec<usize> {
-    let tab = state.tab_key();
+    let store = state.store.as_deref();
     match e {
         Entry::Game(i) => vec![*i],
         Entry::System(sys) => (0..state.games.len())
@@ -742,10 +794,16 @@ fn entry_games(state: &State, e: &Entry) -> Vec<usize> {
             let mut v: Vec<usize> = (0..state.games.len())
                 .filter(|&i| {
                     let g = &state.games[i];
-                    listed(g) && !g.is_installed() && source_tag(g).eq_ignore_ascii_case(tab)
+                    listed(g) && !g.is_installed() && store_of(g).is_some() && store_of(g) == store
                 })
                 .collect();
             v.sort_by_key(|&i| state.games[i].title.to_lowercase());
+            v
+        }
+        Entry::Shop(st) => {
+            // Instalatele întâi (coperta de pe card și fundalul)
+            let mut v: Vec<usize> = (0..state.games.len()).filter(|&i| listed(&state.games[i]) && store_of(&state.games[i]) == Some(st.as_str())).collect();
+            v.sort_by_key(|&i| (!state.games[i].is_installed(), std::cmp::Reverse(state.games[i].last_played_ms())));
             v
         }
     }
@@ -798,13 +856,34 @@ fn card_for(state: &mut State, e: &Entry) -> Card {
                 tiles: ModelRc::default(),
             }
         }
+        Entry::Shop(st) => {
+            let list = entry_games(state, e);
+            let sample = list.iter().map(|&i| state.games[i].id.clone()).find(|id| state.covers.contains_key(id));
+            let cover = sample.and_then(|id| state.image(&id, false));
+            Card {
+                kind: 1,
+                id: format!("__shop_{st}").into(),
+                title: state.tr.t(&format!("bp.stores.name.{st}")).into(),
+                badge: state.tr.tv("sidebar.games_count", &[("count", &list.len().to_string())]).into(),
+                badge_tag: st.to_uppercase().into(),
+                has_cover: cover.is_some(),
+                cover: cover.unwrap_or_default(),
+                status: SharedString::new(),
+                status_label: SharedString::new(),
+                progress: -1.0,
+                installed: true,
+                favorite: false,
+                big: st.to_uppercase().into(),
+                tiles: ModelRc::default(),
+            }
+        }
         Entry::Store => {
             let list = entry_games(state, e);
             let ids: Vec<String> = list.iter().map(|&i| state.games[i].id.clone()).filter(|id| state.covers.contains_key(id)).take(4).collect();
             let tiles: Vec<Image> = ids.iter().filter_map(|id| state.image(id, true)).collect();
             Card {
                 kind: 2,
-                id: format!("__store_{}", state.tab_key()).into(),
+                id: format!("__store_{}", state.store.as_deref().unwrap_or("")).into(),
                 title: state.tr.t("bp.store.uninstalled").into(),
                 badge: state.tr.t("bp.store.library_card").into(),
                 badge_tag: SharedString::new(),
@@ -898,12 +977,30 @@ fn update_breadcrumb(ui: &AppWindow, state: &State) {
                 ui.set_crumb_back(SharedString::new());
             }
         }
-    } else if STORE_TABS.contains(&tab) && state.store_level2 {
+    } else if tab == "stores" {
+        // Stores › Steam › Neinstalate
         ui.set_crumb_visible(true);
-        ui.set_crumb_first_accent(false);
-        ui.set_crumb_a(tr.t(&format!("bp.tab.{tab}")).to_uppercase().into());
-        ui.set_crumb_b(tr.t("bp.store.uninstalled").to_uppercase().into());
-        ui.set_crumb_back(format!("B · {}", tr.t("bp.store.back_installed")).to_uppercase().into());
+        let stores = tr.t("bp.tab.stores");
+        match (&state.store, state.store_level2) {
+            (None, _) => {
+                ui.set_crumb_first_accent(true);
+                ui.set_crumb_a(stores.to_uppercase().into());
+                ui.set_crumb_b(tr.t("bp.stores.choose").to_uppercase().into());
+                ui.set_crumb_back(SharedString::new());
+            }
+            (Some(st), false) => {
+                ui.set_crumb_first_accent(false);
+                ui.set_crumb_a(stores.to_uppercase().into());
+                ui.set_crumb_b(tr.t(&format!("bp.stores.name.{st}")).to_uppercase().into());
+                ui.set_crumb_back(format!("B · {stores}").to_uppercase().into());
+            }
+            (Some(st), true) => {
+                ui.set_crumb_first_accent(false);
+                ui.set_crumb_a(format!("{stores} › {}", tr.t(&format!("bp.stores.name.{st}"))).to_uppercase().into());
+                ui.set_crumb_b(tr.t("bp.store.uninstalled").to_uppercase().into());
+                ui.set_crumb_back(format!("B · {}", tr.t("bp.store.back_installed")).to_uppercase().into());
+            }
+        }
     } else {
         ui.set_crumb_visible(false);
     }
@@ -1001,16 +1098,34 @@ fn update_hero(ui: &AppWindow, state: &mut State) {
         Entry::Store => {
             let list = entry_games(state, &entry);
             hero_key = list.first().map(|&i| state.games[i].id.clone()).unwrap_or_default();
-            let tab = state.tab_key();
+            let st = state.store.clone().unwrap_or_default();
             ui.set_hero_kind(2);
             ui.set_hero_title(tr.t("bp.store.uninstalled").into());
-            ui.set_hero_badge(tr.t(&format!("bp.tab.{tab}")).into());
-            ui.set_hero_badge_tag(tab.to_uppercase().into());
+            ui.set_hero_badge(st.to_uppercase().into());
+            ui.set_hero_badge_tag(st.to_uppercase().into());
             ui.set_hero_pt_icon(3);
             ui.set_hero_pt(tr.tv("sidebar.games_count", &[("count", &list.len().to_string())]).into());
             ui.set_hero_chips(strings(Vec::new()));
             ui.set_hero_desc(tr.t("bp.store.library_desc").into());
             ui.set_hero_button("open-store".into());
+            ui.set_hero_button_label(tr.t("bp.emu.open_system").to_uppercase().into());
+        }
+        Entry::Shop(st) => {
+            let list = entry_games(state, &entry);
+            hero_key = list.first().map(|&i| state.games[i].id.clone()).unwrap_or_default();
+            let installed = list.iter().filter(|&&i| state.games[i].is_installed()).count();
+            let minutes: u64 = list.iter().map(|&i| state.games[i].playtime_minutes.unwrap_or(0)).sum();
+            ui.set_hero_kind(1);
+            ui.set_hero_title(tr.t(&format!("bp.stores.name.{st}")).into());
+            ui.set_hero_badge(st.to_uppercase().into());
+            ui.set_hero_badge_tag(st.to_uppercase().into());
+            let count = tr.tv("bp.stores.count", &[("installed", &installed.to_string()), ("total", &list.len().to_string())]);
+            let pt = fmt_playtime(minutes);
+            ui.set_hero_pt_icon(2);
+            ui.set_hero_pt(if pt.is_empty() { count } else { format!("{count} · {pt}") }.into());
+            ui.set_hero_chips(strings(Vec::new()));
+            ui.set_hero_desc(tr.t("bp.stores.desc").into());
+            ui.set_hero_button("open".into());
             ui.set_hero_button_label(tr.t("bp.emu.open_system").to_uppercase().into());
         }
     }
@@ -1135,6 +1250,7 @@ fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Op
     let focused = selected_entry(state).filter(|_| !reset).map(|e| match e {
         Entry::Game(gi) => format!("g:{}", state.games[gi].id),
         Entry::System(s) => format!("s:{s}"),
+        Entry::Shop(st) => format!("shop:{st}"),
         Entry::Store => "store".into(),
     });
     let row_key = state.rows.get(state.sel_row).map(|r| r.key.clone()).filter(|_| !reset);
@@ -1153,6 +1269,7 @@ fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Op
                 Some(match e {
                     Entry::Game(gi) => format!("g:{}", state.games[*gi].id),
                     Entry::System(s) => format!("s:{s}"),
+                    Entry::Shop(st) => format!("shop:{st}"),
                     Entry::Store => "store".into(),
                 }) == focused
             });
@@ -1620,6 +1737,7 @@ fn set_tab(ui: &AppWindow, tab: usize) {
     with_state(|state| {
         state.tab = tab;
         state.emu_system = None;
+        state.store = None;
         state.store_level2 = false;
         rebuild_rows_in(ui, state, true, None);
     });
@@ -1643,6 +1761,13 @@ fn activate_selected(ui: &AppWindow) {
         Entry::System(sys) => with_state(|s| {
             s.emu_return = s.rows.get(s.sel_row).map(|r| r.col).unwrap_or(0);
             s.emu_system = Some(sys);
+            rebuild_rows_in(ui, s, true, None);
+        })
+        .unwrap_or(()),
+        Entry::Shop(st) => with_state(|s| {
+            s.shop_return = s.rows.get(s.sel_row).map(|r| r.col).unwrap_or(0);
+            s.store = Some(st);
+            s.store_level2 = false;
             rebuild_rows_in(ui, s, true, None);
         })
         .unwrap_or(()),
@@ -1678,9 +1803,14 @@ fn level_back(ui: &AppWindow) -> bool {
             let col = s.emu_return;
             rebuild_rows_in(ui, s, true, Some(col));
             true
-        } else if STORE_TABS.contains(&s.tab_key()) && s.store_level2 {
+        } else if s.tab_key() == "stores" && s.store_level2 {
             s.store_level2 = false;
             let col = s.store_return;
+            rebuild_rows_in(ui, s, true, Some(col));
+            true
+        } else if s.tab_key() == "stores" && s.store.is_some() {
+            s.store = None;
+            let col = s.shop_return;
             rebuild_rows_in(ui, s, true, Some(col));
             true
         } else {
@@ -2772,6 +2902,8 @@ fn main() -> Result<(), slint::PlatformError> {
         tab: 0,
         emu_system: None,
         emu_return: 0,
+        store: None,
+        shop_return: 0,
         store_level2: false,
         store_return: 0,
         rows: Vec::new(),

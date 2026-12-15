@@ -242,8 +242,10 @@ component GameCard inherits Rectangle {
             }
 
             // Sistem: coperta unui joc, întunecată, cu prescurtarea mare deasupra
+            // Sistemele din Emulare și magazinele din Stores (badge-tag: STEAM / EPIC / GOG)
             if card.kind == 1: Rectangle {
-                background: @radial-gradient(circle, Theme.accent.with-alpha(0.35) 0%, Theme.bg2 70%);
+                property <color> glow: card.badge-tag == "" ? Theme.accent : Theme.source-color(card.badge-tag);
+                background: @radial-gradient(circle, glow.with-alpha(0.35) 0%, Theme.bg2 70%);
                 if card.has-cover: Image {
                     width: parent.width;
                     height: parent.height;
@@ -254,7 +256,17 @@ component GameCard inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     spacing: 12px;
-                    HorizontalLayout { alignment: center; Icon { source: @image-url("icons/joystick.svg"); tint: Theme.accent; size: 48px; } }
+                    HorizontalLayout {
+                        alignment: center;
+                        Icon {
+                            source: card.badge-tag == "STEAM" ? @image-url("icons/disc.svg")
+                                : card.badge-tag == "EPIC" ? @image-url("icons/shield.svg")
+                                : card.badge-tag == "GOG" ? @image-url("icons/box.svg")
+                                : @image-url("icons/joystick.svg");
+                            tint: glow;
+                            size: 48px;
+                        }
+                    }
                     Text {
                         text: card.big;
                         color: #ffffff;

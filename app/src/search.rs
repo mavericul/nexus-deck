@@ -30,13 +30,18 @@ pub fn search_rows(state: &State, all: &[usize], q: &str) -> Vec<Entry> {
                 "installed" => g.is_installed(),
                 "favorites" => g.favorite == Some(true),
                 "emulator" => is_emulated(g) && g.is_installed(),
-                src => source_tag(g).eq_ignore_ascii_case(src),
+                "sideloaded" => is_sideloaded(g) && g.is_installed(),
+                // Stores: toate magazinele, sau doar cel deschis
+                _ => match state.store.as_deref() {
+                    Some(st) => store_of(g) == Some(st),
+                    None => store_of(g).is_some(),
+                },
             }
         })
         .filter(|&i| matches(&games[i], q))
         .collect();
-    // În filele magazinelor: instalatele întâi (ordinea din aplicație)
-    if STORE_TABS.contains(&TABS[state.tab]) {
+    // În fila magazinelor: instalatele întâi (ordinea din aplicație)
+    if TABS[state.tab] == "stores" {
         v.sort_by_key(|&i| (!games[i].is_installed(), games[i].title.to_lowercase()));
     }
     v.into_iter().map(Entry::Game).collect()

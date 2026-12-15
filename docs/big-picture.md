@@ -53,7 +53,8 @@ Windows, Xbox controllers.
 |---|---|
 | **Installed** | All installed games from every source, starting with **Continue** |
 | **Favorites** | Your favorites |
-| **Steam**, **Epic**, **GOG** | Two levels: installed games, then the rest of the library |
+| **Stores** | Three levels: Steam, Epic and GOG, then a store's installed games, then the rest of its library |
+| **Sideloaded** | Games that don't come from a store: Linux Native, Lutris, and Windows games you added yourself (Wine / Proton) |
 | **Emulation** | Two levels: systems, then their games |
 
 ### Continue
@@ -64,12 +65,19 @@ source), **Favorites**, then **All games** in alphabetical order. **Left / Right
 selected when you enter Big Picture. **Continue** includes the games you launched from NexusDeck and, for
 Steam games, the last played date Steam keeps, so games you started from Steam itself show up too.
 
-### Steam, Epic and GOG
+### Stores
 
-The carousel shows the installed games, followed by a **Not installed** card with the number of games you
-own but haven't installed. Open it with **A** to browse those games, and install one from its options.
-**B** brings you back to the installed games. When an installation finishes, the game moves to the first
-level by itself.
+The carousel first shows one card per store that has games (**Steam**, **Epic Games**, **GOG**), with how
+many of its games are installed and your total playtime. **A** opens a store: its installed games,
+followed by a **Not installed** card with the number of games you own but haven't installed. Open that card
+with **A** to browse those games, and install one from its options. **B** goes back one level at a time
+(*Stores › Steam › Not installed*). When an installation finishes, the game moves to the installed games by
+itself.
+
+### Sideloaded
+
+Games that don't come from a store, in one row per kind when there are several: **Linux Native**,
+**Lutris**, and **Windows (Wine / Proton)** for Windows games you added yourself.
 
 ### Emulation
 
@@ -89,8 +97,8 @@ See [Emulation](emulation.md#quitting-a-game-with-the-controller) for quitting a
 | **Y** | Space |
 | **B** / Start | Close the keyboard |
 
-The library is filtered as you type. In the Steam, Epic, GOG and Emulation tabs, search looks through all
-the games of the tab, installed or not. **B** on the main screen clears the search.
+The library is filtered as you type. In the Stores tab, search looks through all
+the games of every store (or of the store you opened), installed or not. **B** on the main screen clears the search.
 
 ## Game options
 
