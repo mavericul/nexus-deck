@@ -439,7 +439,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     d.set_count_installed(visible.iter().filter(|&&i| gs[i].is_installed()).count() as i32);
     d.set_count_favorites(visible.iter().filter(|&&i| gs[i].favorite == Some(true)).count() as i32);
     d.set_count_hidden(valid.iter().filter(|&&i| gs[i].hidden == Some(true)).count() as i32);
-    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR"]
+    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE"]
         .iter()
         .map(|tag| {
             let n = visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count();
@@ -476,6 +476,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
             "favorites" => t("lib.favorite_games"),
             "installed" => t("lib.installed_games"),
             "emulator" => tv("lib.source_prefix", &[("source", &t("sidebar.emulation"))]),
+            "native" => tv("lib.source_prefix", &[("source", &t("runner.linux_native"))]),
             n => match n.strip_prefix("tag:") {
                 Some(tag) => tv("lib.collection_prefix", &[("name", tag)]),
                 None => tv("lib.source_prefix", &[("source", &n.to_uppercase())]),
@@ -1587,7 +1588,7 @@ fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
     d.set_ctx_shortcut(can_shortcut);
     d.set_ctx_steam(can_shortcut && !g.id.starts_with("steam_"));
     // Jocurile emulate rulează nativ (emulatorul), fără prefix Wine
-    d.set_ctx_wine(!crate::win_ui() && tag != "STEAM" && tag != "NATIVE" && !is_emulated(&g));
+    d.set_ctx_wine(!crate::win_ui() && tag != "STEAM" && tag != "NATIVE" && g.runner_path != "native" && !is_emulated(&g));
     // Colecțiile (tag-urile) din toată biblioteca, bifate cele în care e jocul
     let mine: Vec<String> = g.tags.clone().unwrap_or_default();
     let mut all: Vec<String> = with_state(|s| s.games.iter().flat_map(|x| x.tags.iter().flatten().cloned()).collect()).unwrap_or_default();

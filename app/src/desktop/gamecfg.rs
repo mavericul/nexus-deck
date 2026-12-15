@@ -42,7 +42,7 @@ fn runner_display(path: &str) -> String {
     if path == "steam" {
         t("runner.steam")
     } else if path == "native" {
-        t("runner.native")
+        t(if crate::win_ui() { "runner.native" } else { "runner.linux_native" })
     } else if path.is_empty() || path == "/usr/bin/wine" {
         "System Wine".into()
     } else if path.contains("lutris") {
@@ -133,10 +133,11 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
     d.set_add_menu(false);
 
     // Runner-ele: Wine-ul sistemului, cele găsite, apoi cel al jocului dacă lipsește din listă
-    let mut paths = vec!["/usr/bin/wine".to_string()];
-    let mut labels = vec![t("modal.game.system_wine")];
-    let mut names = vec![String::new()];
-    for (name, path) in runners.iter().filter(|(_, p)| !p.is_empty() && p != "/usr/bin/wine") {
+    // „Linux Native” imediat după Wine-ul sistemului: jocul pornește direct, fără Wine
+    let mut paths = vec!["/usr/bin/wine".to_string(), "native".to_string()];
+    let mut labels = vec![t("modal.game.system_wine"), t("runner.linux_native")];
+    let mut names = vec![String::new(), String::new()];
+    for (name, path) in runners.iter().filter(|(_, p)| !p.is_empty() && p != "/usr/bin/wine" && p != "native") {
         paths.push(path.clone());
         labels.push(if name.is_empty() { runner_display(path) } else { name.clone() });
         names.push(name.clone());
@@ -147,9 +148,15 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
         labels.push(runner_display(&target));
         names.push(String::new());
     }
-    let ri = paths.iter().position(|p| *p == target).unwrap_or(0);
+    let mut ri = paths.iter().position(|p| *p == target).unwrap_or(0);
+    // Jocurile native adăugate înainte de opțiunea „Linux Native” aveau Wine-ul sistemului
+    // (porneau oricum direct): fereastra le arată ca native
+    if target == "/usr/bin/wine" && g.as_ref().is_some_and(|g| source_tag(g) == "NATIVE") {
+        ri = 1;
+    }
     d.set_gm_runners(strings(labels));
     d.set_gm_runner_index(ri as i32);
+    d.set_gm_native_index(if crate::win_ui() { -1 } else { 1 });
 
     let s = |v: Option<&String>| SharedString::from(v.map(String::as_str).unwrap_or(""));
     d.set_gm_new(g.is_none());
@@ -324,8 +331,17 @@ fn browse_exe(ui: &AppWindow) {
         d.set_gm_exe(path.clone().into());
         // Titlul din numele fișierului, dacă e gol
         if d.get_gm_name().trim().is_empty() {
-            let name = path.rsplit('/').next().unwrap_or("").replace(".exe", "");
-            d.set_gm_name(name.into());
+            d.set_gm_name(title_from_file(&path).into());
+        }
+        // Un .exe merge prin Wine, orice altceva (binar Linux, .sh, AppImage) pornește nativ
+        if !crate::win_ui() {
+            let exe = path.to_lowercase().ends_with(".exe");
+            let native = d.get_gm_runner_index() == d.get_gm_native_index();
+            if !exe && !native {
+                d.set_gm_runner_index(d.get_gm_native_index());
+            } else if exe && native {
+                d.set_gm_runner_index(0);
+            }
         }
     });
 }
@@ -483,9 +499,11 @@ fn save(ui: &AppWindow) {
         "fps_limit": fps,
     });
 
+    let native = !crate::win_ui() && d.get_gm_runner_index() == d.get_gm_native_index();
     let mut env: HashMap<String, String> = HashMap::new();
+    // Ajustările Wine nu se aplică unui joc nativ
     let mut flag = |on: bool, k: &str, v: &str| {
-        if on {
+        if on && !native {
             env.insert(k.into(), v.into());
         }
     };
@@ -501,7 +519,7 @@ fn save(ui: &AppWindow) {
         .filter(|(k, _)| !k.is_empty())
         .map(|(k, v)| if v.is_empty() { k } else { format!("{k}={v}") })
         .collect();
-    if !dlls.is_empty() {
+    if !dlls.is_empty() && !native {
         env.insert("WINEDLLOVERRIDES".into(), dlls.join(";"));
     }
     for (k, v) in kv_rows(&d.get_gm_envs()) {
@@ -514,7 +532,7 @@ fn save(ui: &AppWindow) {
     let runner = with_state(|s| s.desk.gm.runner_paths.get(d.get_gm_runner_index().max(0) as usize).cloned()).flatten().unwrap_or_else(|| "/usr/bin/wine".into());
     let opt = |s: SharedString| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     let exe = d.get_gm_exe().trim().to_string();
-    let prefix = opt(d.get_gm_prefix());
+    let prefix = if native { None } else { opt(d.get_gm_prefix()) };
     let args = d.get_gm_args().trim().to_string();
     let pre = d.get_gm_pre().trim().to_string();
     let post = d.get_gm_post().trim().to_string();

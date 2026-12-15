@@ -7,7 +7,8 @@
   and the **Big Picture** button.
 - **Sidebar**:
   - **Library**: Installed, Favorites, Hidden.
-  - **Sources**: Steam, Epic Games, GOG Galaxy, Lutris / Wine, Emulation, each with its game count.
+  - **Sources**: Steam, Epic Games, GOG Galaxy, Lutris / Wine, Linux Native, Emulation, each with its game
+    count.
   - **Collections**: your collections (see [Collections](#collections)).
   - **Management**: Dashboard, Runner Manager, Emulator Manager, Launcher Config.
   - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel,
@@ -77,6 +78,12 @@ Refresh them with **Scan** next to Lutris / Wine.
 Log in with the **Login** button next to GOG Galaxy. Your whole GOG library appears, installed or not, and
 GOG games are installed from GOG's official installers. GOG games installed by Heroic are detected too.
 Everything about GOG is in [GOG](gog.md).
+
+### Linux Native
+
+Native Linux games you added yourself (runner **Linux Native** in their [settings](game-settings.md)), with
+a green **NATIVE** badge. **Add** next to Linux Native in the sidebar opens the **Add Game** window. A `.sh`
+script without the executable permission is started through `bash`.
 
 ### Emulation
 

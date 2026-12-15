@@ -10,7 +10,7 @@ or **Properties** in [Big Picture](big-picture.md#properties). Changes are saved
 |---|---|
 | **Game Title** | The name shown in the library. |
 | **Executable File** | The `.exe` (Windows games, run through Wine/Proton on Linux), a native program, or a `.sh` script. For Steam, Lutris and emulated games this is set automatically. |
-| **Wine / Proton Runner Version** | Which Wine or Proton build runs the game (Linux). See [Runners](runners.md). Hidden for emulated games. |
+| **Wine / Proton Runner Version** | Which Wine or Proton build runs the game (Linux). See [Runners](runners.md). Choose **Linux Native** for a native Linux game (a binary, a `.sh` script or an AppImage): it starts directly, without Wine, and the Wine prefix, the Wine tweaks and the DLL overrides are hidden. Picking an executable that isn't an `.exe` selects **Linux Native** by itself. Hidden for emulated games. |
 | **Wine Prefix** | The folder that acts as the game's Windows installation (Linux). Leave empty for the default. Hidden for emulated games. |
 | **Launch Arguments** | Extra arguments for the game, for example `-dx11 -nolauncher`. Quotes group arguments with spaces. For emulated games, the arguments go to the emulator, before the ROM. |
 | **Cover Image URL** | The cover shown on the card. |

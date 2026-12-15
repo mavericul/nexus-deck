@@ -90,7 +90,7 @@ fn source_tag(g: &Game) -> &'static str {
             "gog" => return "GOG",
             "heroic" => return "HEROIC",
             "lutris" => return "LUTRIS",
-            "custom" => return "CUSTOM",
+            "custom" => return if is_linux_native(g) { "NATIVE" } else { "CUSTOM" },
             _ => {}
         }
         if g.exe_path.starts_with("heroic://") {
@@ -110,6 +110,16 @@ fn source_tag(g: &Game) -> &'static str {
         return "PROTON";
     }
     "NATIVE"
+}
+
+/// Un joc Linux nativ adăugat de mână: runner-ul „Linux Native”, sau (jocurile adăugate înainte
+/// de opțiune) un executabil care nu e .exe, pe care lansarea îl pornea oricum direct
+fn is_linux_native(g: &Game) -> bool {
+    if win_ui() || is_emulated(g) {
+        return false;
+    }
+    let exe = g.exe_path.to_lowercase();
+    g.runner_path == "native" || (!exe.is_empty() && !exe.contains("://") && !exe.ends_with(".exe"))
 }
 
 fn is_gog(g: &Game) -> bool {
@@ -605,8 +615,10 @@ impl State {
         let p = g.runner_path.as_str();
         if p == "steam" {
             self.tr.t("runner.steam")
-        } else if win_ui() || p == "native" {
+        } else if win_ui() {
             self.tr.t("runner.native")
+        } else if p == "native" {
+            self.tr.t("runner.linux_native")
         } else if p.is_empty() || p == "/usr/bin/wine" {
             "System Wine".into()
         } else if p.contains("lutris") {
@@ -2047,7 +2059,7 @@ fn prop_rows(s: &State) -> Vec<(&'static str, PropRow)> {
         rows.push(save);
         return rows;
     }
-    let runner = s.runners.iter().find(|r| r.path == d.runner_path).map(|r| r.name.clone()).unwrap_or_else(|| {
+    let runner = s.runners.iter().find(|r| r.path == d.runner_path && r.path != "native").map(|r| r.name.clone()).unwrap_or_else(|| {
         let tmp = Game { runner_path: d.runner_path.clone(), ..Default::default() };
         s.runner_label(&tmp)
     });
@@ -2069,6 +2081,9 @@ fn prop_rows(s: &State) -> Vec<(&'static str, PropRow)> {
     // Pe Windows jocurile rulează nativ: runner-ul și ajustările Wine nu au sens
     if win_ui() {
         rows.retain(|(k, _)| *k == "launch_args" || *k == "save");
+    } else if d.runner_path == "native" {
+        // Joc Linux nativ: fără ajustările Wine
+        rows.retain(|(k, _)| matches!(*k, "runner_path" | "use_gamemode" | "use_mangohud" | "launch_args" | "save"));
     }
     rows
 }
@@ -2119,7 +2134,11 @@ fn props_nav(ui: &AppWindow, dx: i32, dy: i32) {
 
 fn cycle_prop(s: &mut State, key: &str, dir: i32) {
     let emu = s.emu.clone();
-    let runners: Vec<String> = s.runners.iter().map(|r| r.path.clone()).collect();
+    let mut runners: Vec<String> = s.runners.iter().map(|r| r.path.clone()).collect();
+    // „Linux Native” după Wine-ul sistemului (lista de runnere conține doar Wine / Proton)
+    if !win_ui() && !runners.iter().any(|r| r == "native") {
+        runners.insert(runners.len().min(1), "native".into());
+    }
     let Some(p) = s.props.as_mut() else { return };
     let sys = s.games.iter().find(|g| g.id == p.game_id).map(system_of).unwrap_or_default();
     let info = emu.as_ref().and_then(|o| o.systems.iter().find(|x| x.id == sys));
@@ -2255,6 +2274,11 @@ fn save_props(ui: &AppWindow) {
             set("WINE_FULLSCREEN_FSR", d.fsr, "1");
             set("BATTLEYE_RUNTIME", d.battleye, "1");
             set("EASY_ANTI_CHEAT_RUNTIME", d.eac, "1");
+            if d.runner_path == "native" {
+                for k in ["DXVK_ENABLE", "DXVK_ENABLED", "NEXUS_DISABLE_VKD3D", "WINEESYNC", "WINEFSYNC", "WINE_FULLSCREEN_FSR", "BATTLEYE_RUNTIME", "EASY_ANTI_CHEAT_RUNTIME", "WINEDLLOVERRIDES"] {
+                    env.remove(k);
+                }
+            }
             g.env_vars = Some(env);
         });
     }

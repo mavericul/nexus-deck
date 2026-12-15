@@ -566,6 +566,8 @@ export global Desk {
     in property <string> gm-core-ph;
     in property <[string]> gm-runners;
     in-out property <int> gm-runner-index;
+    // Poziția opțiunii „Linux Native” în listă (-1 pe Windows)
+    in property <int> gm-native-index: -1;
     in-out property <bool> gm-adv;
     in-out property <bool> gm-dxvk;
     in-out property <bool> gm-vkd3d: true;
@@ -2997,6 +2999,20 @@ export component DesktopView inherits Rectangle {
                         action-clicked => { Desk.source-action("lutris"); }
                         right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "lutris"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
                     }
+                    // Jocurile Linux native adăugate de mână (runner-ul „Linux Native”)
+                    if !Theme.windows: SourceItem {
+                        text: Desk.t("runner.linux_native");
+                        icon: @image-url("icons/terminal.svg");
+                        tint: #34d399;
+                        action-fg: #34d399;
+                        action-hover: #059669;
+                        count: Desk.src-counts[5];
+                        action: Desk.t("sidebar.add");
+                        action-icon: @image-url("icons/plus.svg");
+                        active: Desk.nav == "native";
+                        clicked => { Desk.nav-to("native"); }
+                        action-clicked => { Desk.add-game(false); }
+                    }
                     SourceItem {
                         text: Desk.t("sidebar.emulation");
                         icon: @image-url("icons/joystick.svg");
@@ -4505,7 +4521,7 @@ export component DesktopView inherits Rectangle {
                         FieldLabel { text: Desk.t("modal.game.runner"); }
                         DSelect { options: Desk.gm-runners; index <=> Desk.gm-runner-index; }
                     }
-                    if !Desk.gm-emu && !Theme.windows: VerticalLayout {
+                    if !Desk.gm-emu && !Theme.windows && Desk.gm-runner-index != Desk.gm-native-index: VerticalLayout {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.prefix"); }
                         Field { text <=> Desk.gm-prefix; placeholder: Desk.t("modal.game.exe_placeholder"); }
@@ -4513,7 +4529,7 @@ export component DesktopView inherits Rectangle {
                     VerticalLayout {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.args"); }
-                        Field { text <=> Desk.gm-args; placeholder: Desk.gm-args-ph; }
+                        Field { text <=> Desk.gm-args; placeholder: Desk.gm-runner-index == Desk.gm-native-index ? "" : Desk.gm-args-ph; }
                     }
                     VerticalLayout {
                         spacing: 4px;
@@ -4565,7 +4581,7 @@ export component DesktopView inherits Rectangle {
                         al := VerticalLayout {
                             padding: 14px;
                             spacing: 16px;
-                            if !Desk.gm-emu && !Theme.windows: GridLayout {
+                            if !Desk.gm-emu && !Theme.windows && Desk.gm-runner-index != Desk.gm-native-index: GridLayout {
                                 spacing: 12px;
                                 Row {
                                     ToggleTile { text: Desk.t("bp.props.dxvk"); checked <=> Desk.gm-dxvk; }
@@ -4586,7 +4602,7 @@ export component DesktopView inherits Rectangle {
                             // Gamescope (doar pe Linux)
                             if !Theme.windows: VerticalLayout {
                                 spacing: 8px;
-                                if !Desk.gm-emu: Rectangle { height: 1px; background: Theme.border.with-alpha(0.4); }
+                                if !Desk.gm-emu && Desk.gm-runner-index != Desk.gm-native-index: Rectangle { height: 1px; background: Theme.border.with-alpha(0.4); }
                                 SubTitle { text: Desk.t("gamescope.title").to-uppercase(); height: 20px; }
                                 ToggleTile { text: Desk.t("gamescope.enable"); checked <=> Desk.gs-on; }
                                 VerticalLayout {
@@ -4608,7 +4624,7 @@ export component DesktopView inherits Rectangle {
                                 }
                             }
                             // Suprascrieri DLL (Wine, doar pe Linux)
-                            if !Desk.gm-emu && !Theme.windows: VerticalLayout {
+                            if !Desk.gm-emu && !Theme.windows && Desk.gm-runner-index != Desk.gm-native-index: VerticalLayout {
                                 spacing: 8px;
                                 Rectangle { height: 1px; background: Theme.border.with-alpha(0.4); }
                                 HorizontalLayout {

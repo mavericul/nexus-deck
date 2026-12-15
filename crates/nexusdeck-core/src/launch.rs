@@ -1332,6 +1332,7 @@ pub fn launch_game_inner(
             #[cfg(not(target_os = "windows"))]
             {
                 let mut is_wine = false;
+                let mut run_script = false;
 
                 let runner = if exe_path.to_lowercase().ends_with(".exe") {
                     is_wine = true;
@@ -1355,6 +1356,10 @@ pub fn launch_game_inner(
                     } else {
                         return Err("Nu s-a găsit niciun runner Wine/Proton valid.".to_string());
                     }
+                } else if exe_path.to_lowercase().ends_with(".sh") && !is_executable_file(&exe_path) {
+                    // Un script fără drept de execuție (ex. dezarhivat dintr-un .zip) pornește prin shell
+                    run_script = true;
+                    if command_exists("bash") { "bash".to_string() } else { "sh".to_string() }
                 } else {
                     exe_path.clone()
                 };
@@ -1408,6 +1413,10 @@ pub fn launch_game_inner(
                         cmd.env("WINEDLLOVERRIDES", overrides);
                     }
                     cmd.env_remove("NEXUS_DISABLE_VKD3D");
+                    cmd.arg(&exe_path);
+                }
+
+                if run_script {
                     cmd.arg(&exe_path);
                 }
 
@@ -2169,4 +2178,16 @@ mod tests {
             vec!["-a", "b c", r"C:\Games\x"]
         );
     }
+}
+
+/// Fișierul are drept de execuție (Unix)
+#[cfg(unix)]
+fn is_executable_file(path: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+#[cfg(not(unix))]
+#[allow(dead_code)]
+fn is_executable_file(_: &str) -> bool {
+    true
 }
