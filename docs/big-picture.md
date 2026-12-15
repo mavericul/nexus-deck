@@ -1,6 +1,6 @@
 # Big Picture mode
 
-Big Picture is a fullscreen interface for playing on a TV or a handheld with
+Big Picture (called **NexusTV** on screen) is a fullscreen interface for playing on a TV or a handheld with
 a controller. The keyboard works too.
 
 ## Entering and leaving
