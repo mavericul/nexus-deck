@@ -87,8 +87,10 @@ export component Chip inherits Rectangle {
     in property <int> weight: 600;
     in property <length> letter-spacing: 0px;
     in property <string> family: "Manrope";
+    // Doar iconița, într-un cerc (bara de sus din Big Picture când nu e loc)
+    in property <bool> icon-only: false;
     height: h;
-    width: lay.preferred-width;
+    width: icon-only ? h : lay.preferred-width;
     border-radius: 9px;
     background: fill;
     border-width: 1px;
@@ -102,7 +104,7 @@ export component Chip inherits Rectangle {
             alignment: center;
             Icon { source: icon; tint: icon-tint; size: 15px; }
         }
-        Text {
+        if !root.icon-only: Text {
             text: root.text;
             color: fg;
             font-size: root.font-size;

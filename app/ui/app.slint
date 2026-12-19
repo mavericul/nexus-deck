@@ -766,18 +766,45 @@ export component AppWindow inherits Window {
             y: 0;
             background: @linear-gradient(180deg, Theme.bg.with-alpha(0.92) 0%, Theme.bg.with-alpha(0) 100%);
         }
+        // Bara se strânge când nu încape (ecrane 16:10, 4:3, 5:4 sau scalare mare):
+        // 1 = Setări, Ieșire, rețeaua și căutarea rămân doar cu iconiță; 2 = fără „NEXUSTV”,
+        // file și spații mai înguste; 3 = fără rețea. Lățimile se măsoară pe texte ascunse.
+        m-brand := Text { visible: false; text: "NEXUSTV"; font-family: Theme.display-font; font-size: 25px; font-weight: 700; letter-spacing: 1.5px; }
+        m-tabs := HorizontalLayout {
+            visible: false;
+            spacing: 0;
+            padding: 0;
+            for t in tabs: Text { text: t; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; }
+        }
+        m-search := Text { visible: false; text: search-query != "" ? search-query + "   ✕" : search-label; font-size: 13px; font-weight: 700; }
+        m-net := Text { visible: false; text: net-name; font-size: 12px; font-weight: 700; }
+        m-bat := Text { visible: false; text: dev-battery + "%"; font-family: Theme.mono-font; font-size: 12px; font-weight: 700; }
+        m-pad := Text { visible: false; text: pad-battery; font-size: 12px; font-weight: 700; }
+        m-settings := Text { visible: false; text: settings-label; font-size: 13px; font-weight: 700; }
+        m-exit := Text { visible: false; text: exit-label; font-size: 13px; font-weight: 700; }
+        property <length> bar-avail: root.width - 80px;
+        property <length> bar-fixed: (dev-battery >= 0 ? m-bat.preferred-width + 46px + 12px : 0px)
+            + (pad-battery != "" ? m-pad.preferred-width + 46px + 12px : 0px) + clock-row.preferred-width;
+        property <length> bar-tabs-text: m-tabs.preferred-width + 6px * max(0, tabs.length - 1) + 10px;
+        property <length> bar-need0: 52px + m-brand.preferred-width + bar-tabs-text + 40px * tabs.length + m-search.preferred-width + 46px
+            + m-net.preferred-width + 46px + 12px + bar-fixed + m-settings.preferred-width + m-exit.preferred-width + 92px + 24px * 7;
+        property <length> bar-search1: search-query != "" ? m-search.preferred-width + 46px : 40px;
+        property <length> bar-need1: 52px + m-brand.preferred-width + bar-tabs-text + 40px * tabs.length + bar-search1 + 40px + 12px + bar-fixed + 80px + 24px * 7;
+        property <length> bar-need2: 40px + bar-tabs-text + 24px * tabs.length + bar-search1 + 40px + 12px + bar-fixed + 80px + 14px * 7;
+        property <int> bar-level: bar-need0 <= bar-avail ? 0 : bar-need1 <= bar-avail ? 1 : bar-need2 <= bar-avail ? 2 : 3;
+
         HorizontalLayout {
             x: 40px;
             y: 24px;
             width: root.width - 80px;
             height: 46px;
-            spacing: 24px;
+            spacing: bar-level >= 2 ? 14px : 24px;
 
             HorizontalLayout {
                 horizontal-stretch: 0;
                 spacing: 12px;
                 VerticalLayout { alignment: center; Logo { } }
-                HorizontalLayout {
+                if bar-level < 2: HorizontalLayout {
                     spacing: 0;
                     alignment: start;
                     Text { text: "NEXUS"; color: Theme.text; font-family: Theme.display-font; font-size: 25px; font-weight: 700; letter-spacing: 1.5px; vertical-alignment: center; }
@@ -797,7 +824,7 @@ export component AppWindow inherits Window {
                     padding: 5px;
                     spacing: 6px;
                     for t[ti] in tabs: Rectangle {
-                        width: tab-label.preferred-width + 40px;
+                        width: tab-label.preferred-width + (bar-level >= 2 ? 24px : 40px);
                         border-radius: self.height / 2;
                         background: ti == tab ? Theme.accent : transparent;
                         drop-shadow-blur: ti == tab ? 16px : 0px;
@@ -836,6 +863,7 @@ export component AppWindow inherits Window {
                     weight: search-query != "" ? 700 : 500;
                     fill: Theme.bg2.with-alpha(0.9);
                     border-radius: 20px;
+                    icon-only: bar-level >= 1 && search-query == "";
                     TouchArea { clicked => { root.search(); } }
                 }
             }
@@ -847,11 +875,12 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 horizontal-stretch: 0;
                 spacing: 12px;
-                VerticalLayout {
+                if bar-level < 3: VerticalLayout {
                     alignment: center;
                     Chip {
                         h: 40px;
                         border-radius: 20px;
+                        icon-only: bar-level >= 1;
                         text: net-name;
                         font-size: 12px;
                         has-icon: true;
@@ -916,6 +945,7 @@ export component AppWindow inherits Window {
                 Chip {
                     h: 40px;
                     border-radius: 20px;
+                    icon-only: bar-level >= 1;
                     text: settings-label;
                     has-icon: true;
                     icon: @image-url("icons/settings.svg");
@@ -930,6 +960,7 @@ export component AppWindow inherits Window {
                 Chip {
                     h: 40px;
                     border-radius: 20px;
+                    icon-only: bar-level >= 1;
                     text: exit-label;
                     has-icon: true;
                     icon: @image-url("icons/monitor.svg");
@@ -1106,7 +1137,8 @@ export component AppWindow inherits Window {
             property <length> pad-y: 28px;
             property <length> info-h: 66px;
             // Lățimea cardului: cât să încapă un rând întreg (cu mărirea și glow-ul), maximum 18rem
-            property <length> card-w: clamp((self.height - label-h - info-h - pad-y * 2) * 0.75, 150px, 288px);
+            // Pe ecrane mai înguste decât 16:9 cardurile se limitează și după lățime (măcar ~5 pe rând)
+            property <length> card-w: clamp(min((self.height - label-h - info-h - pad-y * 2) * 0.75, (root.width - side * 2) / 5.2), 150px, 288px);
             property <length> gap: 28px;
             property <length> row-h: label-h + pad-y + card-w * 4 / 3 + info-h + pad-y * 0.6;
 
