@@ -243,6 +243,17 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .host-list span.none{border-color:rgba(52,211,153,.4);color:var(--ok)}
 .priv-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
 
+/* languages */
+.langs-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:center}
+@media (max-width:900px){.langs-grid{grid-template-columns:minmax(0,1fr);gap:28px}}
+.lang-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:560px){.lang-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lang-list li{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0}
+.lang-list img{flex:none;width:30px;height:21px;border-radius:3px}
+.lang-list span{display:grid;min-width:0}
+.lang-list b{font:600 15px/1.3 var(--body);overflow-wrap:anywhere}
+.lang-list small{font:12px var(--mono);color:var(--faint)}
+
 /* faq */
 .faq-grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:56px;align-items:start}
 @media (max-width:900px){.faq-grid{grid-template-columns:minmax(0,1fr);gap:28px}}
@@ -312,7 +323,7 @@ footer .word{font-size:16px}
         <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 2.2.0</a>
         <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">View source on GitHub</a>
       </div>
-      <p class="meta">Free and open source · MIT licensed · No account needed</p>
+      <p class="meta">Free and open source · MIT licensed · No account needed · 9 languages</p>
       <div class="shot"><img src="shots/library.jpg" alt="NexusDeck library: a Continue playing row with four recent games above a grid of installed games from Steam, Epic and GOG with ProtonDB ratings and playtime" width="2160" height="1350"></div>
     </div>
   </section>
@@ -534,6 +545,27 @@ footer .word{font-size:16px}
     </div>
   </section>
 
+  <section id="languages">
+    <div class="wrap langs-grid">
+      <div>
+        <div class="eyebrow">New in 2.2</div>
+        <h2>Speaks your language</h2>
+        <p class="lead" style="margin-top:16px">Nine languages, each with its flag in <b>Launcher Config → General → Language</b>. Switching takes effect at once, in the desktop view and in Big Picture, with plurals, dates and the clock done the way your language does them.</p>
+      </div>
+      <ul class="lang-list" aria-label="Interface languages">
+          <li lang="en-GB"><img src="flags/en.svg" alt="" width="30" height="21"><span><b>English</b><small>English (UK)</small></span></li>
+          <li lang="de"><img src="flags/de.svg" alt="" width="30" height="21"><span><b>Deutsch</b><small>German</small></span></li>
+          <li lang="es"><img src="flags/es.svg" alt="" width="30" height="21"><span><b>Español</b><small>Spanish</small></span></li>
+          <li lang="fr"><img src="flags/fr.svg" alt="" width="30" height="21"><span><b>Français</b><small>French</small></span></li>
+          <li lang="it"><img src="flags/it.svg" alt="" width="30" height="21"><span><b>Italiano</b><small>Italian</small></span></li>
+          <li lang="pl"><img src="flags/pl.svg" alt="" width="30" height="21"><span><b>Polski</b><small>Polish</small></span></li>
+          <li lang="pt"><img src="flags/pt.svg" alt="" width="30" height="21"><span><b>Português</b><small>Portuguese</small></span></li>
+          <li lang="ro"><img src="flags/ro.svg" alt="" width="30" height="21"><span><b>Română</b><small>Romanian</small></span></li>
+          <li lang="uk"><img src="flags/uk.svg" alt="" width="30" height="21"><span><b>Українська</b><small>Ukrainian</small></span></li>
+      </ul>
+    </div>
+  </section>
+
   <section id="privacy" class="privacy">
     <div class="wrap priv-grid">
       <div>
@@ -638,6 +670,10 @@ footer .word{font-size:16px}
         <details>
           <summary>How does it update?</summary>
           <div class="a"><p>The AppImage and the Windows installer check GitHub for a new version when they start and update themselves in a click. If you built the <code>PKGBUILD</code>, build the new one from the release.</p></div>
+        </details>
+        <details>
+          <summary>Which languages does it speak?</summary>
+          <div class="a"><p>English, German, Spanish, French, Italian, Polish, Portuguese (European), Romanian and Ukrainian. Pick one in <b>Launcher Config → General → Language</b>. A few low-level messages, like install errors from the game engine, stay in English (or Romanian when the interface is in Romanian).</p></div>
         </details>
         <details>
           <summary>Is NexusDeck affiliated with Valve, Epic or GOG?</summary>
