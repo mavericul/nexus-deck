@@ -3306,7 +3306,7 @@ dependencies = [
 
 [[package]]
 name = "nexusdeck"
-version = "2.1.8"
+version = "2.1.9"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
