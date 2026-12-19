@@ -30,7 +30,17 @@ pub async fn fetch(client: &reqwest::Client, app_id: Option<String>, title: Stri
 }
 
 async fn from_steam(client: &reqwest::Client, app_id: &str, lang: &str) -> Option<GameInfo> {
-    let l = if lang == "ro" { "romanian" } else { "english" };
+    let l = match lang {
+        "ro" => "romanian",
+        "de" => "german",
+        "fr" => "french",
+        "it" => "italian",
+        "es" => "spanish",
+        "pt" => "portuguese",
+        "pl" => "polish",
+        "uk" => "ukrainian",
+        _ => "english",
+    };
     let url = format!("https://store.steampowered.com/api/appdetails?appids={app_id}&l={l}");
     let json: serde_json::Value = client.get(&url).send().await.ok()?.json().await.ok()?;
     let data = &json[app_id]["data"];

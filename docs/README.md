@@ -64,5 +64,5 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - Theme Centre with presets, a custom theme studio and background patterns
 - System tray, start in Big Picture or in the background
 - Discord Rich Presence (optional)
-- English and Romanian interface
+- Interface in English, Deutsch, Español, Français, Italiano, Polski, Português, Română and Українська
 - In-app updates, with a card that offers **Install now** or **Install later**

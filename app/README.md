@@ -29,8 +29,10 @@ in the Tauri app. The `NEXUSDECK_SETTINGS` variable changes the path (for tests)
 - **Fonts**: Chakra Petch for headings, tabs and the logo, Manrope for text (`ui/fonts`, with the
   OFL licences next to them). The text font can be changed in Launcher Config → Interface (Inter,
   Plus Jakarta Sans, DM Sans, Outfit, Nunito or the system font); headings stay Chakra Petch.
-- **Texts** are in `ui/i18n.json` (English and Romanian; a key with the `_win` suffix replaces the
-  text on Windows).
+- **Texts** are in `ui/i18n.json` (English, German, Spanish, French, Italian, Polish, Portuguese, Romanian and
+  Ukrainian; a key with the `_win` suffix replaces the text on Windows; plural forms use the
+  `.one`, `.few` and `.many` suffixes, picked per language in `src/ui_settings.rs`). The bundled
+  Manrope and Inter include Cyrillic; Chakra Petch has none, so Ukrainian headings use the system font.
 - **Blur**: Slint has no `backdrop-filter`, so when a window or a context menu opens, the app takes
   a capture of the window without the new layer, blurs it in Rust (the equivalent of `blur(16px)`)
   and puts it under the overlay (`src/backdrop.rs`). The capture is redone when you resize the
@@ -43,8 +45,8 @@ in the Tauri app. The `NEXUSDECK_SETTINGS` variable changes the path (for tests)
 - **Tooltips** on the Dashboard and game page charts ("Nov 28: 1h 20m"), on the game page badges and
   on the ⓘ buttons replace the HTML `title` attribute, which Slint doesn't have.
 - **Icons** are Lucide icons (`ui/icons`).
-- **Messages from `nexusdeck-core`** (errors, install progress) are written in Romanian; with the
-  interface in English they are translated by pattern in `src/core_msgs.rs`.
+- **Messages from `nexusdeck-core`** (errors, install progress) are written in Romanian; in any
+  other language they are translated to English by pattern in `src/core_msgs.rs`.
 - **Navigation sounds** play only in Big Picture.
 - **Button glyphs** in the bottom bar follow the controller: Xbox (A B X Y), PlayStation (✕ ○ □ △),
   Nintendo.
@@ -67,14 +69,14 @@ only; `--version` prints the version.
 
 ## Installing and packages
 
-The version is the one in `Cargo.toml` (currently `2.1.9`), also shown in the top bar.
+The version is the one in `Cargo.toml` (currently `2.2.0`), also shown in the top bar.
 
 - **Locally, without a package**: `bash app/packaging/install-local.sh` (from the repository root)
   puts the binary in `~/.local/bin` and the menu entry and icons in `~/.local/share`. `--remove`
   deletes them.
 - **Arch / CachyOS**: `packaging/PKGBUILD` builds from the `native-v<version>` tag
   (`makepkg -si`). The package is called `nexusdeck`.
-- **GitHub release**: a `native-v2.1.9` tag starts `.github/workflows/release-native.yml`. It tests
+- **GitHub release**: a `native-v2.2.0` tag starts `.github/workflows/release-native.yml`. It tests
   `nexusdeck-core`; on Linux it builds the archive (binary, `.desktop`, icons) with the PKGBUILD
   (Arch container) and the AppImage (Ubuntu 22.04); on Windows, the Inno Setup installer
   (`packaging/windows/nexusdeck.iss`) and the portable `.zip`. Every file has its SHA-256 checksum

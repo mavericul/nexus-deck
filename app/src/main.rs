@@ -212,7 +212,7 @@ fn fmt_playtime(min: u64) -> String {
     }
 }
 
-/// relativeTime din gamepage.js (Intl.RelativeTimeFormat, numeric: "auto"), în engleză și română
+/// relativeTime din gamepage.js (Intl.RelativeTimeFormat, numeric: "auto"); textele sunt în i18n.json (rel.*)
 fn relative_time(ms: u64, lang: &str, tr: &I18n) -> String {
     let diff = now_ms().saturating_sub(ms) / 1000;
     if diff < 90 {
@@ -239,31 +239,12 @@ fn relative_time(ms: u64, lang: &str, tr: &I18n) -> String {
             n = 1;
         }
     }
-    if lang == "ro" {
-        let names = [("secundă", "secunde"), ("minut", "minute"), ("oră", "ore"), ("zi", "zile"), ("săptămână", "săptămâni"), ("lună", "luni"), ("an", "ani")];
-        if n == 1 {
-            match which {
-                3 => return "ieri".into(),
-                4 => return "săptămâna trecută".into(),
-                5 => return "luna trecută".into(),
-                6 => return "anul trecut".into(),
-                _ => return format!("acum 1 {}", names[which].0),
-            }
-        }
-        let de = n % 100 == 0 || n % 100 >= 20;
-        return format!("acum {n} {}{}", if de { "de " } else { "" }, names[which].1);
+    let _ = lang;
+    if n == 1 && which >= 3 {
+        return tr.t(["rel.yesterday", "rel.last_week", "rel.last_month", "rel.last_year"][which - 3]);
     }
-    let names = ["second", "minute", "hour", "day", "week", "month", "year"];
-    if n == 1 {
-        match which {
-            3 => return "yesterday".into(),
-            4 => return "last week".into(),
-            5 => return "last month".into(),
-            6 => return "last year".into(),
-            _ => return format!("1 {} ago", names[which]),
-        }
-    }
-    format!("{n} {}s ago", names[which])
+    let key = ["rel.second", "rel.minute", "rel.hour", "rel.day", "rel.week", "rel.month", "rel.year"][which];
+    tr.tv(key, &[("count", &n.to_string())])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1472,8 +1453,8 @@ fn install(ui: &AppWindow, id: &str) {
         // În vederea desktop, ca în aplicație: întâi fereastra cu folderul și spațiul pe disc
         desktop::epic_install_open(ui, &g);
     } else if !installs::start(ui, &g) {
-        let ro = with_state(|s| s.lang == "ro").unwrap_or(false);
-        toast(ui, &if ro { format!("{}: jocul nu poate fi instalat din NexusDeck", g.title) } else { format!("{}: this game cannot be installed from NexusDeck", g.title) });
+        let msg = with_state(|s| s.tr.tv("toast.cannot_install", &[("title", &g.title)])).unwrap_or_default();
+        toast(ui, &msg);
     }
 }
 
@@ -1831,8 +1812,7 @@ fn main_items(s: &State, g: &Game) -> Vec<(&'static str, MenuItem)> {
     if s.status.contains_key(&g.id) {
         v.push(("stop", item(t("game.btn.force_stop_title"), "■", true, false)));
     } else if s.installs.contains_key(&g.id) {
-        let label = if s.lang == "ro" { "Anulează instalarea" } else { "Cancel install" };
-        v.push(("cancel_install", item(label.into(), "■", true, false)));
+        v.push(("cancel_install", item(t("bp.cancel_install"), "■", true, false)));
     } else if g.is_installed() {
         v.push(("play", item(t("bp.opt.play"), "▸", false, false)));
     } else {
@@ -2848,6 +2828,7 @@ fn main() -> Result<(), slint::PlatformError> {
         None => eprintln!("[nexusdeck] nu există încă setări: tema și limba implicite"),
     }
     let lang = arg_value("--lang").or_else(|| settings.get("nexus_language").map(str::to_string)).unwrap_or_else(|| "en".into());
+    let lang = ui_settings::normalize_lang(&lang).to_string();
     let (theme_name, colors) = ui_settings::theme(&settings, arg_value("--theme").as_deref());
     eprintln!("[nexusdeck] tema: {theme_name} · limba: {lang}");
     core_msgs::set_language(&lang);
@@ -2996,8 +2977,8 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     if demo {
-        let ro = with_state(|s| s.lang == "ro").unwrap_or(false);
-        toast(&ui, if ro { "Nu există încă o bibliotecă NexusDeck: se afișează jocuri demo" } else { "No NexusDeck library found: showing demo games" });
+        let msg = with_state(|s| s.tr.t("toast.demo_library")).unwrap_or_default();
+        toast(&ui, &msg);
     }
 
     // Emulatoarele instalate (pentru etichete și Proprietăți): detecția durează, deci pe alt fir

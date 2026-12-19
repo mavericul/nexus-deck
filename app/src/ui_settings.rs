@@ -339,11 +339,28 @@ pub fn parse_color(hex: &str) -> slint::Color {
 // Traduceri: ui/i18n.json (en / ro; cheile cu sufixul _win sunt variantele pentru Windows)
 // ---------------------------------------------------------------------------------------------
 
+/// Limbile interfeței: cod, nume în limba respectivă, steag (ui/icons/flags/<cod>.svg)
+pub const LANGUAGES: [(&str, &str); 9] = [
+    ("en", "English (UK)"),
+    ("de", "Deutsch"),
+    ("es", "Español"),
+    ("fr", "Français"),
+    ("it", "Italiano"),
+    ("pl", "Polski"),
+    ("pt", "Português"),
+    ("ro", "Română"),
+    ("uk", "Українська"),
+];
+
+/// Codul limbii, sau "en" pentru un cod necunoscut
+pub fn normalize_lang(lang: &str) -> &'static str {
+    LANGUAGES.iter().find(|(c, _)| *c == lang).map(|(c, _)| *c).unwrap_or("en")
+}
+
 pub struct I18n {
     lang: HashMap<String, String>,
     en: HashMap<String, String>,
-    /// româna are a treia formă de plural („20 de jocuri”)
-    ro: bool,
+    code: &'static str,
 }
 
 impl I18n {
@@ -351,8 +368,9 @@ impl I18n {
         let all: HashMap<String, HashMap<String, String>> =
             serde_json::from_str(include_str!("../ui/i18n.json")).unwrap_or_default();
         let en = all.get("en").cloned().unwrap_or_default();
-        let lang = all.get(language).cloned().unwrap_or_else(|| en.clone());
-        I18n { lang, en, ro: language == "ro" }
+        let code = normalize_lang(language);
+        let lang = all.get(code).cloned().unwrap_or_else(|| en.clone());
+        I18n { lang, en, code }
     }
 
     pub fn t(&self, key: &str) -> String {
@@ -366,22 +384,16 @@ impl I18n {
         self.lang.get(key).or_else(|| self.en.get(key)).cloned().unwrap_or_else(|| key.to_string())
     }
 
-    /// Forma de plural după {count}: „<cheie>.one” (1) și, în română, „<cheie>.many” pentru
-    /// numerele cu „de” (20, 21… 100, 120…; nu 0–19, 101–119). Fără variantă: cheia simplă.
+    /// Forma de plural după {count} (regulile CLDR): „<cheie>.one”, „<cheie>.few” (polonă,
+    /// ucraineană: 2–4, 22–24…) și „<cheie>.many” (română: „20 de jocuri”; polonă și ucraineană:
+    /// 5–21, 25…). Cheia simplă e forma generală, folosită și când varianta lipsește.
     fn plural_key(&self, key: &str, vars: &[(&str, &str)]) -> String {
         let Some(n) = vars.iter().find(|(k, _)| *k == "count").and_then(|(_, v)| v.trim().parse::<u64>().ok()) else {
             return key.to_string();
         };
-        let ro = self.ro;
-        let form = if n == 1 {
-            "one"
-        } else if ro && n != 0 && !(1..=19).contains(&(n % 100)) {
-            "many"
-        } else {
-            return key.to_string();
-        };
+        let Some(form) = plural_form(self.code, n) else { return key.to_string() };
         let k = format!("{key}.{form}");
-        if self.lang.contains_key(&k) || (!ro && self.en.contains_key(&k)) { k } else { key.to_string() }
+        if self.lang.contains_key(&k) { k } else { key.to_string() }
     }
 
     pub fn tv(&self, key: &str, vars: &[(&str, &str)]) -> String {
@@ -390,6 +402,33 @@ impl I18n {
             s = s.replace(&format!("{{{k}}}"), &crate::core_msgs::localize(v));
         }
         s
+    }
+}
+
+/// Forma de plural a lui n în limba dată; None = forma generală
+pub fn plural_form(code: &str, n: u64) -> Option<&'static str> {
+    let (m10, m100) = (n % 10, n % 100);
+    match code {
+        "ro" => {
+            if n == 1 {
+                Some("one")
+            } else if n != 0 && !(1..=19).contains(&m100) {
+                Some("many")
+            } else {
+                None
+            }
+        }
+        "fr" => (n <= 1).then_some("one"),
+        "pl" | "uk" => {
+            if (code == "pl" && n == 1) || (code == "uk" && m10 == 1 && m100 != 11) {
+                Some("one")
+            } else if (2..=4).contains(&m10) && !(12..=14).contains(&m100) {
+                Some("few")
+            } else {
+                None
+            }
+        }
+        _ => (n == 1).then_some("one"),
     }
 }
 
@@ -412,5 +451,42 @@ mod plural_tests {
         assert_eq!(c(&ro, 120), "120 de jocuri");
         // fără variantă de plural: textul obișnuit
         assert_eq!(ro.tv("emu.folders_created", &[("count", "21")]), "Foldere create: 21");
+        let pl = I18n::new("pl");
+        assert_eq!(c(&pl, 1), "1 gra");
+        assert_eq!(c(&pl, 3), "3 gry");
+        assert_eq!(c(&pl, 5), "5 gier");
+        assert_eq!(c(&pl, 12), "12 gier");
+        assert_eq!(c(&pl, 22), "22 gry");
+        let uk = I18n::new("uk");
+        assert_eq!(c(&uk, 21), "21 гра");
+        assert_eq!(c(&uk, 11), "11 ігор");
+        assert_eq!(c(&uk, 3), "3 гри");
+        let fr = I18n::new("fr");
+        assert_eq!(c(&fr, 0), "0 jeu");
+        assert_eq!(c(&fr, 2), "2 jeux");
+    }
+
+    /// Fiecare limbă are toate cheile din engleză și aceleași {variabile}
+    #[test]
+    fn all_languages_complete() {
+        let all: std::collections::HashMap<String, std::collections::HashMap<String, String>> =
+            serde_json::from_str(include_str!("../ui/i18n.json")).unwrap();
+        let en = &all["en"];
+        let vars = |s: &str| {
+            let mut v: Vec<String> = s.split('{').skip(1).filter_map(|p| p.split('}').next()).map(str::to_string).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        for (code, _) in super::LANGUAGES {
+            let l = all.get(code).unwrap_or_else(|| panic!("lipsește limba {code}"));
+            for (k, v) in en {
+                if k.ends_with(".one") {
+                    continue;
+                }
+                let t = l.get(k).unwrap_or_else(|| panic!("{code}: lipsește {k}"));
+                assert_eq!(vars(v), vars(t), "{code}: variabile diferite la {k}");
+            }
+        }
     }
 }

@@ -47,7 +47,7 @@ Open **Management → Launcher Config** in the sidebar.
 | **Download Speed Limit** | In MB/s; empty or 0 means unlimited. Applies to GOG and GE-Proton downloads, and can be changed during a download. Epic downloads (made by legendary) aren't limited. |
 | **Notify About New GE-Proton Versions** | Shows a card when a new GE-Proton is released (Linux). See [Runners](runners.md#new-ge-proton-notification). |
 | **Library & Settings** | **Export** saves your library (with play time and sessions), emulation setup, tray and interface settings to one `.json` file. **Import** replaces them with the ones from such a file, then restarts NexusDeck. See [Moving to another PC](#moving-to-another-pc). |
-| **System Language** | English or Română. |
+| **System Language** | English, Deutsch, Español, Français, Italiano, Polski, Português, Română and Українська. |
 | **Application Updates** | Check for and install NexusDeck updates. See [Getting started](getting-started.md#updating-nexusdeck). |
 | **System Dependencies Wizard** | Check and install Wine, Winetricks, GameMode, MangoHud and legendary (Linux). See [Getting started](getting-started.md#dependency-wizard). |
 
@@ -106,5 +106,9 @@ With the tray enabled, NexusDeck's tray icon offers:
 
 ## Language
 
-NexusDeck is available in **English** and **Română**. Change it in **Launcher Config → General → System
+NexusDeck is available in **English**, **Deutsch**, **Español**, **Français**, **Italiano**, **Polski**,
+**Português**, **Română** and **Українська**. Change it in **Launcher Config → General → System
 Language**. The change applies immediately, including in Big Picture.
+
+Messages that come from the game engine itself (install errors and progress) are shown in Romanian when
+the interface is in Romanian and in English for every other language.

@@ -38,7 +38,7 @@ Click a game card (anywhere but its buttons), or **Details** on hover, to open i
 - a chart of the last 7 or 30 days, one bar per day; click **Last 7 days** or **Last 30 days** to switch.
   The **ⓘ** next to its title explains that sessions are recorded from NexusDeck 1.5.5 on.
 - **About**: a short description of the game with its developer, publisher, release date and genres,
-  from the Steam store (in Romanian when the game's page is translated) or, for games that are not on
+  from the Steam store (in your interface language when the game's page is translated) or, for games that are not on
   Steam, from PCGamingWiki. It's saved on your PC for 30 days, so the page doesn't wait for the network
   every time. When a game has no description (for example emulated games), the stats take the whole row.
 - **Save backups**: the save folder, the game's backups and the option to back up before each launch.

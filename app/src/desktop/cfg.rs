@@ -70,7 +70,7 @@ pub fn open(ui: &AppWindow) {
     let scale = cfg.get("uiScale").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_else(|| "100".into());
     d.set_cfg_scale_index(UI_SCALES.iter().position(|f| *f == scale).unwrap_or(1) as i32);
     let lang = with_state(|s| s.lang.clone()).unwrap_or_default();
-    d.set_cfg_lang_index(if lang == "ro" { 1 } else { 0 });
+    d.set_cfg_lang_index(ui_settings::LANGUAGES.iter().position(|(c, _)| *c == lang).unwrap_or(0) as i32);
     // Tray-ul (get_tray_settings)
     let tray: Value = std::fs::read_to_string(tray_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
     d.set_cfg_close_tray(tray["close_to_tray"].as_bool().unwrap_or(true));
@@ -191,7 +191,7 @@ pub fn action(ui: &AppWindow, action: &str) {
             crate::apply_ui_prefs(ui, &Value::Object(read_json(UI_KEY)));
         }
         "lang" => {
-            let lang = if d.get_cfg_lang_index() == 1 { "ro" } else { "en" };
+            let lang = ui_settings::LANGUAGES.get(d.get_cfg_lang_index().max(0) as usize).map(|(c, _)| *c).unwrap_or("en");
             match ui_settings::set("nexus_language", Some(lang)) {
                 Ok(()) => {
                     crate::set_language(ui, lang);

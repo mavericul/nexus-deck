@@ -178,15 +178,14 @@ fn render_stats(ui: &AppWindow) {
     let max = days.iter().map(|d| d.1).max().unwrap_or(0).max(1) as f32;
     let n = days.len();
     let every = if n > 10 { 5 } else { 1 };
-    let ro = lang == "ro";
     let bars: Vec<DBar> = days
         .iter()
         .enumerate()
         .map(|(i, (ts, sec))| DBar {
-            label: if (n - 1 - i) % every == 0 { short_date(*ts, ro).into() } else { "".into() },
+            label: if (n - 1 - i) % every == 0 { short_date(*ts, &lang).into() } else { "".into() },
             frac: *sec as f32 / max,
             today: i == n - 1,
-            tip: format!("{}: {}", short_date(*ts, ro), if *sec > 0 { fmt_dur(*sec) } else { "—".into() }).into(),
+            tip: format!("{}: {}", short_date(*ts, &lang), if *sec > 0 { fmt_dur(*sec) } else { "—".into() }).into(),
         })
         .collect();
     d.set_dash_bars(ModelRc::new(VecModel::from(bars)));

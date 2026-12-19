@@ -121,9 +121,6 @@ fn tv(key: &str, vars: &[(&str, &str)]) -> String {
     TR.with(|t| t.borrow().as_ref().map(|i| i.tv(key, vars)).unwrap_or_else(|| key.to_string()))
 }
 
-fn ro(state: &State) -> bool {
-    state.lang == "ro"
-}
 
 /// Ce n-a fost încă mutat în prototip
 
@@ -178,14 +175,27 @@ fn fmt_hours(sec: u64) -> String {
 }
 
 /// Data scurtă de sub bare: „Nov 28” / „28 nov”
-fn short_date(ts: i64, ro: bool) -> String {
+fn short_date(ts: i64, lang: &str) -> String {
     let Some(d) = chrono::DateTime::from_timestamp(ts, 0).map(|d| d.with_timezone(&chrono::Local)) else { return String::new() };
-    if ro {
-        const M: [&str; 12] = ["ian", "feb", "mar", "apr", "mai", "iun", "iul", "aug", "sept", "oct", "nov", "dec"];
-        format!("{} {}", d.format("%-d"), M[d.format("%m").to_string().parse::<usize>().unwrap_or(1) - 1])
-    } else {
-        d.format("%b %-d").to_string()
-    }
+    let day = d.format("%-d");
+    let m = d.format("%m").to_string().parse::<usize>().unwrap_or(1).clamp(1, 12) - 1;
+    let months: [&str; 12] = match lang {
+        "ro" => ["ian", "feb", "mar", "apr", "mai", "iun", "iul", "aug", "sept", "oct", "nov", "dec"],
+        "de" => ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
+        "fr" => ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+        "it" => ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"],
+        "es" => ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"],
+        "pt" => ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
+        "pl" => ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"],
+        "uk" => ["січ.", "лют.", "бер.", "квіт.", "трав.", "черв.", "лип.", "серп.", "вер.", "жовт.", "лист.", "груд."],
+        _ => return d.format("%b %-d").to_string(),
+    };
+    if lang == "de" { format!("{day}. {}", months[m]) } else { format!("{day} {}", months[m]) }
+}
+
+/// Ora în formatul limbii: 12 ore în engleză, 24 în rest
+fn clock_time(dt: &chrono::DateTime<chrono::Local>, lang: &str) -> String {
+    if lang == "en" { dt.format("%-I:%M %p").to_string() } else { dt.format("%H:%M").to_string() }
 }
 
 /// formatBackupBytes
@@ -203,14 +213,12 @@ fn fmt_bytes(bytes: u64) -> String {
     }
 }
 
-fn fmt_backup_date(secs: u64, ro: bool) -> String {
+fn fmt_backup_date(secs: u64, lang: &str) -> String {
     let Some(d) = chrono::DateTime::from_timestamp(secs as i64, 0).map(|d| d.with_timezone(&chrono::Local)) else { return String::new() };
-    if ro {
-        const M: [&str; 12] = ["ian.", "feb.", "mar.", "apr.", "mai", "iun.", "iul.", "aug.", "sept.", "oct.", "nov.", "dec."];
-        format!("{} {} {}, {}", d.format("%-d"), M[d.format("%m").to_string().parse::<usize>().unwrap_or(1) - 1], d.format("%Y"), d.format("%H:%M"))
-    } else {
-        d.format("%b %-d, %Y, %-I:%M %p").to_string()
+    if lang == "en" {
+        return d.format("%b %-d, %Y, %-I:%M %p").to_string();
     }
+    format!("{} {}, {}", short_date(secs as i64, lang), d.format("%Y"), d.format("%H:%M"))
 }
 
 /// lastPlayedLabel: „Played yesterday”, gol pentru timp de joc fără dată, altfel „Never played”
@@ -799,15 +807,15 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     let max = days.iter().map(|d| d.1).max().unwrap_or(0).max(1) as f32;
     let n = days.len();
     let every = if n > 10 { 5 } else { 1 };
-    let ro = ro(state);
+    let lang = state.lang.as_str();
     let bars: Vec<DBar> = days
         .iter()
         .enumerate()
         .map(|(i, (ts, sec))| DBar {
-            label: if (n - 1 - i) % every == 0 { short_date(*ts, ro).into() } else { "".into() },
+            label: if (n - 1 - i) % every == 0 { short_date(*ts, lang).into() } else { "".into() },
             frac: *sec as f32 / max,
             today: false,
-            tip: format!("{}: {}", short_date(*ts, ro), if *sec > 0 { fmt_hours(*sec) } else { "—".into() }).into(),
+            tip: format!("{}: {}", short_date(*ts, lang), if *sec > 0 { fmt_hours(*sec) } else { "—".into() }).into(),
         })
         .collect();
     d.set_p_chart_title(t(if range == 30 { "dash.this_month" } else { "dash.this_week" }).into());
@@ -825,13 +833,13 @@ fn update_page(ui: &AppWindow, state: &mut State) {
         .map(|(begin, dur)| {
             let b = begin as i64;
             let Some(dt) = chrono::DateTime::from_timestamp(b, 0).map(|d| d.with_timezone(&chrono::Local)) else { return DSession::default() };
-            let time = if ro { dt.format("%H:%M").to_string() } else { dt.format("%-I:%M %p").to_string() };
+            let time = clock_time(&dt, lang);
             let day = if b >= today {
                 t("gp.today")
             } else if b >= today - 86_400 {
                 t("gp.yesterday")
             } else {
-                short_date(b, ro)
+                short_date(b, lang)
             };
             DSession { when: format!("{day}, {time}").into(), dur: fmt_hours(dur).into() }
         })
@@ -863,12 +871,12 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     }
 
     // Backup-urile
-    let list: Vec<DBackup> = state.desk.backups.iter().map(|b| backup_row(b, ro)).collect();
+    let list: Vec<DBackup> = state.desk.backups.iter().map(|b| backup_row(b, &state.lang)).collect();
     d.set_backups(ModelRc::new(VecModel::from(list)));
     d.set_p_backup_note(if is_emulated(&g) { t("backup_emu_note") } else { String::new() }.into());
 }
 
-fn backup_row(b: &BackupEntry, ro: bool) -> DBackup {
+fn backup_row(b: &BackupEntry, lang: &str) -> DBackup {
     let label = match b.label.as_str() {
         "AUTO_PRE_RESTORE" => t("backup_auto_pre_restore"),
         "AUTO_PRE_LAUNCH" => t("backup_auto_pre_launch"),
@@ -876,14 +884,8 @@ fn backup_row(b: &BackupEntry, ro: bool) -> DBackup {
         l => l.to_string(),
     };
     let n = b.file_count;
-    let files = match (ro, n) {
-        (true, 1) => "1 fișier".to_string(),
-        (true, _) if n == 0 || (1..=19).contains(&(n % 100)) => format!("{n} fișiere"),
-        (true, _) => format!("{n} de fișiere"),
-        (false, 1) => "1 file".to_string(),
-        (false, _) => format!("{n} files"),
-    };
-    DBackup { id: b.id.clone().into(), label: label.into(), meta: format!("{} · {} · {files}", fmt_backup_date(b.created_at, ro), fmt_bytes(b.size_bytes)).into() }
+    let files = tv("backup.files", &[("count", &n.to_string())]);
+    DBackup { id: b.id.clone().into(), label: label.into(), meta: format!("{} · {} · {files}", fmt_backup_date(b.created_at, lang), fmt_bytes(b.size_bytes)).into() }
 }
 
 /// Durata de pe HowLongToBeat: „25h”, „12½h”, „45m”
