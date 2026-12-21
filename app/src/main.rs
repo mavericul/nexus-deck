@@ -3231,6 +3231,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 desktop::appupdate::check(&ui, desktop::appupdate::Origin::Startup);
             }
         });
+        // Aplicația poate sta zile întregi în tray: din nou la fiecare 6 ore
+        let weak = ui.as_weak();
+        let periodic = Timer::default();
+        periodic.start(TimerMode::Repeated, Duration::from_secs(6 * 3600), move || {
+            if let Some(ui) = weak.upgrade() {
+                desktop::appupdate::check(&ui, desktop::appupdate::Origin::Periodic);
+            }
+        });
+        std::mem::forget(periodic);
     }
     // Un .exe / .sh tras peste fereastră: „Add Game” cu fișierul completat. winit 0.30 trimite
     // DroppedFile pe X11, Windows și macOS; pe Wayland, wayland_dnd (mai jos).

@@ -36,6 +36,9 @@ pub enum Origin {
     Config,
     /// Setările rapide din Big Picture: rezultatul ca notificare
     Quick,
+    /// La fiecare 6 ore, cât timp aplicația rulează (de ex. în tray): silențios, și anunță o
+    /// versiune nouă o singură dată (nu redeschide cardul după „Install later”)
+    Periodic,
 }
 
 thread_local! {
@@ -234,16 +237,19 @@ pub fn check(ui: &AppWindow, origin: Origin) {
             let d = ui.global::<Desk>();
             d.set_cfg_upd_busy(false);
             let cur = env!("CARGO_PKG_VERSION");
-            let silent = origin == Origin::Startup;
+            let silent = matches!(origin, Origin::Startup | Origin::Periodic);
             match res {
                 Ok(Some(rel)) if version_newer(&rel.version, cur) => {
                     let ver = rel.version.clone();
+                    let known = PENDING.with(|p| p.borrow().as_ref().is_some_and(|r| r.version == ver));
                     PENDING.with(|p| *p.borrow_mut() = Some(rel));
                     d.set_cfg_upd_status(plain(&tv("modal.cfg.update_available_html", &[("version", &ver)])).into());
                     d.set_cfg_upd_state(1);
                     // În vederea desktop: cardul din dreapta-jos (Install now / Install later);
                     // din Launcher Config starea apare deja în fereastră; în Big Picture, notificarea
-                    if super::is_active() {
+                    if origin == Origin::Periodic && known {
+                        // deja anunțată: indicatorul din Launcher Config rămâne, fără card nou
+                    } else if super::is_active() {
                         if origin != Origin::Config {
                             d.set_upd_open(true);
                         }

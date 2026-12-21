@@ -54,7 +54,7 @@ The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) b
 * **Blur effects** with a Performance Mode for slower machines, a choice of text fonts, UI scaling, and font-size controls.
 * **System Tray Support**: Minimize on game launch, close to tray, or start in the background.
 * **Multi-Language UI**: **English**, **Deutsch**, **Español**, **Français**, **Italiano**, **Polski**, **Português**, **Română** and **Українська**, each with its flag in the language picker.
-* **In-App Updater**: Automatic update checks at startup, with an **Install now / Install later** card; the AppImage and the Windows installer update themselves from GitHub Releases.
+* **In-App Updater**: Automatic update checks at startup and every 6 hours, with an **Install now / Install later** card; the AppImage and the Windows installer update themselves from GitHub Releases.
 * *...plus a hidden 🐧 Easter Egg waiting to be discovered!*
 
 ---

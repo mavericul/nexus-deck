@@ -51,12 +51,14 @@ can copy and run yourself. It opens automatically at startup while something is 
 
 ## Updating NexusDeck
 
-NexusDeck checks GitHub Releases for a new version when it starts. When one is found, a card appears at
-the bottom right of the library with the new version and two buttons:
+NexusDeck checks GitHub Releases for a new version when it starts, then every 6 hours while it's
+running (for example when it stays in the system tray). When one is found, a card appears at the bottom
+right of the library with the new version and two buttons:
 
 - **Install now** downloads the update, with a progress bar, and restarts NexusDeck with the new version;
 - **Install later** hides the card. A dot next to **Launcher Config** in the sidebar reminds you that an
-  update is waiting.
+  update is waiting. The 6-hour check doesn't bring the card back for the same version, only for a newer
+  one.
 
 You can also check yourself in **Launcher Config → General → Application Updates** (**Check for
 Updates**, then **Download & Install**), or in **Settings → System** in Big Picture.
