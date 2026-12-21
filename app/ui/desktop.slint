@@ -780,6 +780,8 @@ component DButton inherits Rectangle {
     in property <length> radius-left: radius;
     in property <length> radius-right: radius;
     in property <bool> mono: false;
+    // tooltip la hover (pentru butoanele care rămân doar cu iconiță)
+    in property <string> tip;
     callback clicked();
     callback right-click(length, length);
     height: h;
@@ -799,6 +801,17 @@ component DButton inherits Rectangle {
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
                 root.right-click(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        changed has-hover => {
+            if (root.tip != "") {
+                if (self.has-hover) {
+                    Desk.tip-x = root.absolute-position.x + root.width / 2;
+                    Desk.tip-y = root.absolute-position.y + root.height;
+                    Desk.tip-text = root.tip;
+                } else if (Desk.tip-text == root.tip) {
+                    Desk.tip-text = "";
+                }
             }
         }
     }
@@ -2530,6 +2543,19 @@ export component DesktopView inherits Rectangle {
     forward-focus: dfs;
 
     property <length> header-h: 64px;
+    // Fereastra îngustă: butoanele din dreapta barei de sus rămân doar cu iconiță (1), apoi
+    // monitorul de resurse dispare și Add Game rămâne doar cu „+” (2). Lățimile se măsoară pe
+    // etichetele reale (limbă, mărimea textului), cu căutarea de cel puțin 220px.
+    m-add := Text { visible: false; text: Desk.t("top.add_game"); font-size: 12 * Theme.fpx; font-weight: 700; }
+    m-theme := Text { visible: false; text: Desk.t("top.theme_centre"); font-size: 12 * Theme.fpx; font-weight: 600; }
+    m-bp := Text { visible: false; text: Desk.t("top.big_picture"); font-size: 12 * Theme.fpx; font-weight: 700; }
+    m-stats := Text { visible: false; text: "100% | 99.9 / 99.9GB"; font-family: Theme.mono-font; font-size: 12 * Theme.fpx; }
+    property <length> top-base: 40px + 4 * 16px + logo-lay.preferred-width + ver-btn.width + 220px
+        + (Desk.np-id != "" ? 280px : 0px);
+    property <length> top-stats: Desk.show-stats ? m-stats.preferred-width + 72px + 12px : 0px;
+    property <length> top-need0: top-base + m-add.preferred-width + 87px + m-theme.preferred-width + 48px + 12px + top-stats + m-bp.preferred-width + 56px;
+    property <length> top-need1: top-base + m-add.preferred-width + 87px + 40px + 12px + top-stats + 36px;
+    property <int> top-compact: root.width >= top-need0 ? 0 : root.width >= top-need1 ? 1 : 2;
     // captura pentru blur se face când se deschide o fereastră sau un meniu contextual
     property <bool> modal-up: Desk.modal != "";
     property <bool> top-up: Desk.confirm-open || Desk.ctx-open;
@@ -2651,7 +2677,7 @@ export component DesktopView inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 0;
-                DButton {
+                ver-btn := DButton {
                     h: 34px;
                     radius: 8px;
                     pad-x: 10px;
@@ -2687,7 +2713,8 @@ export component DesktopView inherits Rectangle {
                         h: 32px;
                         radius: 0px;
                         icon: @image-url("icons/plus.svg");
-                        text: Desk.t("top.add_game");
+                        text: top-compact >= 2 ? "" : Desk.t("top.add_game");
+                        tip: top-compact >= 2 ? Desk.t("top.add_game") : "";
                         fg: #ffffff;
                         fill: Theme.accent;
                         fill-hover: Theme.accent.brighter(0.12);
@@ -2733,6 +2760,8 @@ export component DesktopView inherits Rectangle {
                         background: Theme.bg2.with-alpha(0.9);
                         border-width: 1px;
                         border-color: search-input.has-focus ? Theme.accent : Theme.border;
+                        // fereastra îngustă: nimic nu iese din câmp
+                        clip: true;
                         Icon { x: 14px; source: @image-url("icons/search.svg"); tint: Theme.text2; size: 16px; }
                         TouchArea { mouse-cursor: text; clicked => { search-input.focus(); } }
                         search-input := TextInput {
@@ -2758,7 +2787,9 @@ export component DesktopView inherits Rectangle {
                         }
                         if Desk.query == "": Text {
                             x: 40px;
+                            width: parent.width - 40px - 14px;
                             text: Desk.t("top.search_placeholder");
+                            overflow: elide;
                             color: Theme.text2;
                             font-size: 12 * Theme.fpx;
                             vertical-alignment: center;
@@ -2846,13 +2877,14 @@ export component DesktopView inherits Rectangle {
                         h: 34px;
                         icon: @image-url("icons/palette.svg");
                         icon-tint: Theme.accent;
-                        text: Desk.t("top.theme_centre");
+                        text: top-compact >= 1 ? "" : Desk.t("top.theme_centre");
+                        tip: top-compact >= 1 ? Desk.t("top.theme_centre") : "";
                         fill: Theme.bg2.with-alpha(0.92);
                         fill-hover: Theme.accent.with-alpha(0.25);
                         clicked => { Desk.theme-centre(); }
                     }
                 }
-                if Desk.show-stats: VerticalLayout {
+                if Desk.show-stats && top-compact < 2: VerticalLayout {
                     alignment: center;
                     Rectangle {
                         // aceeași înălțime și aceleași colțuri ca butonul Theme Centre de lângă
@@ -2884,9 +2916,10 @@ export component DesktopView inherits Rectangle {
                     alignment: center;
                     DButton {
                         h: 34px;
-                        pad-x: 16px;
+                        pad-x: top-compact >= 1 ? 10px : 16px;
                         icon: @image-url("icons/tv.svg");
-                        text: Desk.t("top.big_picture");
+                        text: top-compact >= 1 ? "" : Desk.t("top.big_picture");
+                        tip: top-compact >= 1 ? Desk.t("top.big_picture") : "";
                         fg: #ffffff;
                         weight: 700;
                         // #btn-toggle-mode: gradient glow → accent, cu umbra glow-ului
