@@ -259,11 +259,11 @@ component GameCard inherits Rectangle {
                     HorizontalLayout {
                         alignment: center;
                         Icon {
-                            source: card.badge-tag == "STEAM" ? @image-url("icons/disc.svg")
-                                : card.badge-tag == "EPIC" ? @image-url("icons/shield.svg")
-                                : card.badge-tag == "GOG" ? @image-url("icons/box.svg")
-                                : card.badge-tag == "ITCH" ? @image-url("icons/rocket.svg")
-                                : card.badge-tag == "AMAZON" ? @image-url("icons/crown.svg")
+                            source: card.badge-tag == "STEAM" ? @image-url("icons/store-steam.svg")
+                                : card.badge-tag == "EPIC" ? @image-url("icons/store-epic.svg")
+                                : card.badge-tag == "GOG" ? @image-url("icons/store-gog.svg")
+                                : card.badge-tag == "ITCH" ? @image-url("icons/store-itch.svg")
+                                : card.badge-tag == "AMAZON" ? @image-url("icons/store-amazon.svg")
                                 : @image-url("icons/joystick.svg");
                             tint: glow;
                             size: 48px;

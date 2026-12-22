@@ -3058,7 +3058,7 @@ export component DesktopView inherits Rectangle {
                         spacing: 6px;
                         SourceItem {
                             text: "Steam";
-                            icon: @image-url("icons/disc.svg");
+                            icon: @image-url("icons/store-steam.svg");
                             tint: #38bdf8;
                             action-fg: #38bdf8;
                             action-hover: #0284c7;
@@ -3072,7 +3072,7 @@ export component DesktopView inherits Rectangle {
                         }
                         SourceItem {
                             text: "Epic Games";
-                            icon: @image-url("icons/shield.svg");
+                            icon: @image-url("icons/store-epic.svg");
                             tint: #c084fc;
                             count: Desk.src-counts[1];
                             action: Desk.t("sidebar.login");
@@ -3084,7 +3084,7 @@ export component DesktopView inherits Rectangle {
                         }
                         SourceItem {
                             text: "GOG Galaxy";
-                            icon: @image-url("icons/box.svg");
+                            icon: @image-url("icons/store-gog.svg");
                             tint: #f472b6;
                             count: Desk.src-counts[2];
                             action: Desk.t("sidebar.login");
@@ -3096,7 +3096,7 @@ export component DesktopView inherits Rectangle {
                         }
                         SourceItem {
                             text: "itch.io";
-                            icon: @image-url("icons/rocket.svg");
+                            icon: @image-url("icons/store-itch.svg");
                             tint: Theme.source-color("ITCH");
                             count: Desk.src-counts[6];
                             action: Desk.t("sidebar.login");
@@ -3108,7 +3108,7 @@ export component DesktopView inherits Rectangle {
                         }
                         SourceItem {
                             text: "Amazon";
-                            icon: @image-url("icons/crown.svg");
+                            icon: @image-url("icons/store-amazon.svg");
                             tint: Theme.source-color("AMAZON");
                             count: Desk.src-counts[7];
                             action: Desk.t("sidebar.login");
@@ -4249,7 +4249,7 @@ export component DesktopView inherits Rectangle {
                     clicked => { wine-open = !wine-open; coll-open = false; }
                 }
                 if Desk.ctx-shortcut: MenuItem { text: Desk.t("ctx.desktop_shortcut"); icon: @image-url("icons/monitor-up.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("shortcut"); } }
-                if Desk.ctx-steam: MenuItem { text: Desk.t("ctx.add_steam"); icon: @image-url("icons/disc.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("steam"); } }
+                if Desk.ctx-steam: MenuItem { text: Desk.t("ctx.add_steam"); icon: @image-url("icons/store-steam.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("steam"); } }
                 MenuSep { }
                 MenuItem { text: Desk.t("ctx.favorite"); icon: @image-url("icons/star-line.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("favorite"); } }
                 MenuItem { text: Desk.t("ctx.fetch_art"); icon: @image-url("icons/image.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("art"); } }
@@ -4992,7 +4992,7 @@ export component DesktopView inherits Rectangle {
             spacing: 16px;
             ModalHeader {
                 title: Desk.t(k + "title");
-                icon: epic ? @image-url("icons/shield.svg") : Desk.login-store == "itch" ? @image-url("icons/rocket.svg") : Desk.login-store == "amazon" ? @image-url("icons/crown.svg") : @image-url("icons/box.svg");
+                icon: epic ? @image-url("icons/store-epic.svg") : Desk.login-store == "itch" ? @image-url("icons/store-itch.svg") : Desk.login-store == "amazon" ? @image-url("icons/store-amazon.svg") : @image-url("icons/store-gog.svg");
                 icon-tint: epic ? Theme.accent : Desk.login-store == "gog" ? #f472b6 : c;
                 close => { Desk.modal = ""; }
             }
