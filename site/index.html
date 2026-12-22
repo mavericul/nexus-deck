@@ -142,6 +142,7 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .store-more{--c:var(--indigo-soft);--cl:var(--indigo);background-image:none;border-style:dashed}
 .store-more h3{margin-bottom:16px}
 .store-foot{margin-top:22px;font-size:12px;color:var(--faint)}
+.emus .src i{background:var(--cyan)}
 .systems{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .sys{padding:16px 4px;border:1px solid var(--line);background:var(--surface);border-radius:10px;text-align:center;font:600 13px var(--display);letter-spacing:.06em;color:var(--muted)}
 .combo{display:grid;gap:14px;margin-top:16px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:14px;color:var(--muted)}
@@ -328,7 +329,7 @@ footer .word{font-size:16px}
   <div class="wrap">
     <a class="brand" href="#top" aria-label="NexusDeck home"><svg aria-hidden="true"><use href="#logo"/></svg><span class="word"><span class="n">NEXUS</span><span class="d">DECK</span></span></a>
     <nav aria-label="Sections">
-      <a href="#native">What's new</a><a href="#library">Library</a><a href="#stores">Stores</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a>
+      <a href="#native">What's new</a><a href="#stores">Stores</a><a href="#emulation">Emulation</a><a href="#game-page">Game page</a><a href="#couch">Big Picture</a><a href="#themes">Themes</a><a href="#dashboard">Dashboard</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a>
     </nav>
     <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download</a>
   </div>
@@ -400,35 +401,6 @@ footer .word{font-size:16px}
     </div>
   </section>
 
-  <section id="library">
-    <div class="wrap feat">
-      <div class="text">
-        <div class="eyebrow">One library</div>
-        <h2>Every launcher, one library</h2>
-        <p class="lead" style="margin-top:16px">Log in once and every game you own shows up side by side, installed or not. Install Epic, GOG, itch.io and Amazon games without opening another app.</p>
-        <div class="sources">
-          <span class="src"><i style="background:#38bdf8"></i>Steam</span>
-          <span class="src"><i style="background:#c084fc"></i>Epic Games</span>
-          <span class="src"><i style="background:#f472b6"></i>GOG</span>
-          <span class="src"><i style="background:#fa5c5c"></i>itch.io</span>
-          <span class="src"><i style="background:#818cf8"></i>Amazon Games</span>
-          <span class="src"><i style="background:#a78bfa"></i>EA app</span>
-          <span class="src"><i style="background:#60a5fa"></i>Ubisoft Connect</span>
-          <span class="src"><i style="background:#fbbf24"></i>Sideloaded</span>
-          <span class="src"><i style="background:#fb923c"></i>Emulation</span>
-        </div>
-      </div>
-      <div>
-        <div class="systems" aria-label="Supported retro systems">
-          <div class="sys">NES</div><div class="sys">SNES</div><div class="sys">N64</div><div class="sys">GBA</div><div class="sys">NDS</div><div class="sys">GC</div>
-          <div class="sys">WII</div><div class="sys">SWITCH</div><div class="sys">PS1</div><div class="sys">PS2</div><div class="sys">PS3</div><div class="sys">PSP</div>
-          <div class="sys">MD</div><div class="sys">SATURN</div><div class="sys">DC</div><div class="sys">XBOX</div><div class="sys">X360</div><div class="sys">+6</div>
-        </div>
-        <div class="combo"><p>Retro too: drop your ROMs in a folder and they join your library. 23 systems, the right emulator for each.</p><div class="combo-row"><span class="key">SELECT</span><span class="plus">+</span><span class="key">START</span><span class="meter" aria-hidden="true"><i></i></span><span class="hint">hold to quit a game</span></div></div>
-      </div>
-    </div>
-  </section>
-
   <section id="stores" class="stores">
     <div class="wrap">
       <div class="stores-intro">
@@ -476,6 +448,38 @@ footer .word{font-size:16px}
         </article>
       </div>
       <p class="store-foot">Store names and logos are trademarks of their owners. NexusDeck is not affiliated with any of them.</p>
+    </div>
+  </section>
+
+  <section id="emulation">
+    <div class="wrap feat">
+      <div class="text">
+        <div class="eyebrow">Emulation</div>
+        <h2>Your retro shelf, ready to play</h2>
+        <p class="lead" style="margin-top:16px">Drop your ROMs in a folder and they join your library next to your PC games, with cover art. 23 systems, from NES to Xbox 360, each opened fullscreen in the right emulator.</p>
+        <p class="lead">The Emulator Manager finds the emulators you already have, installs the missing ones from Flathub, downloads RetroArch cores in one click and tells you which BIOS files a system needs. Folders follow the ES-DE / RetroDECK layout, so your collection works as it is.</p>
+        <div class="sources emus" aria-label="Supported emulators">
+          <span class="src"><i></i>RetroArch</span>
+          <span class="src"><i></i>DuckStation</span>
+          <span class="src"><i></i>PCSX2</span>
+          <span class="src"><i></i>RPCS3</span>
+          <span class="src"><i></i>PPSSPP</span>
+          <span class="src"><i></i>Dolphin</span>
+          <span class="src"><i></i>Cemu</span>
+          <span class="src"><i></i>Ryujinx</span>
+          <span class="src"><i></i>melonDS</span>
+          <span class="src"><i></i>xemu</span>
+          <span class="src"><i></i>Xenia</span>
+        </div>
+      </div>
+      <div>
+        <div class="systems" aria-label="Supported retro systems">
+          <div class="sys">NES</div><div class="sys">SNES</div><div class="sys">N64</div><div class="sys">GBA</div><div class="sys">NDS</div><div class="sys">GC</div>
+          <div class="sys">WII</div><div class="sys">SWITCH</div><div class="sys">PS1</div><div class="sys">PS2</div><div class="sys">PS3</div><div class="sys">PSP</div>
+          <div class="sys">MD</div><div class="sys">SATURN</div><div class="sys">DC</div><div class="sys">XBOX</div><div class="sys">X360</div><div class="sys">+6</div>
+        </div>
+        <div class="combo"><p>Quit from the couch: hold Select and Start on your controller to close the emulator and return to NexusDeck.</p><div class="combo-row"><span class="key">SELECT</span><span class="plus">+</span><span class="key">START</span><span class="meter" aria-hidden="true"><i></i></span><span class="hint">hold to quit a game</span></div></div>
+      </div>
     </div>
   </section>
 
