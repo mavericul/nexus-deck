@@ -103,6 +103,16 @@ The **Add Game** menu in the top bar:
 ## Finding games
 
 - **Search** (top bar) filters the current view by title as you type.
+- **Filters** (next to Sort): narrow the current view by
+  - **Type**: Windows (Wine / Proton), Linux native, Steam, emulated;
+  - **ProtonDB** rating (Linux);
+  - **Genre**: from the game details (Steam / PCGamingWiki). The first time you open Filters, NexusDeck
+    fetches the details it doesn't have yet in the background, so genres fill in over a minute or two;
+  - **Activity**: played in the last 30 days, not played for 3+ months, never played.
+
+  Options in the same group add up (Gold *or* Platinum); different groups must all match (Steam *and*
+  not played for 3+ months). The number next to each option is how many games in the current view have
+  it. **Clear filters** removes them all. Filters last until you close NexusDeck.
 - **Sort**: by name (A-Z, Z-A), by source (A-Z, Z-A), by last played or by playtime.
 - **View**: grid (cover cards) or list (compact rows). The choice is remembered.
 - In a source view (Steam, Epic, Lutris), installed games are listed first and the rest are grouped under

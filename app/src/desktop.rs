@@ -14,6 +14,7 @@ pub mod menuentry;
 mod dash;
 mod deps;
 mod emus;
+mod filters;
 mod gamecfg;
 mod runmgr;
 mod stores;
@@ -67,6 +68,8 @@ pub struct DeskState {
     deps: deps::DepsUi,
     /// Easter egg-ul Tux Runner
     tux: tux::TuxUi,
+    /// Filtrele bibliotecii
+    filters: filters::Filters,
 }
 
 impl DeskState {
@@ -100,6 +103,7 @@ impl DeskState {
             tc: Default::default(),
             deps: Default::default(),
             tux: Default::default(),
+            filters: Default::default(),
         }
     }
 }
@@ -491,12 +495,15 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
             },
         }
     };
+    filters::render(&d, state, &shown);
+    let now = now_ms();
+    shown.retain(|&i| state.desk.filters.matches(&state.games[i], now));
     sort_games(state, &mut shown);
     d.set_lib_title(title.into());
     d.set_lib_count(tv("lib.items_count", &[("count", &shown.len().to_string())]).into());
     d.set_sort(state.desk.sort as i32);
     d.set_grid(state.desk.grid);
-    d.set_empty(t("lib.no_games").into());
+    d.set_empty(if state.desk.filters.on.is_empty() { t("lib.no_games") } else { t("filter.none_match") }.into());
 
     // Secțiunile
     let shown_systems: Vec<String> =
@@ -618,9 +625,9 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     d.set_emu_empty_label(t("emu.empty_systems").to_uppercase().into());
     d.set_emu_empty(ModelRc::new(VecModel::from(empty)));
 
-    // „Continue playing”: doar pe „Installed”, fără căutare
+    // „Continue playing”: doar pe „Installed”, fără căutare și fără filtre
     let mut recent: Vec<usize> = Vec::new();
-    if q.is_empty() && nav == "installed" {
+    if q.is_empty() && nav == "installed" && state.desk.filters.on.is_empty() {
         recent = visible.iter().copied().filter(|&i| state.games[i].is_installed() && state.games[i].last_played_ms() > 0).collect();
         recent.sort_by_key(|&i| std::cmp::Reverse(state.games[i].last_played_ms()));
         recent.truncate(CONTINUE_MAX);
@@ -1418,6 +1425,9 @@ pub fn wire(ui: &AppWindow) {
         with_state(|s| s.desk.sort = (i.max(0) as usize).min(SORTS.len() - 1));
         refresh(&ui);
     });
+    on!(on_filter_open, |ui| filters::opened(&ui));
+    on!(on_filter_toggle, |ui, k| filters::toggle(&ui, &k));
+    on!(on_filter_clear, |ui| filters::clear(&ui));
     on!(on_set_grid, |ui, g| {
         with_state(|s| s.desk.grid = g);
         refresh(&ui);

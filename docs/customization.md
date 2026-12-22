@@ -45,6 +45,7 @@ Open **Management → Launcher Config** in the sidebar.
 | **Close Window Keeps App Running** | Closing the window hides NexusDeck in the system tray instead of quitting. |
 | **Start in Background** | NexusDeck starts hidden in the system tray. |
 | **Download Speed Limit** | In MB/s; empty or 0 means unlimited. Applies to GOG and GE-Proton downloads, and can be changed during a download. Epic downloads (made by legendary) aren't limited. |
+| **System Notifications** | When NexusDeck isn't the active window, a system notification tells you that a download or install finished (or failed), a GE-Proton download is ready, or a new NexusDeck version is out. On Linux it goes through your desktop's notification service; on Windows it's a toast. |
 | **Notify About New GE-Proton Versions** | Shows a card when a new GE-Proton is released (Linux). See [Runners](runners.md#new-ge-proton-notification). |
 | **Library & Settings** | **Export** saves your library (with play time and sessions), emulation setup, tray and interface settings to one `.json` file. **Import** replaces them with the ones from such a file, then restarts NexusDeck. See [Moving to another PC](#moving-to-another-pc). |
 | **System Language** | English, Deutsch, Español, Français, Italiano, Polski, Português, Română and Українська. |

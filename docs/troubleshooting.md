@@ -1,5 +1,18 @@
 # Troubleshooting
 
+## Before a game starts
+
+NexusDeck checks a few things first, so a game doesn't just fail to start without a word:
+
+- **The game's file is gone** (moved, deleted, or on a drive that isn't mounted): the game doesn't start
+  and the message shows the path. Choose the file again in the game's settings, or reinstall the game.
+- **The runner was removed** (for example a GE-Proton you deleted in the Runner Manager): choose another
+  runner in the game's settings.
+- **Less than 1 GB free** on the drive of the game's prefix (or of the game, if it has none): you get a
+  warning, and the game still starts. Saves and shader caches need room to be written.
+
+Games started through Steam, Epic (legendary) or Lutris are left to them.
+
 ## The launch log
 
 Every launch is recorded. When a game doesn't start, crashes, or behaves oddly, start here.
