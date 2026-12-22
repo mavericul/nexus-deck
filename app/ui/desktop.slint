@@ -386,6 +386,8 @@ export global Desk {
     in property <int> count-hidden;
     // „10 games” pentru Steam, Epic, GOG, Lutris, Emulare; gol: butonul de conectare / scanare
     in property <[string]> src-counts: ["", "", "", "", ""];
+    // aceleași numere, fără „games” (tile-urile din bara laterală)
+    in property <[string]> src-nums: ["", "", "", "", ""];
     in property <[DTag]> tags;
     // Colecțiile din meniul contextual al jocului: count „1” = jocul e deja în colecție
     in property <[DTag]> ctx-colls;
@@ -882,58 +884,70 @@ component ArtButton inherits DButton {
     stroke: Theme.border;
 }
 
-// aside .nav-tab (stilul uniformizat din index.html)
-component SideItem inherits Rectangle {
-    in property <string> text;
+// Tile din grila barei laterale (magazinele și Library): iconița și numărul de jocuri; numele apare
+// în tooltip. Fără jocuri, iconița e estompată, sub ea apare iconița acțiunii și click-ul o pornește.
+component SideTile inherits Rectangle {
     in property <image> icon;
-    in property <color> icon-tint;
+    in property <color> tint;
+    // culoarea chenarului când tile-ul e selectat
+    in property <color> hl: tint;
+    // numărul simplu; gol = încă nu sunt jocuri (se afișează action-icon)
     in property <string> count;
+    in property <bool> always-count: false;
+    in property <string> tip;
+    in property <image> action-icon;
     in property <bool> active;
-    in property <bool> pill-count: false;
     callback clicked();
-    height: 45px;
-    border-radius: 12px;
-    background: active ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.accent.with-alpha(0.12) : Theme.bg.with-alpha(0.55);
+    callback action-clicked();
+    callback right-clicked(length, length);
+    property <bool> idle: count == "" && !always-count;
+    height: 50px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    background: active ? hl.with-alpha(0.16) : ta.has-hover ? hl.with-alpha(0.10) : Theme.bg2.with-alpha(0.92);
     border-width: 1px;
-    border-color: active ? Theme.accent.with-alpha(0.5) : ta.has-hover ? Theme.accent.with-alpha(0.35) : Theme.border;
+    border-color: active ? hl.with-alpha(0.75) : ta.has-hover ? hl.with-alpha(0.45) : Theme.border;
     animate background, border-color { duration: Theme.motion ? 150ms : 0ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        spacing: 12px;
-        VerticalLayout { alignment: center; Icon { source: icon; tint: icon-tint; size: 16px; } }
-        Text {
-            text: root.text;
-            color: active ? Theme.accent : ta.has-hover ? Theme.text : Theme.text2;
-            font-size: 12 * Theme.fpx;
-            font-weight: 700;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-            overflow: elide;
+        clicked => {
+            Desk.tip-text = "";
+            if (root.idle) { root.action-clicked(); } else { root.clicked(); }
         }
-        if count != "": VerticalLayout {
-            alignment: center;
-            Rectangle {
-                height: 23px;
-                width: max(26px, ct.preferred-width + 14px);
-                border-radius: 7px;
-                background: active ? Theme.accent.with-alpha(0.22) : Theme.bg2.with-alpha(0.9);
-                border-width: 1px;
-                border-color: active ? Theme.accent.with-alpha(0.35) : Theme.border;
-                ct := Text {
-                    text: root.count;
-                    color: active ? Theme.accent : Theme.text2;
-                    font-family: Theme.mono-font;
-                    font-size: 11 * Theme.fpx;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                Desk.tip-text = "";
+                root.right-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                Desk.tip-x = root.absolute-position.x + root.width / 2;
+                Desk.tip-y = root.absolute-position.y + root.height;
+                Desk.tip-text = root.tip;
+            } else if (Desk.tip-text == root.tip) {
+                Desk.tip-text = "";
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: icon; tint: tint; size: 18px; opacity: root.idle ? 0.5 : 1; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            if !root.idle: Text {
+                text: root.count;
+                color: active ? Theme.text : Theme.text2;
+                font-family: Theme.mono-font;
+                font-size: 10 * Theme.fpx;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            if root.idle: Icon { source: action-icon; tint: ta.has-hover ? Theme.text : Theme.text2; size: 11px; }
         }
     }
 }
@@ -2063,7 +2077,7 @@ component ModalHeader inherits VerticalLayout {
         VerticalLayout { alignment: center; Icon { source: icon; tint: icon-tint; size: 20px; } }
         Text { text: title; color: Theme.text; font-family: Theme.display-font; font-size: title-size; font-weight: 700; vertical-alignment: center; overflow: elide; }
         if sub != "": Text { text: sub; color: Theme.text2; font-family: Theme.display-font; font-size: title-size; font-weight: 500; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-        if sub == "": Rectangle { horizontal-stretch: 1; }
+        if sub == "": Rectangle { preferred-width: 1px; horizontal-stretch: 1; }
         VerticalLayout {
             alignment: center;
             Rectangle {
@@ -2998,30 +3012,38 @@ export component DesktopView inherits Rectangle {
                 VerticalLayout {
                     spacing: 4px;
                     GroupLabel { text: Desk.t("sidebar.library"); }
-                    SideItem {
-                        text: Desk.t("sidebar.installed");
-                        icon: @image-url("icons/download-cloud.svg");
-                        icon-tint: #34d399;
-                        count: Desk.count-installed;
-                        active: Desk.nav == "installed";
-                        clicked => { Desk.nav-to("installed"); }
-                    }
-                    SideItem {
-                        text: Desk.t("sidebar.favorites");
-                        icon: @image-url("icons/star-line.svg");
-                        icon-tint: #fbbf24;
-                        count: Desk.count-favorites;
-                        active: Desk.nav == "favorites";
-                        clicked => { Desk.nav-to("favorites"); }
-                    }
-                    SideItem {
-                        text: Desk.t("sidebar.hidden");
-                        icon: @image-url("icons/eye-off.svg");
-                        icon-tint: Theme.text2;
-                        count: Desk.count-hidden;
-                        pill-count: true;
-                        active: Desk.nav == "hidden";
-                        clicked => { Desk.nav-to("hidden"); }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        SideTile {
+                            icon: @image-url("icons/download-cloud.svg");
+                            tint: #34d399;
+                            hl: Theme.accent;
+                            count: Desk.count-installed;
+                            always-count: true;
+                            tip: Desk.t("sidebar.installed");
+                            active: Desk.nav == "installed";
+                            clicked => { Desk.nav-to("installed"); }
+                        }
+                        SideTile {
+                            icon: @image-url("icons/star-line.svg");
+                            tint: #fbbf24;
+                            hl: Theme.accent;
+                            count: Desk.count-favorites;
+                            always-count: true;
+                            tip: Desk.t("sidebar.favorites");
+                            active: Desk.nav == "favorites";
+                            clicked => { Desk.nav-to("favorites"); }
+                        }
+                        SideTile {
+                            icon: @image-url("icons/eye-off.svg");
+                            tint: Theme.text2;
+                            hl: Theme.accent;
+                            count: Desk.count-hidden;
+                            always-count: true;
+                            tip: Desk.t("sidebar.hidden");
+                            active: Desk.nav == "hidden";
+                            clicked => { Desk.nav-to("hidden"); }
+                        }
                     }
                 }
                 VerticalLayout {
@@ -3054,95 +3076,95 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                     }
-                    if Desk.stores-open: VerticalLayout {
+                    // grilă: cele două rânduri au aceleași coloane
+                    if Desk.stores-open: GridLayout {
                         spacing: 6px;
-                        SourceItem {
-                            text: "Steam";
-                            icon: @image-url("icons/store-steam.svg");
-                            tint: #38bdf8;
-                            action-fg: #38bdf8;
-                            action-hover: #0284c7;
-                            count: Desk.src-counts[0];
-                            action: Desk.t("sidebar.connect");
-                            action-icon: @image-url("icons/key.svg");
-                            active: Desk.nav == "steam";
-                            clicked => { Desk.nav-to("steam"); }
-                            action-clicked => { Desk.source-action("steam"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "steam"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        Row {
+                            SideTile {
+                                icon: @image-url("icons/store-steam.svg");
+                                tint: #38bdf8;
+                                count: Desk.src-nums[0];
+                                tip: Desk.src-counts[0] != "" ? "Steam · " + Desk.src-counts[0] : "Steam · " + Desk.t("sidebar.connect");
+                                action-icon: @image-url("icons/key.svg");
+                                active: Desk.nav == "steam";
+                                clicked => { Desk.nav-to("steam"); }
+                                action-clicked => { Desk.source-action("steam"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "steam"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
+                            SideTile {
+                                icon: @image-url("icons/store-epic.svg");
+                                tint: #c084fc;
+                                count: Desk.src-nums[1];
+                                tip: Desk.src-counts[1] != "" ? "Epic Games · " + Desk.src-counts[1] : "Epic Games · " + Desk.t("sidebar.login");
+                                action-icon: @image-url("icons/key.svg");
+                                active: Desk.nav == "epic";
+                                clicked => { Desk.nav-to("epic"); }
+                                action-clicked => { Desk.source-action("epic"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "epic"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
+                            SideTile {
+                                icon: @image-url("icons/store-gog.svg");
+                                tint: #f472b6;
+                                count: Desk.src-nums[2];
+                                tip: Desk.src-counts[2] != "" ? "GOG Galaxy · " + Desk.src-counts[2] : "GOG Galaxy · " + Desk.t("sidebar.login");
+                                action-icon: @image-url("icons/key.svg");
+                                active: Desk.nav == "gog";
+                                clicked => { Desk.nav-to("gog"); }
+                                action-clicked => { Desk.source-action("gog"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "gog"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
+                            SideTile {
+                                icon: @image-url("icons/store-itch.svg");
+                                tint: Theme.source-color("ITCH");
+                                count: Desk.src-nums[6];
+                                tip: Desk.src-counts[6] != "" ? "itch.io · " + Desk.src-counts[6] : "itch.io · " + Desk.t("sidebar.login");
+                                action-icon: @image-url("icons/key.svg");
+                                active: Desk.nav == "itch";
+                                clicked => { Desk.nav-to("itch"); }
+                                action-clicked => { Desk.source-action("itch"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "itch"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
                         }
-                        SourceItem {
-                            text: "Epic Games";
-                            icon: @image-url("icons/store-epic.svg");
-                            tint: #c084fc;
-                            count: Desk.src-counts[1];
-                            action: Desk.t("sidebar.login");
-                            action-icon: @image-url("icons/key.svg");
-                            active: Desk.nav == "epic";
-                            clicked => { Desk.nav-to("epic"); }
-                            action-clicked => { Desk.source-action("epic"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "epic"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
-                        }
-                        SourceItem {
-                            text: "GOG Galaxy";
-                            icon: @image-url("icons/store-gog.svg");
-                            tint: #f472b6;
-                            count: Desk.src-counts[2];
-                            action: Desk.t("sidebar.login");
-                            action-icon: @image-url("icons/key.svg");
-                            active: Desk.nav == "gog";
-                            clicked => { Desk.nav-to("gog"); }
-                            action-clicked => { Desk.source-action("gog"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "gog"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
-                        }
-                        SourceItem {
-                            text: "itch.io";
-                            icon: @image-url("icons/store-itch.svg");
-                            tint: Theme.source-color("ITCH");
-                            count: Desk.src-counts[6];
-                            action: Desk.t("sidebar.login");
-                            action-icon: @image-url("icons/key.svg");
-                            active: Desk.nav == "itch";
-                            clicked => { Desk.nav-to("itch"); }
-                            action-clicked => { Desk.source-action("itch"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "itch"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
-                        }
-                        SourceItem {
-                            text: "Amazon";
-                            icon: @image-url("icons/store-amazon.svg");
-                            tint: Theme.source-color("AMAZON");
-                            count: Desk.src-counts[7];
-                            action: Desk.t("sidebar.login");
-                            action-icon: @image-url("icons/key.svg");
-                            active: Desk.nav == "amazon";
-                            clicked => { Desk.nav-to("amazon"); }
-                            action-clicked => { Desk.source-action("amazon"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "amazon"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
-                        }
-                        SourceItem {
-                            text: "EA app";
-                            icon: @image-url("icons/store-ea.svg");
-                            tint: Theme.source-color("EA");
-                            count: Desk.src-counts[8];
-                            action: Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup");
-                            action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
-                            active: Desk.nav == "ea";
-                            clicked => { Desk.nav-to("ea"); }
-                            action-clicked => { Desk.source-action("ea"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ea"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
-                        }
-                        SourceItem {
-                            text: "Ubisoft";
-                            icon: @image-url("icons/store-ubisoft.svg");
-                            tint: Theme.source-color("UBISOFT");
-                            count: Desk.src-counts[9];
-                            action: Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup");
-                            action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
-                            active: Desk.nav == "ubisoft";
-                            clicked => { Desk.nav-to("ubisoft"); }
-                            action-clicked => { Desk.source-action("ubisoft"); }
-                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ubisoft"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        Row {
+                            SideTile {
+                                icon: @image-url("icons/store-amazon.svg");
+                                tint: Theme.source-color("AMAZON");
+                                count: Desk.src-nums[7];
+                                tip: Desk.src-counts[7] != "" ? "Amazon · " + Desk.src-counts[7] : "Amazon · " + Desk.t("sidebar.login");
+                                action-icon: @image-url("icons/key.svg");
+                                active: Desk.nav == "amazon";
+                                clicked => { Desk.nav-to("amazon"); }
+                                action-clicked => { Desk.source-action("amazon"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "amazon"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
+                            SideTile {
+                                icon: @image-url("icons/store-ea.svg");
+                                tint: Theme.source-color("EA");
+                                count: Desk.src-nums[8];
+                                tip: Desk.src-counts[8] != "" ? "EA app · " + Desk.src-counts[8] : "EA app · " + (Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup"));
+                                action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
+                                active: Desk.nav == "ea";
+                                clicked => { Desk.nav-to("ea"); }
+                                action-clicked => { Desk.source-action("ea"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ea"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
+                            SideTile {
+                                icon: @image-url("icons/store-ubisoft.svg");
+                                tint: Theme.source-color("UBISOFT");
+                                count: Desk.src-nums[9];
+                                tip: Desk.src-counts[9] != "" ? "Ubisoft Connect · " + Desk.src-counts[9] : "Ubisoft Connect · " + (Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup"));
+                                action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
+                                active: Desk.nav == "ubisoft";
+                                clicked => { Desk.nav-to("ubisoft"); }
+                                action-clicked => { Desk.source-action("ubisoft"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ubisoft"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
+                            // al patrulea loc gol, ca tile-urile să rămână la fel de late
+                            Rectangle { horizontal-stretch: 1; }
                         }
                     }
+                    // un mic spațiu între grila magazinelor și rândurile cu nume
+                    if Desk.stores-open: Rectangle { height: 6px; }
                     if !Theme.windows: SourceItem {
                         text: Desk.t("sidebar.sideloaded");
                         icon: @image-url("icons/wine.svg");

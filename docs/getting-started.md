@@ -42,10 +42,10 @@ can copy and run yourself. It opens automatically at startup while something is 
 
 ## First launch
 
-1. **Steam and Lutris** games are found automatically. To refresh them later, use the button next to Steam
-   or Lutris in the sidebar, or right-click the source and choose **Resync Library**.
-2. **Epic Games**: click **Login** next to Epic Games in the sidebar. See [Epic Games](epic-games.md).
-3. **GOG**: click **Login** next to GOG Galaxy. See [GOG](gog.md).
+1. **Steam and Lutris** games are found automatically. To refresh them later, right-click the Steam tile
+   or Sideloaded in the sidebar and choose **Resync Library**, or use **Scan** next to Sideloaded.
+2. **Epic Games**: click the Epic Games tile in the sidebar's Stores section to log in. See [Epic Games](epic-games.md).
+3. **GOG**: click the GOG tile to log in. See [GOG](gog.md).
 4. **Your own games**: **Add Game** in the top bar. See [Your library](library.md#adding-your-own-games).
 5. **Emulation**: click **Setup** next to Emulation in the sidebar. See [Emulation](emulation.md).
 

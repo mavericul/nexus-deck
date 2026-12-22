@@ -478,6 +478,14 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
         })
         .collect();
     d.set_src_counts(ModelRc::new(VecModel::from(src_counts)));
+    let src_nums: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON", "EA", "UBISOFT"]
+        .iter()
+        .map(|tag| {
+            let n = if *tag == "LUTRIS" { visible.iter().filter(|&&i| is_sideloaded_desk(&gs[i])).count() } else { visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count() };
+            if n == 0 { SharedString::new() } else { n.to_string().into() }
+        })
+        .collect();
+    d.set_src_nums(ModelRc::new(VecModel::from(src_nums)));
     let mut tag_counts: Vec<(String, usize)> = Vec::new();
     for &i in &visible {
         for tag in gs[i].tags.iter().flatten() {

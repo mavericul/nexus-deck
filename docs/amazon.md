@@ -21,7 +21,7 @@ mv ~/Downloads/nile ~/.local/bin/
 
 ## Logging in
 
-1. Click **Login** next to Amazon in the sidebar.
+1. Click the Amazon tile in the sidebar's Stores section (it shows a key until you log in).
 2. **Open Amazon Login Page** opens Amazon's sign-in page in your browser. Sign in as usual.
 3. Amazon then sends you to an amazon.com page. Copy its whole address from the address bar (it contains
    `openid.oa2.authorization_code=`) and paste it into the box.

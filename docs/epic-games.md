@@ -6,7 +6,7 @@ packages, with `pip install legendary-gl`, or through the [dependency wizard](ge
 
 ## Logging in
 
-1. Click **Login** next to Epic Games in the sidebar.
+1. Click the Epic Games tile in the sidebar's Stores section (it shows a key until you log in).
 2. **Open Epic Login Page** opens the official Epic login in your browser. Log in there.
 3. Epic then shows a page with an `authorizationCode`. Copy the code, paste it into NexusDeck and choose
    **Authenticate & Fetch Library**.

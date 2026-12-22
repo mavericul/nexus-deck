@@ -5,7 +5,7 @@ them natively on Linux or through Wine/Proton.
 
 ## Connecting
 
-1. Click **Login** next to itch.io in the sidebar.
+1. Click the itch.io tile in the sidebar's Stores section (it shows a key until you log in).
 2. **Open itch.io API keys** opens your account's API keys page in the browser. Click
    **Generate new API key** and copy the key.
 3. Paste the key into the box and click **Authenticate & Fetch Library**.

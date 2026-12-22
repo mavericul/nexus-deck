@@ -6,9 +6,12 @@
   the resource monitor (CPU and RAM, can be turned off in [Launcher Config](customization.md#interface)),
   and the **Big Picture** button.
 - **Sidebar**:
-  - **Library**: Installed, Favorites, Hidden.
-  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io, Amazon, EA app and Ubisoft, each with its game count. Click the
-    **Stores** heading to collapse or expand the section; NexusDeck remembers your choice.
+  - **Library**: Installed, Favorites and Hidden, as three tiles with their game counts. Hover a tile to see
+    its name.
+  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io, Amazon, EA app and Ubisoft, as tiles in four
+    columns with the store's logo and game count. Hover a tile for the store's name. A store you haven't
+    connected yet shows a faded logo and a small key (log in) or download (set up) icon: click the tile to
+    start. Click the **Stores** heading to collapse or expand the section; NexusDeck remembers your choice.
   - **Sideloaded**, **Linux Native** and **Emulation**. Sideloaded holds your Lutris games and the
     Windows games you added yourself, like the Sideloaded tab in Big Picture.
   - **Collections**: your collections (see [Collections](#collections)).
@@ -63,7 +66,7 @@ including games you own but haven't installed and non-Steam shortcuts you added 
 - Steam games launch through the Steam client (`steam://`). Their launch options are set in Steam.
 - On Linux, cards show the game's **ProtonDB** rating (Native, Platinum, Gold, Silver, Bronze, Borked).
 
-Refresh with the **Connect** button next to Steam, or right-click Steam → **Resync Library**.
+Refresh by right-clicking the Steam tile → **Resync Library** (before any game is found, a click on the tile connects Steam).
 
 ### Epic Games
 

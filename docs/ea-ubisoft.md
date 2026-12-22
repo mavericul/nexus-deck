@@ -6,7 +6,7 @@ the installed games, adds them to your library and launches them.
 
 ## Linux
 
-1. Click **Setup** next to EA app or Ubisoft in the sidebar and confirm.
+1. Click the EA app or Ubisoft tile in the sidebar's Stores section (it shows a download icon until it's set up) and confirm.
 2. NexusDeck downloads the official installer and installs the app in its own prefix at
    `~/Games/Prefixes/Launchers/EA` or `.../Ubisoft` (or under the prefix folder chosen in
    **Launcher Config**), with the best runner you have (GE-Proton first). Progress shows in the sidebar

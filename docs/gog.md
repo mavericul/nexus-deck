@@ -5,7 +5,7 @@ launches GOG games installed by Heroic.
 
 ## Logging in
 
-1. Click **Login** next to GOG Galaxy in the sidebar.
+1. Click the GOG tile in the sidebar's Stores section (it shows a key until you log in).
 2. **Open GOG Login Page** opens GOG's sign-in page in your browser. Sign in as usual.
 3. GOG then shows an empty page. Copy its whole address from the address bar (it contains `code=`)
    and paste it into the box. Pasting just the code works too.
