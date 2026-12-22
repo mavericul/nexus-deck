@@ -69,14 +69,14 @@ only; `--version` prints the version.
 
 ## Installing and packages
 
-The version is the one in `Cargo.toml` (currently `2.2.2`), also shown in the top bar.
+The version is the one in `Cargo.toml` (currently `2.3.0`), also shown in the top bar.
 
 - **Locally, without a package**: `bash app/packaging/install-local.sh` (from the repository root)
   puts the binary in `~/.local/bin` and the menu entry and icons in `~/.local/share`. `--remove`
   deletes them.
 - **Arch / CachyOS**: `packaging/PKGBUILD` builds from the `native-v<version>` tag
   (`makepkg -si`). The package is called `nexusdeck`.
-- **GitHub release**: a `native-v2.2.2` tag starts `.github/workflows/release-native.yml`. It tests
+- **GitHub release**: a `native-v2.3.0` tag starts `.github/workflows/release-native.yml`. It tests
   `nexusdeck-core`; on Linux it builds the archive (binary, `.desktop`, icons) with the PKGBUILD
   (Arch container) and the AppImage (Ubuntu 22.04); on Windows, the Inno Setup installer
   (`packaging/windows/nexusdeck.iss`) and the portable `.zip`. Every file has its SHA-256 checksum
