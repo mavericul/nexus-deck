@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="NexusDeck: one open source launcher for Steam, Epic, GOG, itch.io, Amazon, EA, Ubisoft, Lutris and emulators, on Linux and Windows. Your data stays on your device.">
+<meta name="description" content="NexusDeck: one open source launcher for Steam, Epic, GOG, itch.io, Amazon, EA, Ubisoft, Battle.net, Lutris and emulators, on Linux and Windows. Your data stays on your device.">
 <meta property="og:title" content="NexusDeck">
 <meta property="og:description" content="All your games. One launcher. Free and open source, for Linux and Windows.">
 <meta property="og:type" content="website">
@@ -139,7 +139,8 @@ section{padding-block:72px;scroll-margin-top:calc(64px + env(safe-area-inset-top
 .store li::before{content:"";position:absolute;left:2px;top:.42em;width:10px;height:6px;border-left:2px solid var(--k);border-bottom:2px solid var(--k);transform:rotate(-45deg)}
 .store li.note::before{top:.62em;width:10px;height:0;border-left:0;transform:none;border-bottom-color:var(--faint)}
 .store li.note{color:var(--faint)}
-.store-more{--c:var(--indigo-soft);--cl:var(--indigo);background-image:none;border-style:dashed}
+.store-more{--c:var(--indigo-soft);--cl:var(--indigo);background-image:none;border-style:dashed;grid-column:1/-1}
+.store-more ul{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));column-gap:24px}
 .store-more h3{margin-bottom:16px}
 .store-foot{margin-top:22px;font-size:12px;color:var(--faint)}
 .emus .src i{background:var(--cyan)}
@@ -340,7 +341,7 @@ footer .word{font-size:16px}
     <div class="wrap">
       <div class="eyebrow">NexusDeck 2.3.1 · Linux &amp; Windows · Native</div>
       <h1>All your games. <em>One launcher.</em></h1>
-      <p class="lead">Steam, Epic, GOG, itch.io, Amazon, EA, Ubisoft, Lutris and your retro collection in one library, with Proton tuned per game, a couch mode for the TV and saves you can always roll back.</p>
+      <p class="lead">Steam, Epic, GOG, itch.io, Amazon, EA, Ubisoft, Battle.net, Lutris and your retro collection in one library, with Proton tuned per game, a couch mode for the TV and saves you can always roll back.</p>
       <div class="ctas">
         <a class="btn btn-primary" href="https://github.com/mavericul/nexus-deck/releases/latest" target="_blank" rel="noopener">Download NexusDeck 2.3.1</a>
         <a class="btn btn-ghost" href="https://github.com/mavericul/nexus-deck" target="_blank" rel="noopener">View source on GitHub</a>
@@ -405,8 +406,8 @@ footer .word{font-size:16px}
     <div class="wrap">
       <div class="stores-intro">
         <div class="eyebrow">Supported stores</div>
-        <h2>Seven stores, one library</h2>
-        <p class="lead" style="margin-top:16px">Connect the stores you use and their games appear side by side, with each store's color on every card. Most install right from NexusDeck; EA and Ubisoft work through their official apps.</p>
+        <h2>Eight stores, one library</h2>
+        <p class="lead" style="margin-top:16px">Connect the stores you use and their games appear side by side, with each store's color on every card. Most install right from NexusDeck; EA, Ubisoft and Battle.net work through their official apps.</p>
       </div>
       <div class="store-grid">
         <article class="store" style="--c:#38bdf8;--cl:#0284c7">
@@ -436,6 +437,10 @@ footer .word{font-size:16px}
         <article class="store" style="--c:#60a5fa;--cl:#2563eb">
           <div class="store-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23.561 11.988C23.301-.304 6.954-4.89.656 6.634c.282.206.661.477.943.672a11.747 11.747 0 00-.976 3.067 11.885 11.885 0 00-.184 2.071C.439 18.818 5.621 24 12.005 24c6.385 0 11.556-5.17 11.556-11.556v-.455zm-20.27 2.06c-.152 1.246-.054 1.636-.054 1.788l-.282.098c-.108-.206-.37-.932-.488-1.908C2.163 10.308 4.7 6.96 8.57 6.33c3.544-.52 6.937 1.68 7.728 4.758l-.282.098c-.087-.087-.228-.336-.77-.878-4.281-4.281-11.002-2.32-11.956 3.74zm11.002 2.081a3.145 3.145 0 01-2.59 1.355 3.15 3.15 0 01-3.155-3.155 3.159 3.159 0 012.927-3.144c1.018-.043 1.972.51 2.416 1.398a2.58 2.58 0 01-.455 2.95c.293.205.575.4.856.595zm6.58.12c-1.669 3.782-5.106 5.766-8.77 5.712-7.034-.347-9.083-8.466-4.38-11.393l.207.206c-.076.108-.358.325-.791 1.182-.51 1.041-.672 2.081-.607 2.732.369 5.67 8.314 6.83 11.045 1.214C21.057 8.217 11.822.401 3.626 6.374l-.184-.184C5.599 2.808 9.816 1.3 13.837 2.309c6.147 1.55 9.453 7.956 7.035 13.94z"/></svg><div><h3>Ubisoft Connect</h3><span class="how">The official Ubisoft app</span></div></div>
           <ul><li class="yes">One-click setup in its own Proton prefix</li><li class="yes">Games start through Ubisoft Connect</li><li class="note">Downloads happen in Ubisoft Connect</li></ul>
+        </article>
+        <article class="store" style="--c:#22d3ee;--cl:#0891b2">
+          <div class="store-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.94 8.296C15.9 6.892 11.534 6 7.426 6.332c.206-1.36.714-2.308 1.548-2.508 1.148-.275 2.4.48 3.594 1.854.782.102 1.71.28 2.355.429C12.747 2.013 9.828-.282 7.607.565c-1.688.644-2.553 2.97-2.448 6.094-2.2.468-3.915 1.3-5.013 2.495-.056.065-.181.227-.137.305.034.058.146-.008.194-.04 1.274-.89 2.904-1.373 5.027-1.676.303 3.333 1.713 7.56 4.055 10.952-1.28.502-2.356.536-2.946-.087-.812-.856-.784-2.318-.19-4.04a26.764 26.764 0 0 1-.807-2.254c-2.459 3.934-2.986 7.61-1.143 9.11 1.402 1.14 3.847.725 6.502-.926 1.505 1.672 3.083 2.74 4.667 3.094.084.015.287.043.332-.034.034-.06-.08-.124-.131-.149-1.408-.657-2.64-1.828-3.964-3.515 2.735-1.929 5.691-5.263 7.457-8.988 1.076.86 1.64 1.773 1.398 2.595-.336 1.131-1.615 1.84-3.403 2.185a27.697 27.697 0 0 1-1.548 1.826c4.634.16 8.08-1.22 8.458-3.565.286-1.786-1.295-3.696-4.053-5.17.696-2.139.832-4.04.346-5.588-.029-.08-.106-.27-.196-.27-.068 0-.067.13-.063.187.135 1.547-.263 3.2-1.062 5.19zm-8.533 9.869c-1.96-3.145-3.09-6.849-3.082-10.594 3.702-.124 7.474.748 10.714 2.627-1.743 3.269-4.385 6.1-7.633 7.966h.001z"/></svg><div><h3>Battle.net</h3><span class="how">The official Blizzard app</span></div></div>
+          <ul><li class="yes">One-click setup in its own Proton prefix</li><li class="yes">Games start through Battle.net</li><li class="note">Downloads happen in Battle.net</li></ul>
         </article>
         <article class="store store-more">
           <h3>Also in your library</h3>

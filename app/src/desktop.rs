@@ -264,6 +264,7 @@ fn source_color(tag: &str, accent: Color) -> Color {
             "AMAZON" => hex(0xff4f46e5),
             "EA" => hex(0xff7c3aed),
             "UBISOFT" => hex(0xff2563eb),
+            "BATTLENET" => hex(0xff0891b2),
             "HEROIC" | "" => accent,
             _ => hex(0xff047857),
         };
@@ -279,6 +280,7 @@ fn source_color(tag: &str, accent: Color) -> Color {
         "AMAZON" => hex(0xff818cf8),
         "EA" => hex(0xffa78bfa),
         "UBISOFT" => hex(0xff60a5fa),
+        "BATTLENET" => hex(0xff22d3ee),
         "HEROIC" | "" => accent,
         _ => hex(0xff34d399),
     }
@@ -470,7 +472,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     d.set_count_installed(visible.iter().filter(|&&i| gs[i].is_installed()).count() as i32);
     d.set_count_favorites(visible.iter().filter(|&&i| gs[i].favorite == Some(true)).count() as i32);
     d.set_count_hidden(valid.iter().filter(|&&i| gs[i].hidden == Some(true)).count() as i32);
-    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON", "EA", "UBISOFT"]
+    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON", "EA", "UBISOFT", "BATTLENET"]
         .iter()
         .map(|tag| {
             let n = if *tag == "LUTRIS" { visible.iter().filter(|&&i| is_sideloaded_desk(&gs[i])).count() } else { visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count() };
@@ -478,7 +480,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
         })
         .collect();
     d.set_src_counts(ModelRc::new(VecModel::from(src_counts)));
-    let src_nums: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON", "EA", "UBISOFT"]
+    let src_nums: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON", "EA", "UBISOFT", "BATTLENET"]
         .iter()
         .map(|tag| {
             let n = if *tag == "LUTRIS" { visible.iter().filter(|&&i| is_sideloaded_desk(&gs[i])).count() } else { visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count() };
@@ -521,6 +523,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
             "amazon" => tv("lib.source_prefix", &[("source", "Amazon Games")]),
             "ea" => tv("lib.source_prefix", &[("source", "EA app")]),
             "ubisoft" => tv("lib.source_prefix", &[("source", "Ubisoft Connect")]),
+            "battlenet" => tv("lib.source_prefix", &[("source", "Battle.net")]),
             n => match n.strip_prefix("tag:") {
                 Some(tag) => tv("lib.collection_prefix", &[("name", tag)]),
                 None => tv("lib.source_prefix", &[("source", &n.to_uppercase())]),
@@ -1778,7 +1781,7 @@ pub fn startup(ui: &AppWindow) {
     deps::startup(ui);
     runmgr::ge_startup(ui);
     auto_covers(ui);
-    // Jocurile instalate între timp din EA app / Ubisoft Connect
+    // Jocurile instalate între timp din EA app / Ubisoft Connect / Battle.net
     for st in nexusdeck_core::launchers::STORES {
         stores::scan_launcher(ui, st, true);
     }

@@ -8,7 +8,7 @@
 - **Sidebar**:
   - **Library**: Installed, Favorites and Hidden, as three tiles with their game counts. Hover a tile to see
     its name.
-  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io, Amazon, EA app and Ubisoft, as tiles in four
+  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io, Amazon, EA app, Ubisoft and Battle.net, as tiles in four
     columns with the store's logo and game count. Hover a tile for the store's name. A store you haven't
     connected yet shows a faded logo and a small key (log in) or download (set up) icon: click the tile to
     start. Click the **Stores** heading to collapse or expand the section; NexusDeck remembers your choice.
@@ -81,8 +81,8 @@ They appear under **Sideloaded**; refresh them with **Scan** next to it.
 ### itch.io and Amazon Games
 
 Connect itch.io with an API key and Amazon Games (Prime Gaming) through nile; see [itch.io](itch.md) and
-[Amazon Games](amazon.md). EA and Ubisoft games come from their official apps; see
-[EA app and Ubisoft Connect](ea-ubisoft.md).
+[Amazon Games](amazon.md). EA, Ubisoft and Battle.net games come from their official apps; see
+[EA app, Ubisoft Connect and Battle.net](ea-ubisoft.md).
 
 ### GOG Galaxy
 

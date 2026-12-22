@@ -930,26 +930,21 @@ component SideTile inherits Rectangle {
             }
         }
     }
-    VerticalLayout {
-        alignment: center;
-        spacing: 4px;
-        HorizontalLayout {
-            alignment: center;
-            Icon { source: icon; tint: tint; size: 18px; opacity: root.idle ? 0.5 : 1; }
-        }
-        HorizontalLayout {
-            alignment: center;
-            if !root.idle: Text {
-                text: root.count;
-                color: active ? Theme.text : Theme.text2;
-                font-family: Theme.mono-font;
-                font-size: 10 * Theme.fpx;
-                font-weight: 700;
-                horizontal-alignment: center;
-            }
-            if root.idle: Icon { source: action-icon; tint: ta.has-hover ? Theme.text : Theme.text2; size: 11px; }
-        }
+    // conținutul e poziționat direct, nu într-un layout: un layout cu iconițe de mărime fixă
+    // limita lățimea maximă a tile-ului și rândul nu se mai întindea pe toată bara
+    Icon { x: (root.width - 18px) / 2; y: root.height / 2 - 16px; source: icon; tint: tint; size: 18px; opacity: root.idle ? 0.5 : 1; }
+    if !root.idle: Text {
+        x: 0;
+        y: root.height / 2 + 5px;
+        width: root.width;
+        text: root.count;
+        color: active ? Theme.text : Theme.text2;
+        font-family: Theme.mono-font;
+        font-size: 10 * Theme.fpx;
+        font-weight: 700;
+        horizontal-alignment: center;
     }
+    if root.idle: Icon { x: (root.width - 11px) / 2; y: root.height / 2 + 5px; source: action-icon; tint: ta.has-hover ? Theme.text : Theme.text2; size: 11px; }
 }
 
 // .sidebar-source-item
@@ -1039,20 +1034,24 @@ component ManageItem inherits Rectangle {
     in property <bool> badge;
     in property <string> badge-tip;
     callback clicked();
-    height: 32px;
-    border-radius: 8px;
-    background: ta.has-hover ? Theme.accent.with-alpha(0.14) : Theme.bg2.with-alpha(0.92);
+    // același stil ca rândurile surselor (Sideloaded, Linux Native, Emulation)
+    height: 38px;
+    border-radius: 12px;
+    background: ta.has-hover ? Theme.accent.with-alpha(0.12) : Theme.bg2.with-alpha(0.92);
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.accent.with-alpha(0.35) : Theme.border;
+    animate background, border-color { duration: Theme.motion ? 150ms : 0ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding-left: 14px;
-        spacing: 12px;
-        VerticalLayout { alignment: center; Icon { source: icon; tint: Theme.text2; size: 16px; } }
-        Text { text: root.text; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { source: icon; tint: Theme.accent; size: 16px; } }
+        Text { text: root.text; color: Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         if badge: HorizontalLayout {
-            padding-right: 10px;
             VerticalLayout {
                 alignment: center;
                 Rectangle {
@@ -2612,7 +2611,7 @@ export component DesktopView inherits Rectangle {
     property <int> top-compact: root.width >= top-need0 ? 0 : root.width >= top-need1 ? 1 : 2;
     // captura pentru blur se face când se deschide o fereastră sau un meniu contextual
     property <bool> modal-up: Desk.modal != "";
-    property <bool> top-up: Desk.confirm-open || Desk.ctx-open;
+    property <bool> top-up: Desk.confirm-open || Desk.ctx-open || Desk.src-ctx != "";
     changed modal-up => { if (modal-up && Theme.glass) { Desk.capture-backdrop("modal"); } }
     changed top-up => { if (top-up && Theme.glass) { Desk.capture-backdrop("top"); } }
     property <bool> glass-on: Theme.glass;
@@ -3063,7 +3062,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 6px;
                             Text {
                                 text: Desk.t("bp.tab.stores");
-                                color: !Desk.stores-open && (Desk.nav == "steam" || Desk.nav == "epic" || Desk.nav == "gog" || Desk.nav == "itch" || Desk.nav == "amazon" || Desk.nav == "ea" || Desk.nav == "ubisoft") ? Theme.accent : Theme.text2;
+                                color: !Desk.stores-open && (Desk.nav == "steam" || Desk.nav == "epic" || Desk.nav == "gog" || Desk.nav == "itch" || Desk.nav == "amazon" || Desk.nav == "ea" || Desk.nav == "ubisoft" || Desk.nav == "battlenet") ? Theme.accent : Theme.text2;
                                 font-size: 12 * Theme.fpx;
                                 font-weight: 700;
                                 letter-spacing: 0.6px;
@@ -3076,10 +3075,11 @@ export component DesktopView inherits Rectangle {
                             }
                         }
                     }
-                    // grilă: cele două rânduri au aceleași coloane
-                    if Desk.stores-open: GridLayout {
+                    // două rânduri a câte 4 magazine, pe toată lățimea barei
+                    if Desk.stores-open: VerticalLayout {
                         spacing: 6px;
-                        Row {
+                        HorizontalLayout {
+                            spacing: 6px;
                             SideTile {
                                 icon: @image-url("icons/store-steam.svg");
                                 tint: #38bdf8;
@@ -3125,7 +3125,8 @@ export component DesktopView inherits Rectangle {
                                 right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "itch"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
                             }
                         }
-                        Row {
+                        HorizontalLayout {
+                            spacing: 6px;
                             SideTile {
                                 icon: @image-url("icons/store-amazon.svg");
                                 tint: Theme.source-color("AMAZON");
@@ -3159,8 +3160,17 @@ export component DesktopView inherits Rectangle {
                                 action-clicked => { Desk.source-action("ubisoft"); }
                                 right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ubisoft"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
                             }
-                            // al patrulea loc gol, ca tile-urile să rămână la fel de late
-                            Rectangle { horizontal-stretch: 1; }
+                            SideTile {
+                                icon: @image-url("icons/store-battlenet.svg");
+                                tint: Theme.source-color("BATTLENET");
+                                count: Desk.src-nums[10];
+                                tip: Desk.src-counts[10] != "" ? "Battle.net · " + Desk.src-counts[10] : "Battle.net · " + (Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup"));
+                                action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
+                                active: Desk.nav == "battlenet";
+                                clicked => { Desk.nav-to("battlenet"); }
+                                action-clicked => { Desk.source-action("battlenet"); }
+                                right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "battlenet"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                            }
                         }
                     }
                     // un mic spațiu între grila magazinelor și rândurile cu nume
@@ -3206,7 +3216,7 @@ export component DesktopView inherits Rectangle {
                     }
                 }
                 VerticalLayout {
-                    spacing: 4px;
+                    spacing: 6px;
                     GroupLabel { text: Desk.t("sidebar.collections"); }
                     if Desk.tags.length == 0: HorizontalLayout {
                         padding-left: 12px;
@@ -3219,22 +3229,35 @@ export component DesktopView inherits Rectangle {
                             wrap: word-wrap;
                         }
                     }
+                    // același stil ca rândurile surselor
                     for tag in Desk.tags: Rectangle {
                         property <bool> on: Desk.nav == "tag:" + tag.name;
-                        height: 28px;
-                        border-radius: 8px;
-                        background: on ? Theme.accent.with-alpha(0.18) : tta.has-hover ? Theme.border.with-alpha(0.4) : transparent;
+                        height: 38px;
+                        border-radius: 12px;
+                        background: on ? Theme.accent.with-alpha(0.14) : tta.has-hover ? Theme.accent.with-alpha(0.12) : Theme.bg2.with-alpha(0.92);
+                        border-width: 1px;
+                        border-color: on ? Theme.accent.with-alpha(0.5) : tta.has-hover ? Theme.accent.with-alpha(0.35) : Theme.border;
+                        animate background, border-color { duration: Theme.motion ? 150ms : 0ms; }
                         tta := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { Desk.nav-to(on ? "installed" : "tag:" + tag.name); }
                         }
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            spacing: 8px;
-                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/tag.svg"); tint: #f472b6; size: 14px; } }
-                            Text { text: tag.name; color: on ? Theme.accent : Theme.text; font-size: 12 * Theme.fpx; font-weight: on ? 700 : 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                            Text { text: tag.count; color: Theme.text2; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; vertical-alignment: center; }
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/tag.svg"); tint: #f472b6; size: 16px; } }
+                            Text { text: tag.name; color: on ? Theme.accent : Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 20px;
+                                    width: tcnt.preferred-width + 16px;
+                                    border-radius: 4px;
+                                    background: Theme.bg2.with-alpha(0.92);
+                                    tcnt := Text { text: tag.count; color: Theme.text; font-family: Theme.mono-font; font-size: 10 * Theme.fpx; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
                             // creionul și coșul apar la hover (opacity-0 group-hover:opacity-100)
                             Rectangle {
                                 width: 18px;
@@ -3252,7 +3275,7 @@ export component DesktopView inherits Rectangle {
                     }
                 }
                 VerticalLayout {
-                    spacing: 4px;
+                    spacing: 6px;
                     GroupLabel { text: Desk.t("sidebar.management"); }
                     ManageItem { text: Desk.t("sidebar.dashboard"); icon: @image-url("icons/bar-chart-3.svg"); clicked => { Desk.manage("dashboard"); } }
                     if !Theme.windows: ManageItem { text: Desk.t("sidebar.runner_manager"); icon: @image-url("icons/cpu.svg"); clicked => { Desk.manage("runners"); } }
@@ -4360,6 +4383,7 @@ export component DesktopView inherits Rectangle {
 
     // ------------------------------------------------------------------ meniul contextual al sursei
     if Desk.src-ctx != "": Rectangle {
+        visible: !Desk.snap-top;
         TouchArea {
             clicked => { Desk.src-ctx = ""; }
             scroll-event(e) => { accept }
@@ -4375,7 +4399,7 @@ export component DesktopView inherits Rectangle {
             y: max(10px, Desk.src-ctx-y + self.height > root.height - 10px ? Desk.src-ctx-y - self.height : Desk.src-ctx-y);
             sml := VerticalLayout {
                 padding: 6px;
-                if Desk.src-ctx == "ea" || Desk.src-ctx == "ubisoft": MenuItem { text: Desk.t("ctx.src_open_app"); icon: @image-url("icons/external-link.svg"); icon-tint: Theme.accent; clicked => { Desk.source-ctx-action(Desk.src-ctx, "open-app"); Desk.src-ctx = ""; } }
+                if Desk.src-ctx == "ea" || Desk.src-ctx == "ubisoft" || Desk.src-ctx == "battlenet": MenuItem { text: Desk.t("ctx.src_open_app"); icon: @image-url("icons/external-link.svg"); icon-tint: Theme.accent; clicked => { Desk.source-ctx-action(Desk.src-ctx, "open-app"); Desk.src-ctx = ""; } }
                 MenuItem { text: Desk.t("ctx.src_resync"); icon: @image-url("icons/refresh-cw.svg"); icon-tint: Theme.accent; clicked => { Desk.source-ctx-action(Desk.src-ctx, "resync"); Desk.src-ctx = ""; } }
                 MenuSep { }
                 MenuItem { text: Desk.t("ctx.src_disconnect"); icon: @image-url("icons/log-out.svg"); icon-tint: #f87171; danger: true; clicked => { Desk.source-ctx-action(Desk.src-ctx, "disconnect"); Desk.src-ctx = ""; } }

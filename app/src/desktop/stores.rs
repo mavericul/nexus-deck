@@ -78,7 +78,7 @@ pub fn source_action(ui: &AppWindow, src: &str) {
             }
             bg(ui, amazon::status, |ui, st| if st.is_some() { resync_amazon(ui) } else { open_login(ui, "amazon") });
         }
-        "ea" | "ubisoft" => launcher_action(ui, src),
+        "ea" | "ubisoft" | "battlenet" => launcher_action(ui, src),
         "lutris" => scan_lutris(ui),
         "emulator" => emus::open(ui),
         _ => {}
@@ -246,7 +246,7 @@ fn store_login_action(ui: &AppWindow, store: &str, action: &str) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// EA app și Ubisoft Connect: aplicația oficială într-un prefix propriu (pe Linux), jocurile ei detectate
+// EA app, Ubisoft Connect și Battle.net: aplicația oficială într-un prefix propriu (pe Linux), jocurile ei detectate
 // ---------------------------------------------------------------------------------------------
 
 fn launcher_prefix(store: &str) -> std::path::PathBuf {
@@ -283,7 +283,7 @@ fn install_launcher(ui: &AppWindow, store: &str) {
     });
     with_state(|s| s.installs.insert(id.clone(), 0.0));
     library_changed(ui);
-    dtoast_for(ui, &tv(if store == "ea" { "launcher.installing_ea" } else { "launcher.installing" }, &[("app", name)]), 0, 9000);
+    dtoast_for(ui, &tv(if store == "ea" || store == "battlenet" { "launcher.installing_ea" } else { "launcher.installing" }, &[("app", name)]), 0, 9000);
     let Some((events, base)) = with_state(|s| (s.events.clone(), s.prefix_dir.clone())) else { return };
     let st = store.to_string();
     std::thread::spawn(move || {
@@ -330,7 +330,7 @@ pub fn launcher_progress(ui: &AppWindow, p: &Value) {
     }
 }
 
-/// Jocurile instalate de EA app / Ubisoft Connect: cele noi intră în bibliotecă, cele dezinstalate
+/// Jocurile instalate de EA app / Ubisoft Connect / Battle.net: cele noi intră în bibliotecă, cele dezinstalate
 /// din aplicație ies. `quiet`: la pornire, fără mesaje.
 pub fn scan_launcher(ui: &AppWindow, store: &str, quiet: bool) {
     let prefix = launcher_prefix(store);
@@ -403,7 +403,12 @@ pub fn open_launcher(ui: &AppWindow, store: &str) {
     if with_state(|s| s.game(&id).is_some_and(|g| g.is_installed())).unwrap_or(false) {
         crate::launch(ui, &id);
     } else if cfg!(windows) {
-        let _ = crate::opener().arg(if store == "ea" { "https://www.ea.com/ea-app" } else { "https://ubisoftconnect.com" }).spawn();
+        let url = match store {
+            "ea" => "https://www.ea.com/ea-app",
+            "battlenet" => "https://download.battle.net/",
+            _ => "https://ubisoftconnect.com",
+        };
+        let _ = crate::opener().arg(url).spawn();
     } else {
         launcher_action(ui, store);
     }
@@ -746,7 +751,7 @@ pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
             "emulator" => emus::scan(ui),
             "gog" => resync_gog(ui),
             "itch" => resync_itch(ui),
-            "ea" | "ubisoft" => scan_launcher(ui, src, false),
+            "ea" | "ubisoft" | "battlenet" => scan_launcher(ui, src, false),
             "amazon" => resync_amazon(ui),
             "epic" => {
                 dtoast(ui, &t("toast.epic_resyncing"), 0);
@@ -774,6 +779,7 @@ pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
                 "itch" => "itch.io".to_string(),
                 "ea" => "EA app".to_string(),
                 "ubisoft" => "Ubisoft Connect".to_string(),
+                "battlenet" => "Battle.net".to_string(),
                 "amazon" => "Amazon".to_string(),
                 s => s.to_uppercase(),
             };
