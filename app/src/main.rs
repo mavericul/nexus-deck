@@ -18,6 +18,7 @@ mod desktop;
 mod installs;
 mod lucide;
 mod notify;
+mod preflight;
 mod instance;
 mod pattern;
 mod quick;
@@ -1391,6 +1392,24 @@ fn trv(key: &str, vars: &[(&str, &str)]) -> String {
 // ---------------------------------------------------------------------------------------------
 
 fn launch(ui: &AppWindow, id: &str) {
+    // Executabilul sau runner-ul lipsă: mesaj clar în loc de un eșec fără explicații
+    if let Some(g) = with_state(|s| s.game(id).cloned()).flatten() {
+        if !with_state(|s| s.status.contains_key(id)).unwrap_or(false) {
+            if let Some(b) = preflight::blocker(&g, cfg!(windows)) {
+                let msg = match b {
+                    preflight::Blocker::ExeMissing(p) => trv("preflight.exe_missing", &[("title", &g.title), ("path", &p)]),
+                    preflight::Blocker::RunnerMissing(r) => trv("preflight.runner_missing", &[("title", &g.title), ("runner", &r)]),
+                };
+                play_sound("back");
+                if desktop::is_active() {
+                    desktop::dtoast_for(ui, &msg, 2, 8000);
+                } else {
+                    toast(ui, &msg);
+                }
+                return;
+            }
+        }
+    }
     let picked = with_state(|s| {
         let g = s.game(id)?.clone();
         if s.status.contains_key(&g.id) {
@@ -1404,6 +1423,27 @@ fn launch(ui: &AppWindow, id: &str) {
     play_sound("select");
     refresh_game(ui, &game.id);
 
+    // Discul aproape plin: doar avertizare (jocul pornește). Citirea discurilor poate dura pe un
+    // mount de rețea, deci în fundal.
+    if let Some(dir) = preflight::disk_target(&game) {
+        let (weak, title) = (ui.as_weak(), game.title.clone());
+        std::thread::spawn(move || {
+            let free = nexusdeck_core::fsutil::available_disk_bytes(&dir);
+            if free > 0 && free < preflight::LOW_DISK_BYTES {
+                let mb = (free / (1024 * 1024)).to_string();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        let msg = trv("preflight.low_disk", &[("title", &title), ("mb", &mb)]);
+                        if desktop::is_active() {
+                            desktop::dtoast_for(&ui, &msg, 2, 8000);
+                        } else {
+                            toast(&ui, &msg);
+                        }
+                    }
+                });
+            }
+        });
+    }
     std::thread::spawn(move || {
         let id = game.id.clone();
         // Backup automat al salvărilor, dacă jocul îl are activat
