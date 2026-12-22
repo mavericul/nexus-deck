@@ -203,6 +203,10 @@ const TABLE: &[(&str, &str)] = &[
     ("nile nu a găsit comanda jocului (fuel.json).", "nile couldn't find the game's command (fuel.json)."),
     ("Instalarea nile s-a încheiat ({}), dar jocul nu apare ca instalat.", "The nile install ended ({}), but the game isn't listed as installed."),
     ("Se instalează deja un joc Amazon.", "An Amazon game is already being installed."),
+    ("Pe Windows instalează aplicația de pe site-ul oficial; NexusDeck îi găsește apoi jocurile.", "On Windows, install the app from its official site; NexusDeck then finds its games."),
+    ("Instalatorul nu a putut fi pornit: {}", "The installer could not be started: {}"),
+    ("Instalarea {} nu s-a încheiat ({}). Încearcă din nou.", "The {} installation didn't finish ({}). Try again."),
+    ("Dezinstalează jocul din {}, apoi resincronizează.", "Uninstall the game from {}, then resync."),
     ("Componentă necunoscută: {}", "Unknown component: {}"),
     (
         "Nu s-a găsit niciun emulator de terminal (konsole, gnome-terminal, kitty, alacritty, xterm).",

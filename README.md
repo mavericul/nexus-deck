@@ -25,7 +25,7 @@ The 1.x Tauri app is archived in the [`tauri-legacy`](../../tree/tauri-legacy) b
 * **Steam Integration**: Automatically detects installed and uninstalled Steam games, enriches missing titles/artwork, and displays live **ProtonDB** compatibility badges on Linux.
 * **Epic Games Integration**: Full login and library sync powered by [`legendary`](https://github.com/derrod/legendary), including disk-space verification, pause/resume downloads, progress tracking, and clean uninstallation.
 * **GOG Integration**: Log in, sync your GOG library, install and update games, with cloud save sync.
-* **itch.io and Amazon Games**: Connect itch.io with an API key and Amazon Games / Prime Gaming through nile, then install and play from the same library.
+* **itch.io, Amazon, EA and Ubisoft**: Connect itch.io with an API key and Amazon Games / Prime Gaming through nile; set up the official EA app and Ubisoft Connect in their own prefix and play their games from the same library.
 * **Emulation**: Emulator Manager with ROM folders, per-system emulators and RetroArch cores, BIOS import and ROM scanning.
 * **Lutris & Custom Games** (Linux): Auto-scans existing Lutris libraries, installs Windows `.exe` setups via the built-in **Installer Wizard**, or lets you add custom native/Windows executables manually.
 * **Collections, Favorites & Search**: Organize games into collections, filter by store or status, hide titles, and track playtime automatically.

@@ -262,6 +262,8 @@ fn source_color(tag: &str, accent: Color) -> Color {
             "GOG" => hex(0xffdb2777),
             "ITCH" => hex(0xffdc2626),
             "AMAZON" => hex(0xff4f46e5),
+            "EA" => hex(0xff7c3aed),
+            "UBISOFT" => hex(0xff2563eb),
             "HEROIC" | "" => accent,
             _ => hex(0xff047857),
         };
@@ -275,6 +277,8 @@ fn source_color(tag: &str, accent: Color) -> Color {
         "GOG" => hex(0xfff472b6),
         "ITCH" => hex(0xfffa5c5c),
         "AMAZON" => hex(0xff818cf8),
+        "EA" => hex(0xffa78bfa),
+        "UBISOFT" => hex(0xff60a5fa),
         "HEROIC" | "" => accent,
         _ => hex(0xff34d399),
     }
@@ -466,7 +470,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     d.set_count_installed(visible.iter().filter(|&&i| gs[i].is_installed()).count() as i32);
     d.set_count_favorites(visible.iter().filter(|&&i| gs[i].favorite == Some(true)).count() as i32);
     d.set_count_hidden(valid.iter().filter(|&&i| gs[i].hidden == Some(true)).count() as i32);
-    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON"]
+    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON", "EA", "UBISOFT"]
         .iter()
         .map(|tag| {
             let n = if *tag == "LUTRIS" { visible.iter().filter(|&&i| is_sideloaded_desk(&gs[i])).count() } else { visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count() };
@@ -507,6 +511,8 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
             "lutris" => tv("lib.source_prefix", &[("source", &t("sidebar.sideloaded"))]),
             "itch" => tv("lib.source_prefix", &[("source", "itch.io")]),
             "amazon" => tv("lib.source_prefix", &[("source", "Amazon Games")]),
+            "ea" => tv("lib.source_prefix", &[("source", "EA app")]),
+            "ubisoft" => tv("lib.source_prefix", &[("source", "Ubisoft Connect")]),
             n => match n.strip_prefix("tag:") {
                 Some(tag) => tv("lib.collection_prefix", &[("name", tag)]),
                 None => tv("lib.source_prefix", &[("source", &n.to_uppercase())]),
@@ -1764,6 +1770,10 @@ pub fn startup(ui: &AppWindow) {
     deps::startup(ui);
     runmgr::ge_startup(ui);
     auto_covers(ui);
+    // Jocurile instalate între timp din EA app / Ubisoft Connect
+    for st in nexusdeck_core::launchers::STORES {
+        stores::scan_launcher(ui, st, true);
+    }
 }
 
 /// #sidebar-download-box: descărcarea în curs (sau cea Epic pusă pe pauză) și coada
@@ -1807,6 +1817,10 @@ fn render_downloads(d: &Desk, state: &State) {
 }
 
 /// #epic-install-modal: folderul, spațiul pe disc, legendary
+pub fn launcher_progress(ui: &AppWindow, p: &Value) {
+    stores::launcher_progress(ui, p);
+}
+
 pub fn epic_install_open(ui: &AppWindow, g: &Game) {
     let d = ui.global::<Desk>();
     let cover = with_state(|s| s.image(&g.id, false)).flatten();

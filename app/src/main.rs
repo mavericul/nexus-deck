@@ -92,6 +92,8 @@ fn source_tag(g: &Game) -> &'static str {
             "gog" => return "GOG",
             "itch" => return "ITCH",
             "amazon" => return "AMAZON",
+            "ea" => return "EA",
+            "ubisoft" => return "UBISOFT",
             "heroic" => return "HEROIC",
             "lutris" => return "LUTRIS",
             "custom" => return if is_linux_native(g) { "NATIVE" } else { "CUSTOM" },
@@ -146,6 +148,10 @@ fn uninstall_files_blocking(g: &Game) -> Result<(), String> {
         nexusdeck_core::gog::uninstall_blocking(extra_str(g, "gog_install_path").to_string(), g.wine_prefix.clone())
     } else if is_itch(g) {
         nexusdeck_core::itch::uninstall_blocking(extra_str(g, "itch_install_path"), g.wine_prefix.as_deref())
+    } else if matches!(source_tag(g), "EA" | "UBISOFT") {
+        // Fișierele lor le gestionează aplicația oficială (și folderul aplicației nu se șterge)
+        let app = if source_tag(g) == "EA" { "EA app" } else { "Ubisoft Connect" };
+        Err(format!("Dezinstalează jocul din {}, apoi resincronizează.", app))
     } else if is_amazon(g) {
         nexusdeck_core::amazon::uninstall_blocking(g.id.trim_start_matches("amazon_"), g.wine_prefix.as_deref())
     } else {
@@ -459,7 +465,7 @@ fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWin
 /// din afara magazinelor (Lutris, Linux Native, adăugate de mână) în „Sideloaded”
 const TABS: [&str; 5] = ["installed", "favorites", "stores", "sideloaded", "emulator"];
 /// Magazinele din fila Stores, în ordine
-const STORES: [&str; 5] = ["steam", "epic", "gog", "itch", "amazon"];
+const STORES: [&str; 7] = ["steam", "epic", "gog", "itch", "amazon", "ea", "ubisoft"];
 
 /// Magazinul unui joc (steam / epic / gog); jocurile Heroic merg la magazinul din care vin
 fn store_of(g: &Game) -> Option<&'static str> {
@@ -469,6 +475,8 @@ fn store_of(g: &Game) -> Option<&'static str> {
         "GOG" => Some("gog"),
         "ITCH" => Some("itch"),
         "AMAZON" => Some("amazon"),
+        "EA" => Some("ea"),
+        "UBISOFT" => Some("ubisoft"),
         "HEROIC" if g.id.starts_with("epic_") => Some("epic"),
         "HEROIC" if g.id.starts_with("gog_") => Some("gog"),
         _ => None,
@@ -1597,6 +1605,7 @@ fn core_events(ui: slint::Weak<AppWindow>) -> Events {
                     on_game_status(&ui, &id, &status, secs);
                 }
                 "epic-install-progress" | "gog-install-progress" | "itch-install-progress" | "amazon-install-progress" => installs::on_progress(&ui, &name, &payload),
+                "launcher-install-progress" => desktop::launcher_progress(&ui, &payload),
                 "runner-install-progress" => desktop::runner_progress(&ui, &payload),
                 "gog-cloud-sync" | "epic-cloud-sync" => cloud_sync_toast(&ui, &name, &id, &payload),
                 "game-launch-failed" => {

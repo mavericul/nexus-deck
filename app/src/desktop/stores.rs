@@ -2,7 +2,7 @@
 // (#epic-login-modal, #gog-login-modal), resincronizarea GOG și scanarea Lutris.
 
 use super::*;
-use nexusdeck_core::{amazon, epic_store, gog, http, itch};
+use nexusdeck_core::{amazon, epic_store, gog, http, itch, launchers};
 
 const ITCH_KEYS_URL: &str = "https://itch.io/user/settings/api-keys";
 
@@ -78,6 +78,7 @@ pub fn source_action(ui: &AppWindow, src: &str) {
             }
             bg(ui, amazon::status, |ui, st| if st.is_some() { resync_amazon(ui) } else { open_login(ui, "amazon") });
         }
+        "ea" | "ubisoft" => launcher_action(ui, src),
         "lutris" => scan_lutris(ui),
         "emulator" => emus::open(ui),
         _ => {}
@@ -241,6 +242,170 @@ fn store_login_action(ui: &AppWindow, store: &str, action: &str) {
             );
         }
         _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// EA app și Ubisoft Connect: aplicația oficială într-un prefix propriu (pe Linux), jocurile ei detectate
+// ---------------------------------------------------------------------------------------------
+
+fn launcher_prefix(store: &str) -> std::path::PathBuf {
+    let base = with_state(|s| s.prefix_dir.clone()).flatten();
+    launchers::prefix_for(store, base.as_deref())
+}
+
+/// Butonul din bara laterală: instalează aplicația (prima dată), altfel caută jocurile instalate
+pub fn launcher_action(ui: &AppWindow, store: &str) {
+    if cfg!(windows) || launchers::launcher_exe(store, &launcher_prefix(store)).is_some() {
+        scan_launcher(ui, store, false);
+        return;
+    }
+    let id = launchers::launcher_id(store);
+    if with_state(|s| s.installs.contains_key(&id)).unwrap_or(false) {
+        return;
+    }
+    let st = store.to_string();
+    let msg = tv("launcher.install_confirm", &[("app", launchers::display_name(store))]);
+    gamecfg::confirm(ui, &msg, false, Some(t("launcher.install_btn")), move |ui| install_launcher(ui, &st));
+}
+
+fn install_launcher(ui: &AppWindow, store: &str) {
+    let id = launchers::launcher_id(store);
+    let name = launchers::display_name(store);
+    // Aplicația apare în bibliotecă și în panoul de descărcări cât se instalează
+    let (id2, st) = (id.clone(), store.to_string());
+    mutate_library(move |games| {
+        if !games.iter().any(|g| g.id == id2) {
+            let mut g = Game { id: id2.clone(), title: name.to_string(), source: Some(st.clone()), ..Default::default() };
+            installed_flag(&mut g, false);
+            games.push(g);
+        }
+    });
+    with_state(|s| s.installs.insert(id.clone(), 0.0));
+    library_changed(ui);
+    dtoast_for(ui, &tv(if store == "ea" { "launcher.installing_ea" } else { "launcher.installing" }, &[("app", name)]), 0, 9000);
+    let Some((events, base)) = with_state(|s| (s.events.clone(), s.prefix_dir.clone())) else { return };
+    let st = store.to_string();
+    std::thread::spawn(move || {
+        let _ = launchers::install_launcher(&events, &st, base.as_deref());
+    });
+}
+
+/// Progresul instalării aplicației (evenimentul launcher-install-progress)
+pub fn launcher_progress(ui: &AppWindow, p: &Value) {
+    let store = p["store"].as_str().unwrap_or("").to_string();
+    let id = launchers::launcher_id(&store);
+    let name = launchers::display_name(&store);
+    match p["status"].as_str().unwrap_or("") {
+        "completed" => {
+            with_state(|s| s.installs.remove(&id));
+            let r = p["result"].clone();
+            mutate_library(move |games| {
+                if let Some(g) = games.iter_mut().find(|g| g.id == id) {
+                    g.exe_path = r["exe_path"].as_str().unwrap_or("").to_string();
+                    g.wine_prefix = r["wine_prefix"].as_str().map(str::to_string);
+                    g.runner_path = r["runner_path"].as_str().unwrap_or("").to_string();
+                    installed_flag(g, true);
+                }
+            });
+            library_changed(ui);
+            let msg = tv("launcher.installed", &[("app", name)]);
+            dtoast_for(ui, &msg, 1, 12000);
+            crate::notify::send(ui, &t("notify.installed"), &msg);
+            // Prima pornire: te conectezi în aplicație
+            crate::launch(ui, &launchers::launcher_id(&store));
+        }
+        "error" => {
+            with_state(|s| s.installs.remove(&id));
+            let id2 = id.clone();
+            mutate_library(move |games| games.retain(|g| g.id != id2 || g.is_installed()));
+            library_changed(ui);
+            dtoast_for(ui, &crate::core_msgs::localize(p["message"].as_str().unwrap_or("")), 2, 10000);
+        }
+        _ => {
+            let pct = p["percent"].as_f64().unwrap_or(0.0) as f32;
+            with_state(|s| s.installs.insert(id, pct));
+            super::refresh(ui);
+        }
+    }
+}
+
+/// Jocurile instalate de EA app / Ubisoft Connect: cele noi intră în bibliotecă, cele dezinstalate
+/// din aplicație ies. `quiet`: la pornire, fără mesaje.
+pub fn scan_launcher(ui: &AppWindow, store: &str, quiet: bool) {
+    let prefix = launcher_prefix(store);
+    if !cfg!(windows) && launchers::launcher_exe(store, &prefix).is_none() {
+        return;
+    }
+    let st = store.to_string();
+    let runner = with_state(|s| s.game(&launchers::launcher_id(store)).map(|g| g.runner_path.clone())).flatten().filter(|r| !r.is_empty());
+    bg(
+        ui,
+        {
+            let st = st.clone();
+            move || (launchers::scan_games(&st, &prefix), launchers::launcher_exe(&st, &prefix))
+        },
+        move |ui, (found, app_exe)| {
+            let n = found.len();
+            let store = st.clone();
+            let prefix = launcher_prefix(&store);
+            let added = mutate_library(move |games| {
+                let mut added = 0;
+                for x in &found {
+                    match games.iter_mut().find(|g| g.id == x.id) {
+                        Some(g) => {
+                            if !g.is_installed() {
+                                g.exe_path = x.exe_path.clone();
+                                installed_flag(g, true);
+                            }
+                        }
+                        None => {
+                            let mut g = Game { id: x.id.clone(), title: x.title.clone(), source: Some(store.clone()), exe_path: x.exe_path.clone(), launch_args: x.launch_args.clone(), ..Default::default() };
+                            if !cfg!(windows) {
+                                g.wine_prefix = Some(prefix.to_string_lossy().into_owned());
+                                g.runner_path = runner.clone().unwrap_or_else(launchers::best_runner);
+                            }
+                            g.extra.insert(format!("{store}_install_path"), json!(x.install_dir));
+                            installed_flag(&mut g, true);
+                            games.push(g);
+                            added += 1;
+                        }
+                    }
+                }
+                // Aplicația însăși (instalată în prefix, dar lipsă din bibliotecă)
+                let launcher = launchers::launcher_id(&store);
+                if let Some(exe) = app_exe.as_ref().filter(|_| !games.iter().any(|g| g.id == launcher)) {
+                    let mut g = Game { id: launcher.clone(), title: launchers::display_name(&store).into(), source: Some(store.clone()), exe_path: exe.to_string_lossy().into_owned(), wine_prefix: Some(prefix.to_string_lossy().into_owned()), runner_path: runner.clone().unwrap_or_else(launchers::best_runner), ..Default::default() };
+                    installed_flag(&mut g, true);
+                    games.push(g);
+                }
+                // Dezinstalate din aplicație între timp
+                for g in games.iter_mut().filter(|g| g.source.as_deref() == Some(store.as_str()) && g.id != launcher && g.is_installed()) {
+                    if !found.iter().any(|x| x.id == g.id) {
+                        installed_flag(g, false);
+                    }
+                }
+                added
+            })
+            .unwrap_or(0);
+            library_changed(ui);
+            if !quiet || added > 0 {
+                let app = launchers::display_name(&st);
+                dtoast(ui, &tv("launcher.scanned", &[("app", app), ("count", &n.to_string()), ("new", &added.to_string())]), 1);
+            }
+        },
+    );
+}
+
+/// Pornește aplicația oficială (meniul din bara laterală)
+pub fn open_launcher(ui: &AppWindow, store: &str) {
+    let id = launchers::launcher_id(store);
+    if with_state(|s| s.game(&id).is_some_and(|g| g.is_installed())).unwrap_or(false) {
+        crate::launch(ui, &id);
+    } else if cfg!(windows) {
+        let _ = crate::opener().arg(if store == "ea" { "https://www.ea.com/ea-app" } else { "https://ubisoftconnect.com" }).spawn();
+    } else {
+        launcher_action(ui, store);
     }
 }
 
@@ -581,6 +746,7 @@ pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
             "emulator" => emus::scan(ui),
             "gog" => resync_gog(ui),
             "itch" => resync_itch(ui),
+            "ea" | "ubisoft" => scan_launcher(ui, src, false),
             "amazon" => resync_amazon(ui),
             "epic" => {
                 dtoast(ui, &t("toast.epic_resyncing"), 0);
@@ -601,10 +767,13 @@ pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
             }
             _ => sync_external(ui),
         },
+        "open-app" => open_launcher(ui, src),
         "disconnect" => {
             let src = src.to_lowercase();
             let name = match src.as_str() {
                 "itch" => "itch.io".to_string(),
+                "ea" => "EA app".to_string(),
+                "ubisoft" => "Ubisoft Connect".to_string(),
                 "amazon" => "Amazon".to_string(),
                 s => s.to_uppercase(),
             };

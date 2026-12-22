@@ -7,7 +7,7 @@
   and the **Big Picture** button.
 - **Sidebar**:
   - **Library**: Installed, Favorites, Hidden.
-  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io and Amazon, each with its game count. Click the
+  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io, Amazon, EA app and Ubisoft, each with its game count. Click the
     **Stores** heading to collapse or expand the section; NexusDeck remembers your choice.
   - **Sideloaded**, **Linux Native** and **Emulation**. Sideloaded holds your Lutris games and the
     Windows games you added yourself, like the Sideloaded tab in Big Picture.
@@ -78,7 +78,8 @@ They appear under **Sideloaded**; refresh them with **Scan** next to it.
 ### itch.io and Amazon Games
 
 Connect itch.io with an API key and Amazon Games (Prime Gaming) through nile; see [itch.io](itch.md) and
-[Amazon Games](amazon.md).
+[Amazon Games](amazon.md). EA and Ubisoft games come from their official apps; see
+[EA app and Ubisoft Connect](ea-ubisoft.md).
 
 ### GOG Galaxy
 

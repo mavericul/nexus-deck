@@ -196,15 +196,7 @@ pub fn default_wine(product_id: &str, prefix_base: Option<&str>) -> (Option<Stri
     if cfg!(target_os = "windows") {
         return (None, String::new());
     }
-    let runners = crate::runners::collect_available_runners();
-    let best = runners
-        .iter()
-        .find(|r| r.name.starts_with("Proton GE"))
-        .or_else(|| runners.iter().find(|r| r.name.starts_with("NexusDeck GE")))
-        .or_else(|| runners.iter().find(|r| r.name.starts_with("Lutris")))
-        .or_else(|| runners.first())
-        .map(|r| r.path.clone())
-        .unwrap_or_else(|| "/usr/bin/wine".into());
+    let best = crate::launchers::best_runner();
     let prefix = crate::fsutil::prefix_base_dir(prefix_base).join("Amazon").join(product_id);
     (Some(prefix.to_string_lossy().into_owned()), best)
 }

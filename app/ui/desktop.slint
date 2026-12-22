@@ -3041,7 +3041,7 @@ export component DesktopView inherits Rectangle {
                             spacing: 6px;
                             Text {
                                 text: Desk.t("bp.tab.stores");
-                                color: !Desk.stores-open && (Desk.nav == "steam" || Desk.nav == "epic" || Desk.nav == "gog" || Desk.nav == "itch" || Desk.nav == "amazon") ? Theme.accent : Theme.text2;
+                                color: !Desk.stores-open && (Desk.nav == "steam" || Desk.nav == "epic" || Desk.nav == "gog" || Desk.nav == "itch" || Desk.nav == "amazon" || Desk.nav == "ea" || Desk.nav == "ubisoft") ? Theme.accent : Theme.text2;
                                 font-size: 12 * Theme.fpx;
                                 font-weight: 700;
                                 letter-spacing: 0.6px;
@@ -3117,6 +3117,30 @@ export component DesktopView inherits Rectangle {
                             clicked => { Desk.nav-to("amazon"); }
                             action-clicked => { Desk.source-action("amazon"); }
                             right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "amazon"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
+                        SourceItem {
+                            text: "EA app";
+                            icon: @image-url("icons/store-ea.svg");
+                            tint: Theme.source-color("EA");
+                            count: Desk.src-counts[8];
+                            action: Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup");
+                            action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
+                            active: Desk.nav == "ea";
+                            clicked => { Desk.nav-to("ea"); }
+                            action-clicked => { Desk.source-action("ea"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ea"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
+                        SourceItem {
+                            text: "Ubisoft";
+                            icon: @image-url("icons/store-ubisoft.svg");
+                            tint: Theme.source-color("UBISOFT");
+                            count: Desk.src-counts[9];
+                            action: Theme.windows ? Desk.t("sidebar.scan") : Desk.t("sidebar.setup");
+                            action-icon: Theme.windows ? @image-url("icons/folder-search.svg") : @image-url("icons/download-cloud.svg");
+                            active: Desk.nav == "ubisoft";
+                            clicked => { Desk.nav-to("ubisoft"); }
+                            action-clicked => { Desk.source-action("ubisoft"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "ubisoft"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
                         }
                     }
                     if !Theme.windows: SourceItem {
@@ -4329,6 +4353,7 @@ export component DesktopView inherits Rectangle {
             y: max(10px, Desk.src-ctx-y + self.height > root.height - 10px ? Desk.src-ctx-y - self.height : Desk.src-ctx-y);
             sml := VerticalLayout {
                 padding: 6px;
+                if Desk.src-ctx == "ea" || Desk.src-ctx == "ubisoft": MenuItem { text: Desk.t("ctx.src_open_app"); icon: @image-url("icons/external-link.svg"); icon-tint: Theme.accent; clicked => { Desk.source-ctx-action(Desk.src-ctx, "open-app"); Desk.src-ctx = ""; } }
                 MenuItem { text: Desk.t("ctx.src_resync"); icon: @image-url("icons/refresh-cw.svg"); icon-tint: Theme.accent; clicked => { Desk.source-ctx-action(Desk.src-ctx, "resync"); Desk.src-ctx = ""; } }
                 MenuSep { }
                 MenuItem { text: Desk.t("ctx.src_disconnect"); icon: @image-url("icons/log-out.svg"); icon-tint: #f87171; danger: true; clicked => { Desk.source-ctx-action(Desk.src-ctx, "disconnect"); Desk.src-ctx = ""; } }
