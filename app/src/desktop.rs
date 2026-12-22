@@ -260,6 +260,8 @@ fn source_color(tag: &str, accent: Color) -> Color {
             "LUTRIS" => hex(0xffb45309),
             "EPIC" => hex(0xff9333ea),
             "GOG" => hex(0xffdb2777),
+            "ITCH" => hex(0xffdc2626),
+            "AMAZON" => hex(0xff4f46e5),
             "HEROIC" | "" => accent,
             _ => hex(0xff047857),
         };
@@ -271,6 +273,8 @@ fn source_color(tag: &str, accent: Color) -> Color {
         // aceleași culori ca sursele din bara laterală
         "EPIC" => hex(0xffc084fc),
         "GOG" => hex(0xfff472b6),
+        "ITCH" => hex(0xfffa5c5c),
+        "AMAZON" => hex(0xff818cf8),
         "HEROIC" | "" => accent,
         _ => hex(0xff34d399),
     }
@@ -399,6 +403,10 @@ fn card(state: &mut State, gi: usize, accent: Color) -> DCard {
     }
 }
 
+fn is_sideloaded_desk(g: &Game) -> bool {
+    crate::is_sideloaded(g) && source_tag(g) != "NATIVE"
+}
+
 fn nav_matches(state: &State, g: &Game) -> bool {
     let nav = state.desk.nav.as_str();
     match nav {
@@ -406,6 +414,9 @@ fn nav_matches(state: &State, g: &Game) -> bool {
         _ if g.hidden == Some(true) => false,
         "installed" => g.is_installed(),
         "favorites" => g.favorite == Some(true),
+        // Sideloaded, ca fila din Big Picture: Lutris și jocurile adăugate de mână (fără cele Linux
+        // native, care au rândul lor)
+        "lutris" => is_sideloaded_desk(g),
         _ => {
             if let Some(tag) = nav.strip_prefix("tag:") {
                 g.tags.as_ref().is_some_and(|t| t.iter().any(|x| x == tag))
@@ -455,10 +466,10 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     d.set_count_installed(visible.iter().filter(|&&i| gs[i].is_installed()).count() as i32);
     d.set_count_favorites(visible.iter().filter(|&&i| gs[i].favorite == Some(true)).count() as i32);
     d.set_count_hidden(valid.iter().filter(|&&i| gs[i].hidden == Some(true)).count() as i32);
-    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE"]
+    let src_counts: Vec<SharedString> = ["STEAM", "EPIC", "GOG", "LUTRIS", "EMULATOR", "NATIVE", "ITCH", "AMAZON"]
         .iter()
         .map(|tag| {
-            let n = visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count();
+            let n = if *tag == "LUTRIS" { visible.iter().filter(|&&i| is_sideloaded_desk(&gs[i])).count() } else { visible.iter().filter(|&&i| source_tag(&gs[i]) == *tag).count() };
             if n == 0 { SharedString::new() } else { tv("sidebar.games_count", &[("count", &n.to_string())]).into() }
         })
         .collect();
@@ -493,6 +504,9 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
             "installed" => t("lib.installed_games"),
             "emulator" => tv("lib.source_prefix", &[("source", &t("sidebar.emulation"))]),
             "native" => tv("lib.source_prefix", &[("source", &t("runner.linux_native"))]),
+            "lutris" => tv("lib.source_prefix", &[("source", &t("sidebar.sideloaded"))]),
+            "itch" => tv("lib.source_prefix", &[("source", "itch.io")]),
+            "amazon" => tv("lib.source_prefix", &[("source", "Amazon Games")]),
             n => match n.strip_prefix("tag:") {
                 Some(tag) => tv("lib.collection_prefix", &[("name", tag)]),
                 None => tv("lib.source_prefix", &[("source", &n.to_uppercase())]),
@@ -1432,6 +1446,10 @@ pub fn wire(ui: &AppWindow) {
     on!(on_filter_open, |ui| filters::opened(&ui));
     on!(on_filter_toggle, |ui, k| filters::toggle(&ui, &k));
     on!(on_filter_clear, |ui| filters::clear(&ui));
+    d.set_stores_open(crate::ui_settings::load().values.get("nexusdeck_sidebar_stores").map(String::as_str) != Some("closed"));
+    d.on_stores_toggled(|open| {
+        let _ = crate::ui_settings::set("nexusdeck_sidebar_stores", Some(if open { "open" } else { "closed" }));
+    });
     on!(on_set_grid, |ui, g| {
         with_state(|s| s.desk.grid = g);
         refresh(&ui);
@@ -2061,14 +2079,7 @@ fn remove_from_library(ui: &AppWindow, g: Game, uninstall_files: bool) {
     }
     dtoast(ui, &tv("toast.game_uninstalling_files", &[("title", &g.title)]), 0);
     std::thread::spawn(move || {
-        let tag = source_tag(&g);
-        let result = if tag == "EPIC" || g.id.starts_with("epic_") {
-            nexusdeck_core::epic_install::uninstall_blocking(g.id.clone(), g.exe_path.clone())
-        } else if is_gog(&g) {
-            nexusdeck_core::gog::uninstall_blocking(extra_str(&g, "gog_install_path").to_string(), g.wine_prefix.clone())
-        } else {
-            nexusdeck_core::fsutil::uninstall_game_files_blocking(g.exe_path.clone(), g.wine_prefix.clone())
-        };
+        let result = crate::uninstall_files_blocking(&g);
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
             match &result {

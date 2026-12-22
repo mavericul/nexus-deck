@@ -499,6 +499,9 @@ export global Desk {
     callback filter-open();
     callback filter-toggle(string);
     callback filter-clear();
+    // Secțiunea Magazine din bara laterală (deschisă / restrânsă, ținută minte)
+    in-out property <bool> stores-open: true;
+    callback stores-toggled(bool);
     callback set-grid(bool);
     callback query-edited(string);
     callback open-game(string);
@@ -3023,46 +3026,101 @@ export component DesktopView inherits Rectangle {
                 }
                 VerticalLayout {
                     spacing: 6px;
-                    SourceItem {
-                        text: "Steam";
-                        icon: @image-url("icons/disc.svg");
-                        tint: #38bdf8;
-                        action-fg: #38bdf8;
-                        action-hover: #0284c7;
-                        count: Desk.src-counts[0];
-                        action: Desk.t("sidebar.connect");
-                        action-icon: @image-url("icons/key.svg");
-                        active: Desk.nav == "steam";
-                        clicked => { Desk.nav-to("steam"); }
-                        action-clicked => { Desk.source-action("steam"); }
-                        right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "steam"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                    // Magazinele, într-o secțiune care se restrânge
+                    Rectangle {
+                        height: 24px;
+                        border-radius: 8px;
+                        background: storesta.has-hover ? Theme.accent.with-alpha(0.08) : transparent;
+                        storesta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Desk.stores-open = !Desk.stores-open; Desk.stores-toggled(Desk.stores-open); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            Text {
+                                text: Desk.t("bp.tab.stores");
+                                color: !Desk.stores-open && (Desk.nav == "steam" || Desk.nav == "epic" || Desk.nav == "gog" || Desk.nav == "itch" || Desk.nav == "amazon") ? Theme.accent : Theme.text2;
+                                font-size: 12 * Theme.fpx;
+                                font-weight: 700;
+                                letter-spacing: 0.6px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { source: Desk.stores-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg"); tint: Theme.text2; size: 14px; }
+                            }
+                        }
                     }
-                    SourceItem {
-                        text: "Epic Games";
-                        icon: @image-url("icons/shield.svg");
-                        tint: #c084fc;
-                        count: Desk.src-counts[1];
-                        action: Desk.t("sidebar.login");
-                        action-icon: @image-url("icons/key.svg");
-                        active: Desk.nav == "epic";
-                        clicked => { Desk.nav-to("epic"); }
-                        action-clicked => { Desk.source-action("epic"); }
-                        right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "epic"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
-                    }
-                    SourceItem {
-                        text: "GOG Galaxy";
-                        icon: @image-url("icons/box.svg");
-                        tint: #f472b6;
-                        count: Desk.src-counts[2];
-                        action: Desk.t("sidebar.login");
-                        action-icon: @image-url("icons/key.svg");
-                        active: Desk.nav == "gog";
-                        clicked => { Desk.nav-to("gog"); }
-                        action-clicked => { Desk.source-action("gog"); }
-                        right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "gog"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                    if Desk.stores-open: VerticalLayout {
+                        spacing: 6px;
+                        SourceItem {
+                            text: "Steam";
+                            icon: @image-url("icons/disc.svg");
+                            tint: #38bdf8;
+                            action-fg: #38bdf8;
+                            action-hover: #0284c7;
+                            count: Desk.src-counts[0];
+                            action: Desk.t("sidebar.connect");
+                            action-icon: @image-url("icons/key.svg");
+                            active: Desk.nav == "steam";
+                            clicked => { Desk.nav-to("steam"); }
+                            action-clicked => { Desk.source-action("steam"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "steam"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
+                        SourceItem {
+                            text: "Epic Games";
+                            icon: @image-url("icons/shield.svg");
+                            tint: #c084fc;
+                            count: Desk.src-counts[1];
+                            action: Desk.t("sidebar.login");
+                            action-icon: @image-url("icons/key.svg");
+                            active: Desk.nav == "epic";
+                            clicked => { Desk.nav-to("epic"); }
+                            action-clicked => { Desk.source-action("epic"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "epic"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
+                        SourceItem {
+                            text: "GOG Galaxy";
+                            icon: @image-url("icons/box.svg");
+                            tint: #f472b6;
+                            count: Desk.src-counts[2];
+                            action: Desk.t("sidebar.login");
+                            action-icon: @image-url("icons/key.svg");
+                            active: Desk.nav == "gog";
+                            clicked => { Desk.nav-to("gog"); }
+                            action-clicked => { Desk.source-action("gog"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "gog"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
+                        SourceItem {
+                            text: "itch.io";
+                            icon: @image-url("icons/rocket.svg");
+                            tint: Theme.source-color("ITCH");
+                            count: Desk.src-counts[6];
+                            action: Desk.t("sidebar.login");
+                            action-icon: @image-url("icons/key.svg");
+                            active: Desk.nav == "itch";
+                            clicked => { Desk.nav-to("itch"); }
+                            action-clicked => { Desk.source-action("itch"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "itch"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
+                        SourceItem {
+                            text: "Amazon";
+                            icon: @image-url("icons/crown.svg");
+                            tint: Theme.source-color("AMAZON");
+                            count: Desk.src-counts[7];
+                            action: Desk.t("sidebar.login");
+                            action-icon: @image-url("icons/key.svg");
+                            active: Desk.nav == "amazon";
+                            clicked => { Desk.nav-to("amazon"); }
+                            action-clicked => { Desk.source-action("amazon"); }
+                            right-clicked(x, y) => { Desk.ctx-open = false; Desk.src-ctx = "amazon"; Desk.src-ctx-x = x; Desk.src-ctx-y = y; }
+                        }
                     }
                     if !Theme.windows: SourceItem {
-                        text: "Lutris / Wine";
+                        text: Desk.t("sidebar.sideloaded");
                         icon: @image-url("icons/wine.svg");
                         tint: #fbbf24;
                         count: Desk.src-counts[3];
@@ -4923,6 +4981,9 @@ export component DesktopView inherits Rectangle {
     // ------------------------------------------------------------------ login Epic / GOG
     if Desk.shown-modal == "login": ModalShell {
         property <bool> epic: Desk.login-store == "epic";
+        // Textele: modal.<magazin>.title / desc / open_btn / code_label
+        property <string> k: "modal." + Desk.login-store + ".";
+        property <color> c: epic ? Theme.accent : Desk.login-store == "gog" ? #db2777 : Theme.source-color(Desk.login-store.to-uppercase());
         box-w: 448px;
         box-h: lgl.preferred-height;
         close => { Desk.modal = ""; }
@@ -4930,19 +4991,19 @@ export component DesktopView inherits Rectangle {
             padding: 24px;
             spacing: 16px;
             ModalHeader {
-                title: Desk.t(epic ? "modal.epic.title" : "modal.gog.title");
-                icon: epic ? @image-url("icons/shield.svg") : @image-url("icons/box.svg");
-                icon-tint: epic ? Theme.accent : #f472b6;
+                title: Desk.t(k + "title");
+                icon: epic ? @image-url("icons/shield.svg") : Desk.login-store == "itch" ? @image-url("icons/rocket.svg") : Desk.login-store == "amazon" ? @image-url("icons/crown.svg") : @image-url("icons/box.svg");
+                icon-tint: epic ? Theme.accent : Desk.login-store == "gog" ? #f472b6 : c;
                 close => { Desk.modal = ""; }
             }
             VerticalLayout {
                 spacing: 12px;
-                Text { text: Desk.t(epic ? "modal.epic.desc" : "modal.gog.desc"); color: Theme.text2; font-size: 12 * Theme.fpx; wrap: word-wrap; }
+                Text { text: Desk.t(k + "desc"); color: Theme.text2; font-size: 12 * Theme.fpx; wrap: word-wrap; }
                 Rectangle {
-                    property <color> c: epic ? Theme.accent : #db2777;
                     height: 38px;
                     border-radius: 12px;
-                    background: lo.has-hover ? (epic ? Theme.accent.brighter(0.12) : #ec4899) : c;
+                    opacity: Desk.login-busy && Desk.login-store == "amazon" ? 0.6 : 1;
+                    background: lo.has-hover ? (Desk.login-store == "gog" ? #ec4899 : c.brighter(0.12)) : c;
                     drop-shadow-offset-y: epic ? 4px : 0px;
                     drop-shadow-blur: epic ? 16px : 0px;
                     drop-shadow-color: Theme.accent.with-alpha(0.32);
@@ -4951,16 +5012,19 @@ export component DesktopView inherits Rectangle {
                         alignment: center;
                         spacing: 8px;
                         VerticalLayout { alignment: center; Icon { source: @image-url("icons/external-link.svg"); tint: #ffffff; size: 16px; } }
-                        Text { text: Desk.t(epic ? "modal.epic.open_btn" : "modal.gog.open_btn"); color: #ffffff; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
+                        Text { text: Desk.t(k + "open_btn"); color: #ffffff; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
                     }
                 }
                 VerticalLayout {
                     padding-top: 8px;
                     spacing: 4px;
-                    Text { text: Desk.t(epic ? "modal.epic.code_label" : "modal.gog.code_label"); color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 600; }
+                    Text { text: Desk.t(k + "code_label"); color: Theme.text2; font-size: 12 * Theme.fpx; font-weight: 600; wrap: word-wrap; }
                     Field {
                         text <=> Desk.login-code;
-                        placeholder: epic ? Desk.t("modal.epic.code_placeholder") : "https://embed.gog.com/on_login_success?origin=client&code=...";
+                        placeholder: epic ? Desk.t("modal.epic.code_placeholder")
+                            : Desk.login-store == "itch" ? "a1B2c3D4…"
+                            : Desk.login-store == "amazon" ? "https://www.amazon.com/?openid.oa2.authorization_code=..."
+                            : "https://embed.gog.com/on_login_success?origin=client&code=...";
                     }
                 }
             }

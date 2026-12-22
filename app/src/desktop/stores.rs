@@ -2,7 +2,12 @@
 // (#epic-login-modal, #gog-login-modal), resincronizarea GOG și scanarea Lutris.
 
 use super::*;
-use nexusdeck_core::{epic_store, gog, http};
+use nexusdeck_core::{amazon, epic_store, gog, http, itch};
+
+const ITCH_KEYS_URL: &str = "https://itch.io/user/settings/api-keys";
+
+/// Datele login-ului Amazon în curs (de la `nile auth --login --non-interactive`)
+static AMAZON_LOGIN: std::sync::Mutex<Option<amazon::LoginData>> = std::sync::Mutex::new(None);
 
 const EPIC_AUTH_URL: &str = "https://www.epicgames.com/id/login?redirectUrl=https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode";
 const GOG_AUTH_URL: &str = "https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2";
@@ -59,6 +64,20 @@ pub fn source_action(ui: &AppWindow, src: &str) {
                 open_login(ui, "gog");
             }
         }
+        "itch" => {
+            if itch::load_key().is_some() {
+                resync_itch(ui);
+            } else {
+                open_login(ui, "itch");
+            }
+        }
+        "amazon" => {
+            if !amazon::available() {
+                dtoast_for(ui, &t("amazon.no_nile"), 2, 12000);
+                return;
+            }
+            bg(ui, amazon::status, |ui, st| if st.is_some() { resync_amazon(ui) } else { open_login(ui, "amazon") });
+        }
         "lutris" => scan_lutris(ui),
         "emulator" => emus::open(ui),
         _ => {}
@@ -75,7 +94,11 @@ fn open_login(ui: &AppWindow, store: &str) {
 
 pub fn login_action(ui: &AppWindow, action: &str) {
     let d = ui.global::<Desk>();
-    let epic = d.get_login_store() == "epic";
+    let store = d.get_login_store().to_string();
+    if store == "itch" || store == "amazon" {
+        return store_login_action(ui, &store, action);
+    }
+    let epic = store == "epic";
     match action {
         "open" => {
             let _ = crate::opener().arg(if epic { EPIC_AUTH_URL } else { GOG_AUTH_URL }).spawn();
@@ -141,6 +164,220 @@ pub fn login_action(ui: &AppWindow, action: &str) {
         }
         _ => {}
     }
+}
+
+/// Login-ul itch.io (cheia API) și Amazon (adresa la care ajungi după login, prin nile)
+fn store_login_action(ui: &AppWindow, store: &str, action: &str) {
+    let d = ui.global::<Desk>();
+    let is_itch = store == "itch";
+    match action {
+        "open" if is_itch => {
+            let _ = crate::opener().arg(ITCH_KEYS_URL).spawn();
+        }
+        "open" => {
+            if d.get_login_busy() {
+                return;
+            }
+            d.set_login_busy(true);
+            bg(ui, amazon::login_start, |ui, res| {
+                ui.global::<Desk>().set_login_busy(false);
+                match res {
+                    Ok(data) => {
+                        let _ = crate::opener().arg(&data.url).spawn();
+                        *AMAZON_LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(data);
+                    }
+                    Err(e) => dtoast(ui, &crate::core_msgs::localize(&e), 2),
+                }
+            });
+        }
+        "submit" => {
+            let code = d.get_login_code().trim().to_string();
+            if code.is_empty() {
+                dtoast(ui, &t(if is_itch { "itch.enter_key" } else { "amazon.enter_url" }), 2);
+                return;
+            }
+            if d.get_login_busy() {
+                return;
+            }
+            let pending = AMAZON_LOGIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if !is_itch && pending.is_none() {
+                dtoast(ui, &t("amazon.open_first"), 2);
+                return;
+            }
+            d.set_login_busy(true);
+            dtoast(ui, &t(if is_itch { "itch.connecting" } else { "amazon.connecting" }), 0);
+            let itch_job = is_itch;
+            bg(
+                ui,
+                move || -> Result<(String, usize), String> {
+                    if itch_job {
+                        nexusdeck_core::events::block_on(async {
+                            let name = itch::login(&http::api_client(), &code).await?;
+                            let games = itch::library(&http::api_client()).await?;
+                            Ok((name, merge_itch(games)))
+                        })
+                    } else {
+                        let name = amazon::login_finish(&pending.unwrap_or_default(), &code)?;
+                        let games = amazon_with_launch(amazon::library()?);
+                        Ok((name, merge_amazon(games)))
+                    }
+                },
+                move |ui, res| {
+                    let d = ui.global::<Desk>();
+                    d.set_login_busy(false);
+                    match res {
+                        Ok((name, count)) => {
+                            if !itch_job {
+                                *AMAZON_LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                            }
+                            library_changed(ui);
+                            d.set_modal(SharedString::new());
+                            let key = if itch_job { "itch.connected" } else { "amazon.connected" };
+                            dtoast(ui, &tv(key, &[("name", &name), ("count", &count.to_string())]), 1);
+                        }
+                        Err(e) => dtoast(ui, &crate::core_msgs::localize(&e), 2),
+                    }
+                },
+            );
+        }
+        _ => {}
+    }
+}
+
+/// Jocurile itch.io: noi în bibliotecă (neinstalate), iar cele existente își păstrează setările
+fn merge_itch(list: Vec<itch::ItchGame>) -> usize {
+    mutate_library(move |games| {
+        let mut added = 0;
+        for x in &list {
+            match games.iter_mut().find(|g| g.id == x.id) {
+                None => {
+                    let mut g = Game { id: x.id.clone(), title: x.title.clone(), source: Some("itch".into()), cover_url: x.cover_url.clone(), ..Default::default() };
+                    g.extra.insert("itch_key_id".into(), json!(x.key_id));
+                    g.extra.insert("itch_url".into(), json!(x.url));
+                    installed_flag(&mut g, false);
+                    games.push(g);
+                    added += 1;
+                }
+                Some(ex) => {
+                    ex.extra.insert("itch_key_id".into(), json!(x.key_id));
+                    if ex.cover_url.as_deref().unwrap_or("").is_empty() && x.cover_url.is_some() {
+                        ex.cover_url = x.cover_url.clone();
+                    }
+                }
+            }
+        }
+        added
+    })
+    .unwrap_or(0)
+}
+
+/// Pentru jocurile instalate prin nile (și din afara NexusDeck): comanda de pornire
+fn amazon_with_launch(list: Vec<amazon::AmazonGame>) -> Vec<(amazon::AmazonGame, Option<Value>)> {
+    let prefix_base = with_state(|s| s.prefix_dir.clone()).flatten();
+    list.into_iter()
+        .map(|g| {
+            let info = g.install_path.as_ref().and_then(|path| {
+                let (exe, args, env) = amazon::launch_info(&g.product_id).ok()?;
+                let (prefix, runner) = amazon::default_wine(&g.product_id, prefix_base.as_deref());
+                let env: serde_json::Map<String, Value> = env.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
+                Some(json!({ "exe_path": exe, "launch_args": amazon::join_args(&args), "env": env, "install_path": path, "wine_prefix": prefix, "runner_path": runner }))
+            });
+            (g, info)
+        })
+        .collect()
+}
+
+fn merge_amazon(list: Vec<(amazon::AmazonGame, Option<Value>)>) -> usize {
+    mutate_library(move |games| {
+        let mut added = 0;
+        for (x, info) in &list {
+            let pos = games.iter().position(|g| g.id == x.id);
+            let g = match pos {
+                Some(p) => &mut games[p],
+                None => {
+                    let mut g = Game { id: x.id.clone(), title: x.title.clone(), source: Some("amazon".into()), banner_url: x.banner_url.clone(), ..Default::default() };
+                    if !x.genres.is_empty() {
+                        g.genre = Some(x.genres.join(", "));
+                    }
+                    installed_flag(&mut g, false);
+                    games.push(g);
+                    added += 1;
+                    games.last_mut().expect("just pushed")
+                }
+            };
+            match info {
+                // Instalat prin nile, dar încă nu pornit din NexusDeck: comanda, prefixul și runner-ul
+                Some(i) if !g.is_installed() => {
+                    g.exe_path = i["exe_path"].as_str().unwrap_or("").to_string();
+                    g.launch_args = i["launch_args"].as_str().filter(|a| !a.is_empty()).map(str::to_string);
+                    let env = g.env_vars.get_or_insert_with(Default::default);
+                    for (k, v) in i["env"].as_object().into_iter().flatten() {
+                        if let Some(v) = v.as_str() {
+                            env.insert(k.clone(), v.to_string());
+                        }
+                    }
+                    g.extra.insert("amazon_install_path".into(), i["install_path"].clone());
+                    if g.wine_prefix.as_deref().unwrap_or("").is_empty() {
+                        g.wine_prefix = i["wine_prefix"].as_str().map(str::to_string);
+                    }
+                    if g.runner_path.is_empty() {
+                        g.runner_path = i["runner_path"].as_str().unwrap_or("").to_string();
+                    }
+                    installed_flag(g, true);
+                }
+                // Dezinstalat din nile între timp
+                None if g.is_installed() => {
+                    g.exe_path.clear();
+                    installed_flag(g, false);
+                }
+                _ => {}
+            }
+        }
+        added
+    })
+    .unwrap_or(0)
+}
+
+fn resync_itch(ui: &AppWindow) {
+    dtoast(ui, &t("itch.resyncing"), 0);
+    bg(
+        ui,
+        || nexusdeck_core::events::block_on(itch::library(&http::api_client())),
+        |ui, res| match res {
+            Ok(list) => {
+                let added = merge_itch(list);
+                library_changed(ui);
+                dtoast(ui, &tv("store.resynced", &[("store", "itch.io"), ("count", &added.to_string())]), 1);
+            }
+            Err(e) => {
+                dtoast(ui, &crate::core_msgs::localize(&e), 2);
+                if itch::load_key().is_none() || e.contains("Cheia API") {
+                    open_login(ui, "itch");
+                }
+            }
+        },
+    );
+}
+
+fn resync_amazon(ui: &AppWindow) {
+    dtoast(ui, &t("amazon.resyncing"), 0);
+    bg(
+        ui,
+        || amazon::library().map(amazon_with_launch),
+        |ui, res| match res {
+            Ok(list) => {
+                let added = merge_amazon(list);
+                library_changed(ui);
+                dtoast(ui, &tv("store.resynced", &[("store", "Amazon"), ("count", &added.to_string())]), 1);
+            }
+            Err(e) => {
+                dtoast(ui, &crate::core_msgs::localize(&e), 2);
+                if e.contains("Conectează") {
+                    open_login(ui, "amazon");
+                }
+            }
+        },
+    );
 }
 
 /// mergeEpicSyncResult
@@ -343,6 +580,8 @@ pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
         "resync" => match src {
             "emulator" => emus::scan(ui),
             "gog" => resync_gog(ui),
+            "itch" => resync_itch(ui),
+            "amazon" => resync_amazon(ui),
             "epic" => {
                 dtoast(ui, &t("toast.epic_resyncing"), 0);
                 bg(
@@ -364,13 +603,25 @@ pub fn source_ctx_action(ui: &AppWindow, src: &str, action: &str) {
         },
         "disconnect" => {
             let src = src.to_lowercase();
-            let name = src.to_uppercase();
+            let name = match src.as_str() {
+                "itch" => "itch.io".to_string(),
+                "amazon" => "Amazon".to_string(),
+                s => s.to_uppercase(),
+            };
             let msg = tv("lib.disconnect_confirm", &[("source", &name)]);
             gamecfg::confirm(ui, &msg, true, None, move |ui| {
                 let tag = src.clone();
                 mutate_library(move |games| games.retain(|g| source_tag(g).to_lowercase() != tag));
                 if src == "gog" {
                     std::thread::spawn(gog::logout);
+                }
+                if src == "itch" {
+                    itch::logout();
+                }
+                if src == "amazon" {
+                    std::thread::spawn(|| {
+                        let _ = amazon::logout();
+                    });
                 }
                 let reset = with_state(|s| s.desk.nav.to_lowercase() == src).unwrap_or(false);
                 if reset {

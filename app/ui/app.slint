@@ -262,6 +262,8 @@ component GameCard inherits Rectangle {
                             source: card.badge-tag == "STEAM" ? @image-url("icons/disc.svg")
                                 : card.badge-tag == "EPIC" ? @image-url("icons/shield.svg")
                                 : card.badge-tag == "GOG" ? @image-url("icons/box.svg")
+                                : card.badge-tag == "ITCH" ? @image-url("icons/rocket.svg")
+                                : card.badge-tag == "AMAZON" ? @image-url("icons/crown.svg")
                                 : @image-url("icons/joystick.svg");
                             tint: glow;
                             size: 48px;

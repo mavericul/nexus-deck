@@ -1,6 +1,6 @@
 # NexusDeck Documentation
 
-NexusDeck is a game launcher for Linux and Windows. It brings Steam, Epic Games, GOG, Lutris, your own
+NexusDeck is a game launcher for Linux and Windows. It brings Steam, Epic Games, GOG, itch.io, Amazon Games, Lutris, your own
 Windows/native games and emulated console games into one library, with a desktop interface for mouse
 and keyboard and a fullscreen **Big Picture** interface for controllers.
 
@@ -14,6 +14,8 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 | [Wine & Proton runners](runners.md) | Runner Manager, downloading GE-Proton, the default runner, installing Windows games from a setup `.exe` |
 | [Epic Games](epic-games.md) | Login, installing, downloads, updates, cloud saves, Heroic integration |
 | [GOG](gog.md) | Login, installing from GOG's installers, cloud saves, updates, Heroic integration, uninstalling |
+| [itch.io](itch.md) | Connecting with an API key, installing native and Windows builds, uninstalling |
+| [Amazon Games](amazon.md) | Prime Gaming and Amazon Games through nile: login, installing, launching, uninstalling |
 | [Emulation](emulation.md) | Supported systems and emulators, ROM folders, Emulator Manager, RetroArch cores, BIOS files, quitting with the controller |
 | [Big Picture mode](big-picture.md) | Controller navigation, tabs, the two-level library, on-screen keyboard, game options, quick settings |
 | [Save backups](backups.md) | Backing up and restoring game saves, automatic backups before each launch |
@@ -28,6 +30,8 @@ and keyboard and a fullscreen **Big Picture** interface for controllers.
 - ProtonDB ratings on Linux for Steam, Epic and GOG games
 - Epic Games library through [legendary](https://github.com/derrod/legendary): install, pause/resume, update, uninstall, cloud saves
 - GOG library: install from GOG's official installers, cloud saves, updates, uninstall, and launch GOG games installed by Heroic
+- itch.io library with an API key: install native Linux or Windows builds, uninstall
+- Amazon Games / Prime Gaming through [nile](https://github.com/imLinguin/nile): install, launch, uninstall
 - Epic and GOG games installed by Heroic are detected and launched with Heroic's settings
 - Lutris library import
 - Custom games: any Windows `.exe` or native executable, or install a game from its setup `.exe`

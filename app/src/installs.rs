@@ -6,7 +6,7 @@
 // cel implicit (legendary / ~/Games/GOG). Fără dialogul de alegere a folderului din aplicație.
 
 use super::*;
-use nexusdeck_core::{epic_install, gog};
+use nexusdeck_core::{amazon, epic_install, gog, itch};
 
 pub fn is_epic(g: &Game) -> bool {
     source_tag(g) == "EPIC" || g.id.starts_with("epic_")
@@ -199,7 +199,7 @@ pub fn start_with(ui: &AppWindow, g: &Game, update: bool) -> bool {
 
 /// enqueueOrRun: pornește acum dacă locul e liber, altfel intră în coadă
 pub fn start_dir(ui: &AppWindow, g: &Game, update: bool, dir: Option<String>) -> bool {
-    if !is_epic(g) && !is_gog(g) {
+    if !is_epic(g) && !is_gog(g) && !is_itch(g) && !is_amazon(g) {
         return false;
     }
     let job = Job { id: g.id.clone(), title: g.title.clone(), update, dir };
@@ -262,7 +262,7 @@ fn run(ui: &AppWindow, job: Job) {
         s.dl.speed.clear();
         s.dl.busy = "";
     });
-    let key = if update { "epic.update_started" } else if epic { "toast.epic_started" } else { "gog.install_started" };
+    let key = if update { "epic.update_started" } else if epic { "toast.epic_started" } else if is_itch(&g) { "store.install_started_itch" } else if is_amazon(&g) { "store.install_started_amazon" } else { "gog.install_started" };
     toast(ui, &trv(key, &[("title", &g.title)]));
 
     let weak = ui.as_weak();
@@ -282,6 +282,34 @@ fn run(ui: &AppWindow, job: Job) {
             if let Err(e) = epic_install::install(events, &dl, id.clone(), title, dir, Some(update), prefix_dir) {
                 report_error(&weak, id, e);
             }
+        });
+    } else if is_itch(&g) {
+        refresh_game(ui, &g.id);
+        let game_id = g.id.trim_start_matches("itch_").parse::<u64>().unwrap_or(0);
+        let key_id = g.extra.get("itch_key_id").and_then(|v| v.as_u64()).unwrap_or(0);
+        std::thread::spawn(move || {
+            let params = itch::InstallParams {
+                game_id,
+                key_id,
+                title,
+                install_dir: games_dir.map(|d| format!("{}/itch", d.trim_end_matches(['/', '\\']))),
+                prefix_base: prefix_dir,
+            };
+            // Progresul și rezultatul vin prin evenimentul itch-install-progress
+            let _ = nexusdeck_core::events::block_on(itch::install_game(&events, params));
+        });
+    } else if is_amazon(&g) {
+        refresh_game(ui, &g.id);
+        let product_id = g.id.trim_start_matches("amazon_").to_string();
+        std::thread::spawn(move || {
+            let params = amazon::InstallParams {
+                product_id,
+                title,
+                install_dir: games_dir.map(|d| format!("{}/Amazon", d.trim_end_matches(['/', '\\']))),
+                prefix_base: prefix_dir,
+            };
+            // Progresul și rezultatul vin prin evenimentul amazon-install-progress
+            let _ = amazon::install_game(&events, params);
         });
     } else {
         refresh_game(ui, &g.id);
@@ -334,16 +362,16 @@ pub fn toggle_pause(ui: &AppWindow) {
 
 /// Butonul X din bara laterală: oprește instalarea GOG sau anulează descărcarea Epic
 pub fn cancel_active(ui: &AppWindow) {
-    let Some((gog_active, paused, dl)) = with_state(|s| {
-        let gog = s.installs.keys().any(|id| s.game(id).is_some_and(|g| !is_epic(g)));
-        (gog, s.dl.paused.clone(), s.epic_dl.clone())
+    let Some((other, paused, dl)) = with_state(|s| {
+        let other = s.installs.keys().find_map(|id| s.game(id).filter(|g| !is_epic(g)).cloned());
+        (other, s.dl.paused.clone(), s.epic_dl.clone())
     }) else {
         return;
     };
     with_state(|s| s.dl.busy = "sidebar.cancelling");
     desktop::refresh(ui);
-    if gog_active {
-        gog::request_cancel();
+    if let Some(g) = other {
+        cancel_store(&g);
         return;
     }
     let Some(p) = paused else { return };
@@ -386,9 +414,20 @@ pub fn cancel(ui: &AppWindow, g: &Game) {
             let _ = nexusdeck_core::events::block_on(epic_install::cancel(&dl, Some(app), dir));
         });
     } else {
-        gog::request_cancel();
+        cancel_store(g);
     }
     toast(ui, &tr("toast.installer_cancelled"));
+}
+
+/// Anularea instalării GOG / itch.io / Amazon în curs
+fn cancel_store(g: &Game) {
+    if is_itch(g) {
+        itch::request_cancel();
+    } else if is_amazon(g) {
+        std::thread::spawn(amazon::request_cancel);
+    } else {
+        gog::request_cancel();
+    }
 }
 
 /// Jocul din biblioteca prototipului pentru un ID din evenimente (Epic trimite app_name fără prefix)
@@ -400,7 +439,15 @@ fn resolve(state: &State, raw: &str) -> Option<String> {
 /// epic-install-progress / gog-install-progress
 pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
     let epic = event.starts_with("epic");
-    let raw = if epic { payload["app_name"].as_str().unwrap_or("").to_string() } else { format!("gog_{}", payload["product_id"].as_str().unwrap_or("")) };
+    // itch.io / Amazon: ID-ul jocului din bibliotecă, întreg
+    let store = event.starts_with("itch") || event.starts_with("amazon");
+    let raw = if epic {
+        payload["app_name"].as_str().unwrap_or("").to_string()
+    } else if store {
+        payload["game_id"].as_str().unwrap_or("").to_string()
+    } else {
+        format!("gog_{}", payload["product_id"].as_str().unwrap_or(""))
+    };
     let Some(Some(id)) = with_state(|s| resolve(s, &raw)) else { return };
     let status = payload["status"].as_str().unwrap_or("");
     let title = payload["title"].as_str().unwrap_or("").to_string();
@@ -411,7 +458,7 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
                 let eta = payload["eta"].as_str().filter(|e| !e.is_empty() && *e != "--:--").map(|e| format!(" • ETA {e}")).unwrap_or_default();
                 format!("{}{eta}", payload["speed"].as_str().unwrap_or("0.0 MiB/s"))
             } else if status == "installing" {
-                tr("gog.installing")
+                tr(if store { "store.finishing" } else { "gog.installing" })
             } else {
                 crate::core_msgs::localize(payload["message"].as_str().unwrap_or(""))
             };
@@ -458,6 +505,13 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
                 let msg = trv(if was_update { "epic.updated" } else { "toast.epic_installed" }, &[("title", &title)]);
                 toast(ui, &msg);
                 crate::notify::send(ui, &tr(if was_update { "notify.updated" } else { "notify.installed" }), &msg);
+            } else if store {
+                let info = payload["game"].clone();
+                let itch = event.starts_with("itch");
+                update_game(&id, move |g| apply_store_fields(g, &info, itch));
+                let msg = trv("gog.installed", &[("title", &title)]);
+                toast(ui, &msg);
+                crate::notify::send(ui, &tr("notify.installed"), &msg);
             } else {
                 let info = payload["game"].clone();
                 update_game(&id, move |g| apply_gog_fields(g, &info));
@@ -521,6 +575,33 @@ fn finished(ui: &AppWindow, epic: bool, id: &str) {
         save_paused(None);
     }
     advance(ui);
+}
+
+/// Jocul itch.io / Amazon instalat: executabilul, prefixul, runner-ul și (Amazon) argumentele și
+/// variabilele cerute de joc
+fn apply_store_fields(g: &mut Game, info: &Value, itch: bool) {
+    let s = |k: &str| info[k].as_str().unwrap_or("").to_string();
+    g.exe_path = s("exe_path");
+    g.runner_path = s("runner_path");
+    g.wine_prefix = info["wine_prefix"].as_str().map(str::to_string);
+    if let Some(a) = info["launch_args"].as_str().filter(|a| !a.is_empty()) {
+        g.launch_args = Some(a.to_string());
+    }
+    g.extra.insert("is_installed".into(), json!(true));
+    g.extra.insert(if itch { "itch_install_path" } else { "amazon_install_path" }.into(), json!(s("install_path")));
+    g.extra.insert(if itch { "itch_platform" } else { "amazon_platform" }.into(), json!(s("platform")));
+    let env = g.env_vars.get_or_insert_with(Default::default);
+    if let Some(m) = info["env"].as_object() {
+        for (k, v) in m {
+            if let Some(v) = v.as_str() {
+                env.insert(k.clone(), v.to_string());
+            }
+        }
+    }
+    // Ca la GOG: jocurile de Windows pornesc cu DXVK
+    if !cfg!(windows) && info["platform"].as_str() == Some("windows") {
+        env.insert("DXVK_ENABLE".into(), "true".into());
+    }
 }
 
 /// gogInstallFields din aplicație

@@ -7,8 +7,10 @@
   and the **Big Picture** button.
 - **Sidebar**:
   - **Library**: Installed, Favorites, Hidden.
-  - **Sources**: Steam, Epic Games, GOG Galaxy, Lutris / Wine, Linux Native, Emulation, each with its game
-    count.
+  - **Stores**: Steam, Epic Games, GOG Galaxy, itch.io and Amazon, each with its game count. Click the
+    **Stores** heading to collapse or expand the section; NexusDeck remembers your choice.
+  - **Sideloaded**, **Linux Native** and **Emulation**. Sideloaded holds your Lutris games and the
+    Windows games you added yourself, like the Sideloaded tab in Big Picture.
   - **Collections**: your collections (see [Collections](#collections)).
   - **Management**: Dashboard, Runner Manager, Emulator Manager, Launcher Config.
   - **Downloads**: the active Epic download, with pause, resume and cancel, or GOG installation, with cancel,
@@ -71,7 +73,12 @@ Epic games installed by Heroic are detected too. Everything about Epic is in [Ep
 ### Lutris
 
 Games from your Lutris library (`~/.local/share/lutris/pga.db`) are imported and launched through Lutris.
-Refresh them with **Scan** next to Lutris / Wine.
+They appear under **Sideloaded**; refresh them with **Scan** next to it.
+
+### itch.io and Amazon Games
+
+Connect itch.io with an API key and Amazon Games (Prime Gaming) through nile; see [itch.io](itch.md) and
+[Amazon Games](amazon.md).
 
 ### GOG Galaxy
 

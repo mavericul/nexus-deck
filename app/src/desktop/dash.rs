@@ -71,6 +71,8 @@ fn source_label(s: &str) -> String {
         "steam" => "Steam".into(),
         "epic" => "Epic Games".into(),
         "gog" => "GOG".into(),
+        "itch" => "itch.io".into(),
+        "amazon" => "Amazon".into(),
         "lutris" => "Lutris".into(),
         other => t(&format!("dash.source_{other}")),
     }

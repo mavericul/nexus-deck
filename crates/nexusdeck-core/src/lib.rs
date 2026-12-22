@@ -17,6 +17,8 @@ pub mod events;
 pub mod fsutil;
 pub mod gameinfo;
 pub mod gog;
+pub mod itch;
+pub mod amazon;
 pub mod gog_cloud;
 pub mod hltb;
 pub mod http;
