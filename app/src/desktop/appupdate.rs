@@ -247,6 +247,9 @@ pub fn check(ui: &AppWindow, origin: Origin) {
                     d.set_cfg_upd_state(1);
                     // În vederea desktop: cardul din dreapta-jos (Install now / Install later);
                     // din Launcher Config starea apare deja în fereastră; în Big Picture, notificarea
+                    if !(origin == Origin::Periodic && known) && origin != Origin::Config {
+                        crate::notify::send(&ui, &t("notify.app_update"), &tv("toast.update_available", &[("version", &ver)]));
+                    }
                     if origin == Origin::Periodic && known {
                         // deja anunțată: indicatorul din Launcher Config rămâne, fără card nou
                     } else if super::is_active() {

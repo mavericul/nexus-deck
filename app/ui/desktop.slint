@@ -626,6 +626,7 @@ export global Desk {
     in-out property <bool> cfg-start-bg;
     in-out property <string> cfg-speed;
     in-out property <bool> cfg-ge-notify;
+    in-out property <bool> cfg-sys-notify;
     // AppImage: „Adaugă în meniul de aplicații” (doar când rulează ca AppImage)
     in-out property <int> cfg-lang-index;
     in-out property <bool> cfg-global-gm;
@@ -6163,6 +6164,7 @@ export component DesktopView inherits Rectangle {
                                 Text { x: parent.width - self.width - 12px; text: "MB/s"; color: Theme.text2; font-size: 11 * Theme.fpx; vertical-alignment: center; height: parent.height; }
                             }
                         }
+                        CfgCheck { title: Desk.t("modal.cfg.sys_notify"); desc: Desk.t("modal.cfg.sys_notify_desc"); checked <=> Desk.cfg-sys-notify; toggled => { Desk.cfg-action("sysNotify"); } }
                         if !Theme.windows: CfgCheck { title: Desk.t("modal.cfg.ge_notify"); desc: Desk.t("modal.cfg.ge_notify_desc"); checked <=> Desk.cfg-ge-notify; toggled => { Desk.cfg-action("geNotify"); } }
                         if !Theme.windows: CfgRow {
                             title: Desk.t("modal.cfg.deps_title");

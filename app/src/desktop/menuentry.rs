@@ -41,7 +41,7 @@ fn icon_files() -> Vec<(PathBuf, &'static [u8])> {
 }
 
 /// Iconița pusă în intrare (PNG 256 din hicolor-ul utilizatorului)
-fn icon_path() -> Option<PathBuf> {
+pub(crate) fn icon_path() -> Option<PathBuf> {
     Some(data_dir()?.join("icons").join("hicolor").join("256x256").join("apps").join("nexusdeck.png"))
 }
 

@@ -793,7 +793,9 @@ fn wiz_start(ui: &AppWindow) {
                 add_game(g.clone());
                 refresh(ui);
                 rebuild_rows(ui);
-                dtoast(ui, &tv("toast.installer_success", &[("title", &title)]), 1);
+                let msg = tv("toast.installer_success", &[("title", &title)]);
+                dtoast(ui, &msg, 1);
+                crate::notify::send(ui, &t("notify.installed"), &msg);
                 super::fetch_cover(ui, g);
             }
             Ok(r) => dtoast(ui, &if r.message.is_empty() { t("toast.installer_cancelled") } else { r.message }, 0),

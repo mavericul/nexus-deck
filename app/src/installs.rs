@@ -74,7 +74,9 @@ pub fn watch_steam(ui: &AppWindow, id: &str, app_id: &str) {
                     let title = with_state(|s| s.game(&id2).map(|g| g.title.clone())).flatten().unwrap_or_default();
                     refresh_game(&ui, &id2);
                     rebuild_rows(&ui);
-                    toast(&ui, &trv("toast.steam_installed", &[("title", &title)]));
+                    let msg = trv("toast.steam_installed", &[("title", &title)]);
+                    toast(&ui, &msg);
+                    crate::notify::send(&ui, &tr("notify.installed"), &msg);
                 } else {
                     with_state(|s| s.steam_installs.insert(id2.clone(), pct));
                     refresh_game(&ui, &id2);
@@ -453,11 +455,15 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
                         g.runner_path = r.clone();
                     }
                 });
-                toast(ui, &trv(if was_update { "epic.updated" } else { "toast.epic_installed" }, &[("title", &title)]));
+                let msg = trv(if was_update { "epic.updated" } else { "toast.epic_installed" }, &[("title", &title)]);
+                toast(ui, &msg);
+                crate::notify::send(ui, &tr(if was_update { "notify.updated" } else { "notify.installed" }), &msg);
             } else {
                 let info = payload["game"].clone();
                 update_game(&id, move |g| apply_gog_fields(g, &info));
-                toast(ui, &trv("gog.installed", &[("title", &title)]));
+                let msg = trv("gog.installed", &[("title", &title)]);
+                toast(ui, &msg);
+                crate::notify::send(ui, &tr("notify.installed"), &msg);
             }
             play_sound("select");
             finished(ui, epic, &id);
@@ -488,7 +494,11 @@ pub fn on_progress(ui: &AppWindow, event: &str, payload: &Value) {
                 "paused" => toast(ui, &trv("toast.epic_paused", &[("title", &title)])),
                 "cancelled" if !epic => toast(ui, &trv("gog.cancelled", &[("title", &title)])),
                 "cancelled" => toast(ui, &tr("toast.installer_cancelled")),
-                _ => toast(ui, &if msg.is_empty() { title } else { msg }),
+                _ => {
+                    let msg = if msg.is_empty() { title } else { msg };
+                    toast(ui, &msg);
+                    crate::notify::send(ui, &tr("notify.failed"), &msg);
+                }
             }
         }
         _ => {}

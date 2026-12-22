@@ -391,6 +391,7 @@ fn install_emulator(ui: &AppWindow, id: String) {
                 Ok(_) => {
                     let msg = tv("emu.installed", &[("name", &name)]);
                     dtoast(&ui, &msg, 1);
+                    crate::notify::send(&ui, &t("notify.installed"), &msg);
                     status(&ui, &msg);
                 }
                 Err(e) => {

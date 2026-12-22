@@ -56,6 +56,7 @@ pub fn open(ui: &AppWindow) {
     let speed = cfg.get("speedLimitMb").and_then(Value::as_f64).unwrap_or(0.0);
     d.set_cfg_speed(if speed > 0.0 { format!("{speed}") } else { String::new() }.into());
     d.set_cfg_ge_notify(b(&cfg, "geNotify", true));
+    d.set_cfg_sys_notify(b(&cfg, "sysNotify", true));
     d.set_cfg_global_gm(b(&sys, "globalGamemode", true));
     d.set_cfg_global_mh(b(&sys, "globalMangohud", true));
     d.set_cfg_shader_index(if b(&cfg, "shaderAsync", true) { 0 } else { 1 });
@@ -126,6 +127,7 @@ pub fn action(ui: &AppWindow, action: &str) {
             crate::update_discord();
         }
         "geNotify" => save_key(ui, UI_KEY, "geNotify", json!(d.get_cfg_ge_notify())),
+        "sysNotify" => save_key(ui, UI_KEY, "sysNotify", json!(d.get_cfg_sys_notify())),
         "speed" => {
             let mb = d.get_cfg_speed().trim().replace(',', ".").parse::<f64>().unwrap_or(0.0).max(0.0);
             d.set_cfg_speed(if mb > 0.0 { format!("{mb}") } else { String::new() }.into());

@@ -17,6 +17,7 @@ mod core_msgs;
 mod desktop;
 mod installs;
 mod lucide;
+mod notify;
 mod instance;
 mod pattern;
 mod quick;
@@ -2633,7 +2634,7 @@ fn apply_pad_layout(ui: &AppWindow, name: &str, vendor: Option<u16>) -> &'static
 
 /// Controller-ul comandă aplicația doar cât fereastra e la vedere și are focusul (ca Gamepad API
 /// în browser): cu un joc pornit în prim-plan, A nu trebuie să ajungă la Big Picture
-fn window_active(ui: &AppWindow) -> bool {
+pub(crate) fn window_active(ui: &AppWindow) -> bool {
     use slint::winit_030::WinitWindowAccessor;
     let win = ui.window();
     win.is_visible() && !win.is_minimized() && win.with_winit_window(|w| w.has_focus()).unwrap_or(true)

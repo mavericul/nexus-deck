@@ -185,6 +185,7 @@ fn install(ui: &AppWindow, tag: String) {
             match res {
                 Ok(msg) => {
                     dtoast(ui, &msg, 1);
+                    crate::notify::send(ui, &t("notify.runner"), &msg);
                     let pending = with_state(|s| s.desk.rm.ge_default.take().filter(|p| p.0 == tag)).flatten();
                     if let Some((tag, asset, old)) = pending {
                         make_default(ui, tag, asset, old);
@@ -196,7 +197,11 @@ fn install(ui: &AppWindow, tag: String) {
                     });
                     with_state(|s| s.runners.clear());
                 }
-                Err(e) => dtoast(ui, &tv("toast.runner_install_error", &[("tag", &tag), ("err", &e)]), 2),
+                Err(e) => {
+                    let msg = tv("toast.runner_install_error", &[("tag", &tag), ("err", &e)]);
+                    dtoast(ui, &msg, 2);
+                    crate::notify::send(ui, &t("notify.failed"), &msg);
+                }
             }
             ui.global::<Desk>().set_rm_banner(SharedString::new());
             if ui.global::<Desk>().get_rm_tab() == "online" {
