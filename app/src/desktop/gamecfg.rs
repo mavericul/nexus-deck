@@ -219,6 +219,7 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
     with_state(|s| {
         s.desk.gm = GameCfg { id: g.as_ref().map(|g| g.id.clone()), runner_paths: paths, runner_names: names, ..Default::default() };
     });
+    super::tricks::reset(ui);
     play_sound("select");
     d.set_modal("game".into());
 }
@@ -650,6 +651,13 @@ pub fn action(ui: &AppWindow, action: &str) {
         "export" => export_profile(ui),
         "wiz-browse" => wiz_browse(ui),
         "wiz-start" => wiz_start(ui),
+        "tricks-render" => super::tricks::render(ui),
+        "tricks-install" => {
+            let ri = d.get_gm_runner_index().max(0) as usize;
+            let runner = with_state(|s| s.desk.gm.runner_paths.get(ri).cloned()).flatten().unwrap_or_default();
+            super::tricks::install(ui, runner);
+        }
+        a if a.starts_with("trick:") => super::tricks::toggle(ui, &a["trick:".len()..]),
         _ => {}
     }
 }

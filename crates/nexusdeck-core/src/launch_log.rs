@@ -32,6 +32,11 @@ fn logs_dir() -> Option<PathBuf> {
     Some(dirs::data_dir()?.join("nexusdeck").join("logs"))
 }
 
+/// Jurnalul unei unelte rulate pentru joc (ex.: „winetricks”), lângă jurnalul pornirii
+pub fn tool_log_path(game_id: &str, tool: &str) -> Option<PathBuf> {
+    log_path(game_id).map(|p| p.with_extension(format!("{tool}.log")))
+}
+
 /// Numele fișierului: ID-ul jocului, doar cu caractere sigure
 fn log_path(game_id: &str) -> Option<PathBuf> {
     let safe: String = game_id

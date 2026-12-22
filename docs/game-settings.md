@@ -52,6 +52,27 @@ The options are visible but inactive until **Enable Gamescope** is ticked.
 Choose how Wine loads specific DLLs: `n,b` (native, then built-in), `b,n`, `n` or `b`. Example:
 `xinput1_3` = `n,b`. Your overrides take priority over the ones NexusDeck sets for DXVK and vkd3d-proton.
 
+### Windows components (Winetricks)
+
+Many games need Microsoft libraries that Wine doesn't ship: Visual C++ runtimes, .NET, DirectX pieces,
+fonts. Pick them here and **Install** puts them into the game's prefix with
+[Winetricks](https://github.com/Winetricks/winetricks), using the game's runner, without any windows to
+click through.
+
+- The list has the usual ones: `vcrun2022` (Visual C++ 2015–2022), `vcrun2013`, `vcrun2010`, `vcrun2008`,
+  `dotnet48`, `dotnetdesktop6`, `d3dcompiler_47`, `d3dx9`, `corefonts`, `xact`, `physx` and `xna40`.
+  Anything else Winetricks knows goes in the text field (for example `xinput dinput8`).
+- A check mark shows what is already in the prefix (read from its `winetricks.log`). Other components
+  installed there are listed under the grid.
+- A hint from the game's error: `MSVCP140.dll` or `VCRUNTIME140.dll` missing → `vcrun2022`;
+  `mscoree.dll` → `dotnet48`; `d3dcompiler_47.dll` → `d3dcompiler_47`; `XINPUT1_3.dll` or
+  `d3dx9_43.dll` → `d3dx9`.
+- It can take several minutes (.NET especially). You can close the window meanwhile; a notification
+  tells you when it's done. If it fails, the message names the file with Winetricks' full output.
+
+It needs `winetricks` installed (the [dependency wizard](getting-started.md#dependency-wizard) offers it) and a prefix
+set for the game.
+
 ### Environment Variables
 
 Any variable to set for the game, for example `DXVK_HUD` = `fps`. Variables also reach emulators

@@ -181,6 +181,8 @@ const TABLE: &[(&str, &str)] = &[
     ("Jocul nu are un Wine/Proton Prefix configurat.", "The game has no Wine/Proton prefix configured."),
     ("Utilitarul 'winetricks' nu este instalat pe sistem.", "The 'winetricks' utility is not installed."),
     ("Nu s-a putut porni Winetricks: {}", "Could not start Winetricks: {}"),
+    ("Winetricks este disponibil doar pe Linux.", "Winetricks is only available on Linux."),
+    ("Componentă necunoscută: {}", "Unknown component: {}"),
     (
         "Nu s-a găsit niciun emulator de terminal (konsole, gnome-terminal, kitty, alacritty, xterm).",
         "No terminal emulator was found (konsole, gnome-terminal, kitty, alacritty, xterm).",

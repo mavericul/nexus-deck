@@ -101,6 +101,15 @@ export struct DTag {
 }
 
 // Filtrele bibliotecii: o opțiune (cheie „type:windows”, „genre:RPG” …) și grupul ei
+// Winetricks: o componentă din setările jocului
+export struct DTrick {
+    verb: string,
+    label: string,
+    installed: bool,
+    selected: bool,
+    busy: bool,
+}
+
 export struct DFilterItem {
     key: string,
     label: string,
@@ -589,6 +598,13 @@ export global Desk {
     // Poziția opțiunii „Linux Native” în listă (-1 pe Windows)
     in property <int> gm-native-index: -1;
     in-out property <bool> gm-adv;
+    // Winetricks
+    in property <[DTrick]> gm-tricks;
+    in-out property <string> gm-tricks-custom;
+    in property <string> gm-tricks-busy;
+    in property <string> gm-tricks-other;
+    in property <string> gm-tricks-hint;
+    in property <bool> gm-tricks-ready;
     in-out property <bool> gm-dxvk;
     in-out property <bool> gm-vkd3d: true;
     in-out property <bool> gm-esync;
@@ -4666,7 +4682,7 @@ export component DesktopView inherits Rectangle {
                     if !Desk.gm-emu && !Theme.windows && Desk.gm-runner-index != Desk.gm-native-index: VerticalLayout {
                         spacing: 4px;
                         FieldLabel { text: Desk.t("modal.game.prefix"); }
-                        Field { text <=> Desk.gm-prefix; placeholder: Desk.t("modal.game.exe_placeholder"); }
+                        Field { text <=> Desk.gm-prefix; placeholder: Desk.t("modal.game.exe_placeholder"); edited => { Desk.gm-action("tricks-render"); } }
                     }
                     VerticalLayout {
                         spacing: 4px;
@@ -4780,6 +4796,63 @@ export component DesktopView inherits Rectangle {
                                     Field { height: 30px; width: 128px; text <=> kv.val; placeholder: Desk.t("modal.game.dll_mode_ph"); }
                                     VerticalLayout { alignment: center; RowRemove { clicked => { Desk.gm-row-remove("dll", i); } } }
                                 }
+                            }
+                            // Componente Windows (Winetricks), doar pe Linux
+                            if !Desk.gm-emu && !Theme.windows && Desk.gm-runner-index != Desk.gm-native-index: VerticalLayout {
+                                spacing: 8px;
+                                Rectangle { height: 1px; background: Theme.border.with-alpha(0.4); }
+                                SubTitle { text: Desk.t("tricks.title").to-uppercase(); height: 24px; }
+                                Text { text: Desk.t("tricks.desc"); color: Theme.text2.with-alpha(0.8); font-size: 11 * Theme.fpx; wrap: word-wrap; }
+                                if Desk.gm-tricks-hint != "": Text { text: Desk.gm-tricks-hint; color: Theme.light ? #b45309 : #fbbf24; font-size: 11 * Theme.fpx; wrap: word-wrap; }
+                                tgrid := VerticalLayout {
+                                    spacing: 6px;
+                                    opacity: Desk.gm-tricks-ready ? 1 : 0.45;
+                                    for r in [0, 1, 2, 3]: HorizontalLayout {
+                                        spacing: 6px;
+                                        for c in [0, 1, 2]: Rectangle {
+                                            property <DTrick> tr: Desk.gm-tricks[r * 3 + c];
+                                            property <bool> can: Desk.gm-tricks-ready && !tr.installed && !tr.busy && Desk.gm-tricks-busy == "";
+                                            width: (tgrid.width - 12px) / 3;
+                                            height: 44px;
+                                            border-radius: 8px;
+                                            background: tr.selected ? Theme.accent.with-alpha(0.16) : trk-ta.has-hover && can ? Theme.border.with-alpha(0.5) : Theme.bg.with-alpha(0.72);
+                                            border-width: 1px;
+                                            border-color: tr.selected ? Theme.accent : tr.installed ? #10b98166 : Theme.border;
+                                            trk-ta := TouchArea { mouse-cursor: can ? pointer : default; clicked => { if (can) { Desk.gm-action("trick:" + tr.verb); } } }
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 8px;
+                                                spacing: 8px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    horizontal-stretch: 1;
+                                                    Text { text: tr.verb; color: Theme.text; font-family: Theme.mono-font; font-size: 11 * Theme.fpx; font-weight: 700; overflow: elide; }
+                                                    Text { text: tr.label; color: Theme.text2; font-size: 10 * Theme.fpx; overflow: elide; }
+                                                }
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    if tr.installed: Icon { source: @image-url("icons/check.svg"); tint: #10b981; size: 14px; }
+                                                    if tr.busy: Icon { source: @image-url("icons/loader-2.svg"); tint: Theme.accent; size: 14px; }
+                                                    if tr.selected: Rectangle { width: 14px; height: 14px; border-radius: 4px; background: Theme.accent; Icon { source: @image-url("icons/check.svg"); tint: #ffffff; size: 10px; } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if Desk.gm-tricks-other != "": Text { text: Desk.gm-tricks-other; color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Field { horizontal-stretch: 1; height: 34px; text <=> Desk.gm-tricks-custom; placeholder: Desk.t("tricks.custom_ph"); enabled: Desk.gm-tricks-ready; }
+                                    ModalButton {
+                                        kind: 1;
+                                        h: 34px;
+                                        radius: 8px;
+                                        enabled: Desk.gm-tricks-ready && Desk.gm-tricks-busy == "";
+                                        text: Desk.t("tricks.install");
+                                        clicked => { Desk.gm-action("tricks-install"); }
+                                    }
+                                }
+                                if Desk.gm-tricks-busy != "": Text { text: Desk.gm-tricks-busy; color: Theme.accent; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                             }
                             // Variabile de mediu
                             VerticalLayout {

@@ -19,6 +19,7 @@ mod gamecfg;
 mod runmgr;
 mod stores;
 mod themes;
+mod tricks;
 mod tux;
 
 const CONTINUE_MAX: usize = 4;
@@ -70,6 +71,8 @@ pub struct DeskState {
     tux: tux::TuxUi,
     /// Filtrele bibliotecii
     filters: filters::Filters,
+    /// Winetricks: instalările în curs
+    tricks: tricks::Tricks,
 }
 
 impl DeskState {
@@ -104,6 +107,7 @@ impl DeskState {
             deps: Default::default(),
             tux: Default::default(),
             filters: Default::default(),
+            tricks: Default::default(),
         }
     }
 }

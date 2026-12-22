@@ -416,3 +416,102 @@ pub fn run_wine_tool(
         Ok(())
     }
 }
+
+/// Componentele uzuale oferite în setările jocului (verbe winetricks)
+pub const COMMON_VERBS: [&str; 12] = [
+    "vcrun2022", "vcrun2013", "vcrun2010", "vcrun2008", "dotnet48", "dotnetdesktop6",
+    "d3dcompiler_47", "d3dx9", "corefonts", "xact", "physx", "xna40",
+];
+
+/// Prefixul efectiv (Proton: <prefix>/pfx) și dacă e un prefix Proton
+fn effective_prefix(prefix: &str) -> (String, String) {
+    let resolved = resolve_tilde(prefix.trim());
+    let pfx = Path::new(&resolved).join("pfx");
+    let eff = if pfx.exists() { pfx.to_string_lossy().into_owned() } else { resolved.clone() };
+    (resolved, eff)
+}
+
+/// Verbele instalate deja în prefix (winetricks le trece în winetricks.log, câte unul pe rând)
+pub fn winetricks_installed(prefix: &str) -> Vec<String> {
+    if prefix.trim().is_empty() {
+        return Vec::new();
+    }
+    let (_, eff) = effective_prefix(prefix);
+    fs::read_to_string(Path::new(&eff).join("winetricks.log"))
+        .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect())
+        .unwrap_or_default()
+}
+
+/// Un verb winetricks valid: litere mici, cifre, „_”, „-”, „.” și „=” (ex.: „win10”, „renderer=vulkan”)
+pub fn valid_verb(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && !v.starts_with('-') && v.chars().all(|c| c.is_ascii_alphanumeric() || "_-.=".contains(c))
+}
+
+/// Instalează verbele în prefixul jocului, fără ferestre (winetricks -q), și așteaptă să termine.
+/// Ieșirea merge în `log`. Eroarea: ultimele rânduri ale ieșirii.
+pub fn winetricks_install(verbs: &[String], wine_prefix: &str, runner_path: &str, log: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (verbs, wine_prefix, runner_path, log);
+        return Err("Winetricks este disponibil doar pe Linux.".to_string());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if !command_exists("winetricks") {
+            return Err("Utilitarul 'winetricks' nu este instalat pe sistem.".to_string());
+        }
+        if wine_prefix.trim().is_empty() {
+            return Err("Jocul nu are un Wine/Proton Prefix configurat.".to_string());
+        }
+        if verbs.is_empty() || !verbs.iter().all(|v| valid_verb(v)) {
+            return Err(format!("Componentă necunoscută: {}", verbs.join(" ")));
+        }
+        let (resolved, eff) = effective_prefix(wine_prefix);
+        let _ = fs::create_dir_all(&eff);
+        let runner = resolve_tilde(runner_path.trim());
+        let mut cmd = Command::new("winetricks");
+        cmd.env("WINEPREFIX", &eff).arg("-q").args(verbs);
+        // Wine-ul runner-ului ales (GE-Proton: files/bin/wine), cu wineserver-ul de lângă el
+        if !runner.is_empty() && runner != "native" && runner != "wine" && command_exists(&runner) {
+            cmd.env("WINE", &runner);
+            if let Some(ws) = Path::new(&runner).parent().map(|d| d.join("wineserver")).filter(|p| p.exists()) {
+                cmd.env("WINESERVER", ws);
+            }
+        }
+        if Path::new(&resolved).join("pfx").exists() {
+            let home = std::env::var("HOME").unwrap_or_default();
+            cmd.env("STEAM_COMPAT_DATA_PATH", &resolved).env("STEAM_COMPAT_CLIENT_INSTALL_PATH", format!("{home}/.local/share/Steam"));
+        }
+        let out = cmd.stdin(std::process::Stdio::null()).output().map_err(|e| format!("Nu s-a putut porni Winetricks: {}", e))?;
+        let text = format!("$ winetricks -q {}\n{}{}", verbs.join(" "), String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        if let Some(dir) = log.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = fs::write(log, &text);
+        if out.status.success() {
+            return Ok(());
+        }
+        let tail: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).rev().take(2).collect();
+        Err(tail.into_iter().rev().collect::<Vec<_>>().join(" · "))
+    }
+}
+
+#[cfg(test)]
+mod winetricks_tests {
+    use super::*;
+
+    #[test]
+    fn verbs_are_checked() {
+        assert!(valid_verb("vcrun2022") && valid_verb("d3dcompiler_47") && valid_verb("renderer=vulkan"));
+        assert!(!valid_verb("--force") && !valid_verb("a;rm") && !valid_verb("") && !valid_verb("a b"));
+    }
+
+    #[test]
+    fn installed_from_log() {
+        let dir = std::env::temp_dir().join(format!("nd-wt-{}", std::process::id()));
+        fs::create_dir_all(dir.join("pfx")).unwrap();
+        fs::write(dir.join("pfx/winetricks.log"), "vcrun2022\n\ncorefonts\n").unwrap();
+        assert_eq!(winetricks_installed(&dir.to_string_lossy()), vec!["vcrun2022", "corefonts"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
