@@ -21,6 +21,7 @@ mod stores;
 mod themes;
 mod tricks;
 mod tux;
+mod palette;
 
 const CONTINUE_MAX: usize = 4;
 const SORTS: [&str; 6] = ["name-asc", "name-desc", "source-asc", "source-desc", "last-played", "playtime"];
@@ -55,6 +56,8 @@ pub struct DeskState {
     confirm: Option<gamecfg::Pending>,
     /// Jocurile Epic instalate care au o actualizare (check_epic_updates)
     pub updates: HashSet<String>,
+    /// Chip-urile de filtrare rapidă de deasupra grilei („recent”, „updates” …), toate trebuie îndeplinite
+    pub quick: HashSet<String>,
     /// Filtrul pe sistem din Emulare (selectedEmuSystem)
     pub emu_sys: String,
     /// Emulator Manager
@@ -99,6 +102,7 @@ impl DeskState {
             gm: Default::default(),
             confirm: None,
             updates: HashSet::new(),
+            quick: HashSet::new(),
             emu_sys: "all".into(),
             emus: Default::default(),
             rm: Default::default(),
@@ -452,6 +456,59 @@ pub fn apply_custom_theme(ui: &AppWindow, id: &str) -> bool {
     themes::apply_custom(ui, id)
 }
 
+// Undo pentru acțiunile sigure: starea jocului de dinainte (ascuns, favorit, colecții)
+thread_local! {
+    static UNDO: RefCell<Option<(String, Option<bool>, Option<bool>, Option<Vec<String>>)>> = const { RefCell::new(None) };
+}
+
+fn offer_undo(ui: &AppWindow, before: &Game, text: &str) {
+    UNDO.with(|u| *u.borrow_mut() = Some((before.id.clone(), before.hidden, before.favorite, before.tags.clone())));
+    let d = ui.global::<Desk>();
+    d.set_undo_text(text.into());
+    d.set_undo_gen(d.get_undo_gen() + 1);
+}
+
+fn undo_last(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    d.set_undo_text(SharedString::new());
+    let Some((id, hidden, fav, tags)) = UNDO.with(|u| u.borrow_mut().take()) else { return };
+    update_game(&id, move |x| {
+        x.hidden = hidden;
+        x.favorite = fav;
+        x.tags = tags.clone();
+    });
+    refresh(ui);
+}
+
+/// Chip-urile rapide de deasupra grilei: (cheie, etichetă)
+fn quick_defs() -> Vec<(&'static str, String)> {
+    let mut v = vec![
+        ("recent", t("filter.act.recent")),
+        ("never", t("game.never_played")),
+        ("updates", t("quick.updates")),
+        ("notinst", t("game.status.uninstalled")),
+    ];
+    if !crate::win_ui() {
+        v.push(("pdb", t("quick.pdb_gold")));
+        v.push(("native", t("runner.linux_native")));
+    }
+    v
+}
+
+fn quick_match(state: &State, g: &Game, key: &str, now: u64) -> bool {
+    const DAY: u64 = 86_400_000;
+    let lp = g.last_played_ms();
+    match key {
+        "recent" => lp > 0 && now.saturating_sub(lp) <= 30 * DAY,
+        "never" => lp == 0 && g.playtime_minutes.unwrap_or(0) == 0,
+        "updates" => state.desk.updates.contains(&g.id),
+        "notinst" => !g.is_installed(),
+        "pdb" => matches!(g.protondb_tier.as_deref().unwrap_or("").to_lowercase().as_str(), "native" | "platinum" | "gold"),
+        "native" => filters::is_native(g),
+        _ => true,
+    }
+}
+
 pub fn refresh(ui: &AppWindow) {
     with_state(|s| refresh_in(ui, s));
 }
@@ -500,6 +557,7 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     tag_counts.sort_by_key(|(n, _)| n.to_lowercase());
     d.set_tags(ModelRc::new(VecModel::from(tag_counts.iter().map(|(n, c)| DTag { name: n.into(), count: c.to_string().into() }).collect::<Vec<_>>())));
     render_downloads(&d, state);
+    d.set_act_updates(valid.iter().filter(|&&i| state.desk.updates.contains(&gs[i].id)).count() as i32);
 
     // Ce se afișează
     let q = state.desk.query.trim().to_lowercase();
@@ -533,6 +591,24 @@ pub fn refresh_in(ui: &AppWindow, state: &mut State) {
     filters::render(&d, state, &shown);
     let now = now_ms();
     shown.retain(|&i| state.desk.filters.matches(&state.games[i], now));
+    // Chip-urile rapide: numărul fiecăruia pe lista de acum, apoi se aplică cele bifate
+    {
+        let defs = quick_defs();
+        let items: Vec<DFilterItem> = defs
+            .iter()
+            .map(|(k, label)| {
+                let n = shown.iter().filter(|&&i| quick_match(state, &state.games[i], k, now)).count();
+                let on = state.desk.quick.contains(*k);
+                (n, DFilterItem { key: (*k).into(), label: label.clone().into(), count: n as i32, on })
+            })
+            .filter(|(n, it)| *n > 0 || it.on)
+            .map(|(_, it)| it)
+            .collect();
+        d.set_quick(ModelRc::new(VecModel::from(items)));
+        d.set_quick_active(state.desk.quick.len() as i32);
+        let on: Vec<String> = state.desk.quick.iter().cloned().collect();
+        shown.retain(|&i| on.iter().all(|k| quick_match(state, &state.games[i], k, now)));
+    }
     sort_games(state, &mut shown);
     d.set_lib_title(title.into());
     d.set_lib_count(tv("lib.items_count", &[("count", &shown.len().to_string())]).into());
@@ -774,6 +850,12 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     d.set_p_has_art(art.is_some());
     d.set_p_art(art.unwrap_or_default());
     d.set_p_installed(inst);
+    let tag = source_tag(&g);
+    d.set_p_fav(g.favorite == Some(true));
+    d.set_p_hidden(g.hidden == Some(true));
+    d.set_p_update(g.is_installed() && state.desk.updates.contains(&g.id));
+    d.set_p_wine(!crate::win_ui() && tag != "STEAM" && tag != "NATIVE" && g.runner_path != "native" && !is_emulated(&g));
+    d.set_p_checks(ModelRc::new(VecModel::from(if inst { ready_checks(&g) } else { Vec::new() })));
     let status = state.status.get(&id).cloned().unwrap_or_default();
     let (action, label) = if status == "playing" || status == "starting" {
         ("stop", t("game.btn.stop"))
@@ -1099,7 +1181,61 @@ fn load_backups(ui: &AppWindow, id: &str) {
     });
 }
 
+/// „Ready to launch”: verificările de la pornire (preflight), arătate dinainte pe pagina jocului
+fn ready_checks(g: &Game) -> Vec<DCheck> {
+    use crate::preflight::{self, Blocker};
+    let mut v = Vec::new();
+    let b = preflight::blocker(g, crate::win_ui());
+    let ck = |label: String, value: String, level: i32| DCheck { label: label.into(), value: value.into(), level };
+    v.push(match &b {
+        Some(Blocker::ExeMissing(_)) => ck(t("ready.exe"), t("ready.missing"), 2),
+        _ => ck(t("ready.exe"), t("ready.found"), 0),
+    });
+    let tag = source_tag(g);
+    if !crate::win_ui() && tag != "STEAM" && tag != "NATIVE" && g.runner_path != "native" && !is_emulated(g) {
+        let name = |r: &str| {
+            let p = std::path::Path::new(r.trim());
+            let last = p.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            if last == "proton" || last == "wine" {
+                p.parent().and_then(|x| x.file_name()).map(|x| x.to_string_lossy().into_owned()).unwrap_or(last)
+            } else if last.is_empty() {
+                t("ready.auto")
+            } else {
+                last
+            }
+        };
+        v.push(match &b {
+            Some(Blocker::RunnerMissing(r)) => ck(t("ready.runner"), name(r), 2),
+            _ if nexusdeck_core::runners::foreign_arch(&g.runner_path) => ck(t("ready.runner"), t("ready.wrong_arch"), 2),
+            _ => ck(t("ready.runner"), if g.runner_path.trim().is_empty() || g.runner_path == "wine" { t("ready.auto") } else { name(&g.runner_path) }, 0),
+        });
+    }
+    if let Some(dir) = preflight::disk_target(g) {
+        let free = nexusdeck_core::fsutil::available_disk_bytes(&dir);
+        if free > 0 {
+            let gb = free as f64 / 1_073_741_824.0;
+            v.push(ck(t("ready.free"), format!("{gb:.1} GB"), if free < preflight::LOW_DISK_BYTES { 1 } else { 0 }));
+        }
+    }
+    let has_save = g.save_path.as_deref().is_some_and(|p| !p.trim().is_empty());
+    let auto = g.extra.get("auto_backup").and_then(|v| v.as_bool()) == Some(true);
+    v.push(ck(t("ready.backup"), if !has_save { t("ready.backup_none") } else if auto { t("ready.on") } else { t("ready.off") }, if has_save && auto { 0 } else { 1 }));
+    v
+}
+
+/// Tab-ul Settings din pagina jocului (click dreapta pe card, rotița, „Settings”)
+pub fn open_settings(ui: &AppWindow, id: &str) {
+    let d = ui.global::<Desk>();
+    d.set_ctx_open(false);
+    if !(d.get_page_open() && d.get_p_id() == id) {
+        open_page(ui, id);
+    }
+    d.set_p_tab(2);
+    gamecfg::load(ui, Some(id));
+}
+
 pub fn open_page(ui: &AppWindow, id: &str) {
+    ui.global::<Desk>().set_p_tab(0);
     page_store_path(ui);
     page_store_notes(ui);
     let Some((g, lang)) = with_state(|s| {
@@ -1462,6 +1598,75 @@ pub fn wire(ui: &AppWindow) {
     });
     on!(on_filter_open, |ui| filters::opened(&ui));
     on!(on_filter_toggle, |ui, k| filters::toggle(&ui, &k));
+    on!(on_quick_toggle, |ui, k| {
+        with_state(|s| {
+            let k = k.to_string();
+            if !s.desk.quick.remove(&k) {
+                s.desk.quick.insert(k);
+            }
+            refresh_in(&ui, s);
+        });
+    });
+    on!(on_show_updates, |ui| {
+        with_state(|s| {
+            s.desk.nav = "installed".into();
+            s.desk.page = None;
+            s.desk.quick.clear();
+            s.desk.quick.insert("updates".into());
+            s.desk.query.clear();
+        });
+        ui.global::<Desk>().set_query("".into());
+        ui.global::<Desk>().set_page_open(false);
+        refresh(&ui);
+        ui.invoke_desk_reset_scroll();
+    });
+    on!(on_pal_show, |ui| palette::open(&ui));
+    on!(on_page_action, |ui, a| {
+        let id = ui.global::<Desk>().get_p_id().to_string();
+        with_state(|s| s.desk.ctx = Some(id));
+        ctx_action(&ui, &a);
+    });
+    on!(on_pal_edited, |ui, q| palette::edited(&ui, &q));
+    on!(on_pal_run, |ui, i| palette::run(&ui, i));
+    on!(on_undo, |ui| undo_last(&ui));
+    on!(on_kb_move, |ui, delta| {
+        let d = ui.global::<Desk>();
+        let ids: Vec<String> = with_state(|s| {
+            s.desk.sections.iter().flat_map(|m| m.iter().map(|c| c.id.to_string()).collect::<Vec<_>>()).collect()
+        })
+        .unwrap_or_default();
+        if ids.is_empty() {
+            return;
+        }
+        let cur = d.get_kb_id().to_string();
+        let next = match ids.iter().position(|x| *x == cur) {
+            None => 0,
+            Some(p) => (p as i64 + delta as i64).clamp(0, ids.len() as i64 - 1) as usize,
+        };
+        d.set_kb_id(ids[next].clone().into());
+    });
+    on!(on_kb_activate, |ui| {
+        let id = ui.global::<Desk>().get_kb_id().to_string();
+        let installed = with_state(|s| s.games.iter().find(|g| g.id == id).map(|g| g.is_installed())).flatten();
+        let running = with_state(|s| s.status.get(&id).is_some_and(|st| st == "playing" || st == "starting")).unwrap_or(false);
+        match installed {
+            Some(true) if !running => launch(&ui, &id),
+            Some(_) => open_page(&ui, &id),
+            None => {}
+        }
+    });
+    on!(on_quick_clear, |ui| {
+        with_state(|s| {
+            s.desk.quick.clear();
+            refresh_in(&ui, s);
+        });
+    });
+    on!(on_set_density, |ui, v| {
+        let v = v.clamp(-1, 3);
+        ui.global::<Desk>().set_density(v);
+        cfg::save_density(&ui, v);
+    });
+    d.set_density(cfg::load_density());
     on!(on_filter_clear, |ui| filters::clear(&ui));
     d.set_stores_open(crate::ui_settings::load().values.get("nexusdeck_sidebar_stores").map(String::as_str) != Some("closed"));
     d.on_stores_toggled(|open| {
@@ -1486,9 +1691,13 @@ pub fn wire(ui: &AppWindow) {
     on!(on_install, |ui, id| install(&ui, &id));
     on!(on_toggle_fav, |ui, id| {
         let id = id.to_string();
+        let before = with_state(|s| s.games.iter().find(|g| g.id == id).cloned()).flatten();
         update_game(&id, |g| g.favorite = Some(g.favorite != Some(true)));
         play_sound("select");
         refresh(&ui);
+        if let Some(b) = before.filter(|b| b.favorite == Some(true)) {
+            offer_undo(&ui, &b, &tv("undo.unfavorited", &[("title", &b.title)]));
+        }
     });
     on!(on_need_cover, |_ui, id| need_cover(&id));
     on!(on_page_back, |ui| close_page(&ui));
@@ -1523,6 +1732,12 @@ pub fn wire(ui: &AppWindow) {
     });
     on!(on_big_picture, |ui| enter_big_picture(&ui));
     on!(on_game_settings, |ui, id| gamecfg::open(&ui, Some(&id)));
+    on!(on_gm_undo, |ui| gamecfg::undo(&ui));
+    gamecfg::start_autosave(ui);
+    on!(on_page_settings, |ui| {
+        let id = ui.global::<Desk>().get_p_id().to_string();
+        gamecfg::load(&ui, Some(&id));
+    });
     on!(on_remove, |ui, id| open_remove(&ui, &id));
     on!(on_add_game, |ui, install| if install { gamecfg::wizard_open(&ui) } else { gamecfg::open(&ui, None) });
     on!(on_gm_action, |ui, a| gamecfg::action(&ui, &a));
@@ -1672,16 +1887,19 @@ fn ctx_action(ui: &AppWindow, action: &str) {
         "favorite" => {
             update_game(&g.id, |x| x.favorite = Some(x.favorite != Some(true)));
             refresh(ui);
+            if g.favorite == Some(true) {
+                offer_undo(ui, &g, &tv("undo.unfavorited", &[("title", &g.title)]));
+            }
         }
         "hide" => {
             let hide = g.hidden != Some(true);
             update_game(&g.id, move |x| x.hidden = Some(hide));
             refresh(ui);
             let key = if hide { "toast.game_hidden" } else { "toast.game_unhidden" };
-            dtoast(ui, &tv(key, &[("title", &g.title)]), 0);
+            offer_undo(ui, &g, &tv(key, &[("title", &g.title)]));
         }
         "remove" => open_remove(ui, &g.id),
-        "configure" => gamecfg::open(ui, Some(&g.id)),
+        "configure" => open_settings(ui, &g.id),
         "tags" => {
             d.set_tags_title(tv("modal.tags.title_for", &[("title", &g.title)]).into());
             d.set_tags_text(g.tags.clone().unwrap_or_default().join(", ").into());
@@ -1704,7 +1922,11 @@ fn ctx_action(ui: &AppWindow, action: &str) {
             });
             refresh(ui);
             let key = if added { "toast.coll_added" } else { "toast.coll_removed" };
-            dtoast(ui, &tv(key, &[("title", &g.title), ("name", &name)]), 1);
+            if added {
+                dtoast(ui, &tv(key, &[("title", &g.title), ("name", &name)]), 1);
+            } else {
+                offer_undo(ui, &g, &tv(key, &[("title", &g.title), ("name", &name)]));
+            }
         }
         "epic-update" => {
             installs::start_with(ui, &g, true);
@@ -1715,7 +1937,8 @@ fn ctx_action(ui: &AppWindow, action: &str) {
             let (prefix, runner) = (g.wine_prefix.clone(), Some(g.runner_path.clone()).filter(|r| !r.is_empty()));
             let weak = ui.as_weak();
             std::thread::spawn(move || {
-                if let Err(e) = nexusdeck_core::wine_tools::run_wine_tool(tool, prefix, runner) {
+                let r = nexusdeck_core::wine_tools::run_wine_tool(tool, prefix, runner);
+                if let Err(e) = r {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = weak.upgrade() {
                             dtoast(&ui, &tv("toast.error_generic", &[("err", &e)]), 2);

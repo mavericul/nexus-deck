@@ -61,7 +61,8 @@ pub async fn fetch_available() -> Result<Vec<AvailableRunnerRelease>, String> {
 
     let mut results = Vec::new();
     for rel in releases {
-        if let Some(asset) = rel.assets.iter().find(|a| a.name.ends_with(".tar.gz")) {
+        // Arhiva pentru procesorul acestui sistem (nu build-ul -aarch64 pe x86_64)
+        if let Some(asset) = rel.assets.iter().find(|a| a.name.ends_with(".tar.gz") && !crate::runners::foreign_arch(&a.name)) {
             let folder_name = asset.name.trim_end_matches(".tar.gz");
             // Instalat prin NexusDeck sau deja prezent în folderul de tool-uri al Steam
             let installed = custom_dir.join(folder_name).exists()
@@ -319,6 +320,16 @@ pub fn delete_custom_blocking(runner_path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn foreign_arch_runner_names() {
+        use crate::runners::foreign_arch;
+        if cfg!(target_arch = "x86_64") {
+            assert!(foreign_arch("GE-Proton11-19-aarch64.tar.gz"));
+            assert!(foreign_arch("/home/u/.nexusdeck/runners/GE-Proton11-19-aarch64/files/bin/wine"));
+            assert!(!foreign_arch("GE-Proton11-19.tar.gz"));
+        }
+    }
+
     use super::*;
 
     #[test]

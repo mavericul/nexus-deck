@@ -12,7 +12,7 @@ const SYS_KEY: &str = "nexus_bp_system_state_v1";
 const FONT_SIZES: [&str; 4] = ["sm", "base", "lg", "xl"];
 const UI_SCALES: [&str; 4] = ["90", "100", "110", "125"];
 /// Launcher Config → Font: "" = Manrope (implicit), „system” = fontul sistemului
-pub const FONT_FAMILIES: [&str; 7] = ["", "Inter", "Plus Jakarta Sans", "DM Sans", "Outfit", "Nunito", "system"];
+pub const FONT_FAMILIES: [&str; 7] = ["", "Manrope", "Plus Jakarta Sans", "DM Sans", "Outfit", "Nunito", "system"];
 const EXPORTED_UI_KEYS: [&str; 9] = [
     "nexusdeck_ui_config",
     "nexus_theme_config",
@@ -40,6 +40,15 @@ fn save_key(ui: &AppWindow, store: &str, key: &str, value: Value) {
     if let Err(e) = ui_settings::set(store, Some(&Value::Object(obj).to_string())) {
         dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2);
     }
+}
+
+/// Mărimea cardurilor din grilă (−1 mari … 3 foarte mici; 0 implicit), din nexusdeck_ui_config
+pub fn load_density() -> i32 {
+    read_json(UI_KEY).get("gridDensity").and_then(Value::as_i64).unwrap_or(0).clamp(-1, 3) as i32
+}
+
+pub fn save_density(ui: &AppWindow, v: i32) {
+    save_key(ui, UI_KEY, "gridDensity", json!(v));
 }
 
 pub fn open(ui: &AppWindow) {

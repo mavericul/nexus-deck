@@ -69,14 +69,14 @@ only; `--version` prints the version.
 
 ## Installing and packages
 
-The version is the one in `Cargo.toml` (currently `2.3.2`), also shown in the top bar.
+The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the top bar.
 
 - **Locally, without a package**: `bash app/packaging/install-local.sh` (from the repository root)
   puts the binary in `~/.local/bin` and the menu entry and icons in `~/.local/share`. `--remove`
   deletes them.
 - **Arch / CachyOS**: `packaging/PKGBUILD` builds from the `native-v<version>` tag
   (`makepkg -si`). The package is called `nexusdeck`.
-- **GitHub release**: a `native-v2.3.2` tag starts `.github/workflows/release-native.yml`. It tests
+- **GitHub release**: a `native-v2.4.0` tag starts `.github/workflows/release-native.yml`. It tests
   `nexusdeck-core`; on Linux it builds the archive (binary, `.desktop`, icons) with the PKGBUILD
   (Arch container) and the AppImage (Ubuntu 22.04); on Windows, the Inno Setup installer
   (`packaging/windows/nexusdeck.iss`) and the portable `.zip`. Every file has its SHA-256 checksum
@@ -100,8 +100,13 @@ The version is the one in `Cargo.toml` (currently `2.3.2`), also shown in the to
 - **Top bar**: the app version and the logo (both open "About NexusDeck", with system information),
   the Add Game menu, search (filters by title; Ctrl+F focuses it, Esc clears it), CPU / RAM and the
   Big Picture button.
+- **Command palette** (Ctrl+K, or the hint in the search box): games, pages, actions and settings in
+  one list (open a game, resync a store, switch grid / list, card size, check for updates…).
+- **Keyboard**: arrows move between cards, Enter launches (or opens the page of a game that isn't
+  installed), Esc / Backspace go back, Ctrl + / Ctrl − / Ctrl 0 change the card size.
 - **Sidebar**: Installed / Favorites / Hidden with their game counts, the sources (Steam, Epic, GOG,
-  Lutris, Emulation), collections (tags) and the current download.
+  Sideloaded, Emulation), collections (tags), Management and the Activity card (downloads and
+  available updates).
 - **Emulation**: one section per system and, at the end, "Ready systems · no ROMs" (systems with an
   emulator installed, with their folder and "Open folder", which creates it if it's missing).
   Wine Tools and "Run .exe in prefix" don't appear for emulated games.
@@ -109,31 +114,37 @@ The version is the one in `Cargo.toml` (currently `2.3.2`), also shown in the to
   Installed, sections (installed / not installed for stores, one per system for Emulation). Covers
   of games that aren't installed are greyed out and regain their colour on hover. On each card:
   Play / Stop / Install, the favourite star and the state (running, installing). Covers load only
-  when the card scrolls into view.
-- **Context menu** (right-click on a game, or "…" on its page): launch the game, open its folder,
-  the last launch log (with Copy / Open file), run an .exe in the prefix, Wine Tools (Winetricks,
-  Task Manager, Control Panel, registry, winecfg, console, Bash), desktop shortcut, Add to Steam,
-  favourite, fetch cover art, Add to Collection, hide / show, Configure, and removing it from the
-  library (optionally uninstalling its files).
+  when the card scrolls into view. Quick filters under the title (played in the last 30 days, never
+  played, updates, not installed, ProtonDB Gold+, Linux native) show how many games match; an empty
+  result explains why and offers the next step (clear search / filters, set up the store, add a
+  game). Hiding, unfavouriting or removing from a collection shows a toast with Undo.
 - **Game page** (click a card): the banner, Play / Stop / Install, the game folder, and badges for
   the source, ProtonDB, HowLongToBeat, size on disk, the runner, GameMode / MangoHud and tags.
-  Below: the last 7 / 30 days, play time, sessions and the per-day chart (an ⓘ button explains that
-  sessions are recorded from v1.5.5 on); "About" from Steam / PCGamingWiki (cached for 30 days; when
-  there is none, the stats take the full row); save backups; recent sessions; and notes, saved
-  automatically. Esc or "Library" takes you back.
-- **Game settings** (Configure in the menu, the gear on the card / page, "Add Game" for a new game):
-  title, executable, runner, prefix, emulation (emulator and RetroArch core), arguments, cover,
-  GameMode / MangoHud,
-  Epic / GOG cloud saves and the advanced options: DXVK, VKD3D, Esync, Fsync, FSR, BattlEye, EAC,
-  Gamescope, DLL overrides, environment variables, launch scripts and profile import / export.
+  Three tabs:
+  - **Overview**: "Ready to launch" (executable, runner, free space, save backup), the last 7 / 30
+    days, play time, sessions and the per-day chart (an ⓘ button explains that sessions are
+    recorded from v1.5.5 on), and "About" from Steam / PCGamingWiki (cached for 30 days).
+  - **Saves & sessions**: save backups, recent sessions and notes, saved automatically.
+  - **Settings** (right-click on a game, the gear on the card, or "Settings" on the page): the game
+    settings, saved automatically as you type, with "Undo changes" back to how they were when the
+    tab opened: title, executable, runner, prefix, emulation (emulator and RetroArch core),
+    arguments, cover, GameMode / MangoHud, Epic / GOG cloud saves and the advanced options (DXVK,
+    VKD3D, Esync, Fsync, FSR, BattlEye, EAC, Gamescope, DLL overrides, Winetricks, environment
+    variables, launch scripts and profile import / export). Beside them: Library (favourite,
+    Add to Collection, fetch cover art, hide / show, Epic update, remove from the library,
+    optionally uninstalling its files) and Files & Wine (game folder, last launch log, run an .exe
+    in the prefix, desktop shortcut, Add to Steam, and winecfg, registry, Task Manager, Control
+    Panel and console; Proton runners use `proton runinprefix`).
+
+  Esc or "Library" takes you back. "Add Game" opens the same settings in a window for a new game.
   Confirmations use the app's own dialog (Cancel / Yes / Delete).
-- **Collections** (context menu → Add to Collection): tick or untick existing collections, or "New
+- **Collections** (Settings tab → Add to Collection): tick or untick existing collections, or "New
   Collection / Edit..." for a comma-separated field plus the Backlog / Completed / Multiplayer / Co-Op
   presets; they show up under Collections in the sidebar, where hovering one lets you rename or
   delete it.
-- **Automatic cover** (context menu): SteamGridDB (with `STEAMGRIDDB_API_KEY`) or Steam.
+- **Automatic cover** (Settings tab → Fetch Cover Art): SteamGridDB (with `STEAMGRIDDB_API_KEY`) or Steam.
 - **Epic updates**: on start, if legendary is installed, Epic games with an update get a badge on
-  their card and "Update" in the menu, with progress on the card.
+  their card and "Update" in the Settings tab, with progress on the card.
 - **Sidebar sources**: Steam / Lutris rescan and add new games; Epic and GOG open the login window
   (login page, code / address, Authenticate and Sync); a connected GOG account resyncs the library.
 - **.exe installer** (Add Game → Install .exe Setup): name, file (Browse also fills in the name)
@@ -144,7 +155,8 @@ The version is the one in `Cargo.toml` (currently `2.3.2`), also shown in the to
   that disappeared are marked as not installed).
 - **Runner Manager**: installed runners (Proton / Wine, NexusDeck's own, the default), the default
   runner (saved in the app settings), deleting NexusDeck's runners, and downloading GE-Proton from
-  GitHub with a progress banner.
+  GitHub with a progress banner (the build for this computer's CPU; `-aarch64` builds are skipped
+  on x86_64 and runners for another CPU aren't listed).
 - **Dashboard**: play stats and disk usage.
   - *Play Stats*: last 7 days / last 30 days / all time / sessions, the per-day chart for the chosen
     range, "Most played (all time)", a donut chart of the top 5 games for the chosen range (hover a
@@ -154,10 +166,11 @@ The version is the one in `Cargo.toml` (currently `2.3.2`), also shown in the to
 - **Launcher Config**: General (Big Picture on start, minimise when a game starts, tray, speed limit,
   GE-Proton notifications, Discord Rich Presence, library export / import), Performance (global
   GameMode / MangoHud, shader pre-compilation), Paths (game, prefix and backup folders), Interface
-  (resource monitor, font, scale). The language in General applies immediately. Settings are saved
+  (resource monitor, font, card size, scale). The language in General applies immediately. Settings are saved
   in the app settings, so both views stay in sync.
-- **Theme Centre**: the gallery (presets and saved themes, which you can customise or delete), the
-  Studio (live preview, name, contrast, colours with a colour wheel, background pattern and its
+- **Theme Centre**: the gallery (presets, dark first and then light, each by text contrast; saved
+  themes, which you can customise or delete), the Studio (live preview, a warning with a suggested
+  shade when secondary text is below 4.5:1 contrast, name, contrast, colours with a colour wheel, background pattern and its
   icons), and .json import / export (exports go to Downloads). The theme applies immediately and is
   saved in the app settings, like custom themes. Pattern icons can be picked from every Lucide icon
   (categories, search by name or tag) or typed into the 3 slots; the data is in `ui/lucide.txt`.

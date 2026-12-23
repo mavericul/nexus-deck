@@ -118,7 +118,20 @@ fn norm_res(s: &str) -> Option<String> {
 }
 
 /// openEditModal
+/// Fereastra „Add Game” (un joc nou) sau, pentru un joc existent, tab-ul Settings din pagina lui
 pub fn open(ui: &AppWindow, id: Option<&str>) {
+    if let Some(id) = id.filter(|i| game_by_id(i).is_some()) {
+        super::open_settings(ui, id);
+        return;
+    }
+    if load(ui, None) {
+        play_sound("select");
+        ui.global::<Desk>().set_modal("game".into());
+    }
+}
+
+/// Încarcă formularul de setări (gm-*) pentru un joc existent sau pentru unul nou
+pub fn load(ui: &AppWindow, id: Option<&str>) -> bool {
     let g = id.and_then(game_by_id);
     let Some((runners, emu)) = with_state(|s| {
         if s.runners.is_empty() {
@@ -126,11 +139,12 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
         }
         (s.runners.iter().map(|r| (r.name.clone(), r.path.clone())).collect::<Vec<_>>(), s.emu.clone())
     }) else {
-        return;
+        return false;
     };
     let d = ui.global::<Desk>();
     d.set_ctx_open(false);
     d.set_add_menu(false);
+    d.set_gm_for(g.as_ref().map(|g| g.id.clone()).unwrap_or_default().into());
 
     // Runner-ele: Wine-ul sistemului, cele găsite, apoi cel al jocului dacă lipsește din listă
     // „Linux Native” imediat după Wine-ul sistemului: jocul pornește direct, fără Wine
@@ -220,8 +234,118 @@ pub fn open(ui: &AppWindow, id: Option<&str>) {
         s.desk.gm = GameCfg { id: g.as_ref().map(|g| g.id.clone()), runner_paths: paths, runner_names: names, ..Default::default() };
     });
     super::tricks::reset(ui);
-    play_sound("select");
-    d.set_modal("game".into());
+    // amprenta formularului abia încărcat + jocul, pentru Undo
+    let fp = fingerprint(&d);
+    AUTO.with(|a| {
+        let mut a = a.borrow_mut();
+        let keep = a.as_ref().is_some_and(|a| g.as_ref().is_some_and(|g| g.id == a.id) && d.get_gm_saved());
+        match (&g, keep) {
+            (Some(_), true) => {
+                if let Some(a) = a.as_mut() {
+                    a.last = fp;
+                    a.pending = None;
+                }
+            }
+            (Some(g), false) => {
+                d.set_gm_saved(false);
+                *a = Some(Auto { id: g.id.clone(), last: fp, pending: None, base: g.clone() });
+            }
+            (None, _) => {}
+        }
+    });
+    true
+}
+
+// ---------------------------------------------------------------------------------------------
+// Salvarea automată în tab-ul Settings + Undo (revine la setările de la deschiderea tab-ului)
+// ---------------------------------------------------------------------------------------------
+
+struct Auto {
+    id: String,
+    last: String,
+    pending: Option<(String, std::time::Instant)>,
+    base: Game,
+}
+
+thread_local! {
+    static AUTO: std::cell::RefCell<Option<Auto>> = const { std::cell::RefCell::new(None) };
+    static AUTO_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Tot ce poate schimba utilizatorul în formular, ca text (o schimbare = altă amprentă)
+fn fingerprint(d: &Desk) -> String {
+    format!(
+        "{:?}",
+        (
+            (d.get_gm_name(), d.get_gm_exe(), d.get_gm_runner_index(), d.get_gm_prefix(), d.get_gm_args(), d.get_gm_cover(), d.get_gm_pre(), d.get_gm_post()),
+            (d.get_gm_gamemode(), d.get_gm_mangohud(), d.get_gm_cloud(), d.get_gm_emu_index(), d.get_gm_core()),
+            (d.get_gs_on(), d.get_gs_hdr(), d.get_gs_res(), d.get_gs_mode(), d.get_gs_fps()),
+            (d.get_gm_dxvk(), d.get_gm_vkd3d(), d.get_gm_esync(), d.get_gm_fsync(), d.get_gm_fsr(), d.get_gm_battleye(), d.get_gm_eac()),
+            (kv_rows(&d.get_gm_dlls()), kv_rows(&d.get_gm_envs())),
+        )
+    )
+}
+
+/// Pornește verificarea periodică (o dată, din wire)
+pub fn start_autosave(ui: &AppWindow) {
+    let weak = ui.as_weak();
+    AUTO_TIMER.with(|t| {
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(300), move || {
+            if let Some(ui) = weak.upgrade() {
+                autosave_tick(&ui);
+            }
+        })
+    });
+}
+
+fn autosave_tick(ui: &AppWindow) {
+    let d = ui.global::<Desk>();
+    let id = d.get_p_id().to_string();
+    if !d.get_page_open() || d.get_p_tab() != 2 || d.get_gm_for() != id || !d.get_modal().is_empty() {
+        return;
+    }
+    let fp = fingerprint(&d);
+    let due = AUTO.with(|a| {
+        let mut a = a.borrow_mut();
+        let Some(a) = a.as_mut().filter(|a| a.id == id) else { return false };
+        if fp == a.last {
+            a.pending = None;
+            return false;
+        }
+        match &a.pending {
+            // salvat după o pauză scurtă la scris
+            Some((p, at)) if *p == fp && at.elapsed() >= std::time::Duration::from_millis(700) => {
+                a.last = fp.clone();
+                a.pending = None;
+                true
+            }
+            Some((p, _)) if *p == fp => false,
+            _ => {
+                a.pending = Some((fp.clone(), std::time::Instant::now()));
+                false
+            }
+        }
+    });
+    if due {
+        save(ui, true);
+        d.set_gm_saved(true);
+    }
+}
+
+/// Undo: setările jocului de dinainte de modificările din tab
+pub fn undo(ui: &AppWindow) {
+    let Some(base) = AUTO.with(|a| a.borrow().as_ref().map(|a| a.base.clone())) else { return };
+    let id = base.id.clone();
+    let cover_changed = game_by_id(&id).is_some_and(|g| g.cover_url != base.cover_url);
+    if cover_changed {
+        with_state(|s| super::forget_art(s, &id));
+    }
+    let b = base.clone();
+    update_game(&id, move |g| *g = b.clone());
+    refresh(ui);
+    ui.global::<Desk>().set_gm_saved(false);
+    load(ui, Some(&id));
+    dtoast(ui, &tv("toast.settings_reverted", &[("title", &base.title)]), 1);
 }
 
 fn editing() -> Option<Game> {
@@ -478,17 +602,22 @@ fn import_profile(ui: &AppWindow) {
 // Salvarea (btn-save-game)
 // ---------------------------------------------------------------------------------------------
 
-fn save(ui: &AppWindow) {
+/// silent: salvarea automată din tab-ul Settings (fără toast, formularul rămâne deschis)
+fn save(ui: &AppWindow, silent: bool) {
     let d = ui.global::<Desk>();
     let title = d.get_gm_name().trim().to_string();
     if title.is_empty() {
-        dtoast(ui, &t("toast.fill_game_title"), 2);
+        if !silent {
+            dtoast(ui, &t("toast.fill_game_title"), 2);
+        }
         return;
     }
     let gs_on = d.get_gs_on();
     let res_input = d.get_gs_res().trim().to_string();
     if gs_on && !res_input.is_empty() && norm_res(&res_input).is_none() {
-        dtoast(ui, &t("gamescope.invalid_res"), 2);
+        if !silent {
+            dtoast(ui, &t("gamescope.invalid_res"), 2);
+        }
         return;
     }
     let fps: Option<u64> = d.get_gs_fps().trim().parse().ok().filter(|f| (1..=1000).contains(f));
@@ -610,8 +739,14 @@ fn save(ui: &AppWindow) {
             add_game(g);
         }
     }
+    if silent {
+        refresh(ui);
+        return;
+    }
     d.set_modal(SharedString::new());
     with_state(|s| s.desk.gm = GameCfg::default());
+    // pagina jocului își reîncarcă formularul (vezi Timer-ul din tab-ul Settings)
+    d.set_gm_for(SharedString::new());
     refresh(ui);
     rebuild_rows(ui);
     dtoast(ui, &tv("toast.settings_saved", &[("title", &title)]), 1);
@@ -643,7 +778,7 @@ fn add_game(g: Game) {
 pub fn action(ui: &AppWindow, action: &str) {
     let d = ui.global::<Desk>();
     match action {
-        "save" => save(ui),
+        "save" => save(ui, false),
         "browse-exe" => browse_exe(ui),
         "add-dll" => push_row(&d.get_gm_dlls(), "", "n,b"),
         "add-env" => push_row(&d.get_gm_envs(), "", ""),

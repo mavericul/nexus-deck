@@ -79,6 +79,11 @@ fn system_of(g: &Game) -> String {
 }
 
 /// getSourceTag
+/// Eticheta afișată a sursei: jocurile adăugate manual (LUTRIS intern) apar ca SIDELOADED
+pub fn display_tag(tag: &str) -> &str {
+    if tag == "LUTRIS" { "SIDELOADED" } else { tag }
+}
+
 fn source_tag(g: &Game) -> &'static str {
     if is_emulated(g) {
         return "EMULATOR";
@@ -678,7 +683,7 @@ impl State {
         if is_emulated(g) {
             sys_short(&system_of(g))
         } else {
-            source_tag(g).to_string()
+            display_tag(source_tag(g)).to_string()
         }
     }
 
@@ -1055,7 +1060,7 @@ fn update_hero(ui: &AppWindow, state: &mut State) {
             if is_emulated(&g) {
                 ui.set_hero_badge(format!("{} · {}", sys_short(&system_of(&g)), state.runner_label(&g)).into());
             } else {
-                ui.set_hero_badge(source_tag(&g).into());
+                ui.set_hero_badge(display_tag(source_tag(&g)).into());
             }
             ui.set_hero_badge_tag(source_tag(&g).into());
             let pt = fmt_playtime(g.playtime_minutes.unwrap_or(0));
@@ -1563,7 +1568,7 @@ pub fn apply_ui_prefs(ui: &AppWindow, cfg: &Value) {
     theme.set_glass(!perf);
     theme.set_motion(!perf);
     theme.set_body_font(match cfg.get("fontFamily").and_then(Value::as_str).unwrap_or("") {
-        "" => "Manrope",
+        "" => "Inter",
         // Slint alege singur fontul implicit al sistemului
         "system" => "",
         f => f,
@@ -2931,9 +2936,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.global::<Desk>().set_active(!start_bp);
     desktop::wire(&ui);
     apply_theme(&ui, &colors);
-    if let Some(mono) = system_mono_font() {
-        ui.global::<Theme>().set_mono_font(mono.into());
-    }
+    // Quiet Console: cifrele folosesc JetBrains Mono (inclus), nu fontul mono al sistemului
+    let _ = system_mono_font;
     apply_bp_texts(&ui, &tr);
     ui.set_net_name("…".into());
 

@@ -31,6 +31,10 @@ fn kind(g: &Game) -> &'static str {
     }
 }
 
+pub(super) fn is_native(g: &Game) -> bool {
+    kind(g) == "native"
+}
+
 fn pdb(g: &Game) -> &'static str {
     match g.protondb_tier.as_deref().unwrap_or("").to_lowercase().as_str() {
         "native" => "native",

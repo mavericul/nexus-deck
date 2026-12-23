@@ -18,6 +18,48 @@ pub struct InstallResult {
 
 /// Pornește un proces pe care nu-l mai urmărim și îl „culege" (wait) pe un thread separat.
 /// Un `Child` abandonat fără wait() rămâne proces zombie după ce se închide, până la ieșirea din aplicație.
+/// Pornește o unealtă și așteaptă puțin: dacă iese imediat cu eroare, întoarce ultimele rânduri
+/// din stderr (altfel nu se vedea nimic). Altfel o lasă să ruleze și o culege în fundal.
+pub fn spawn_checked(cmd: &mut Command) -> Result<(), String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut stderr = child.stderr.take();
+    // stderr citit într-un fir, ca procesul să nu se blocheze cu buffer-ul plin
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_string(&mut buf);
+        }
+        let _ = tx.send(buf);
+    });
+    for _ in 0..30 {
+        match child.try_wait() {
+            Ok(Some(status)) if !status.success() => {
+                let err = rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or_default();
+                let tail: Vec<&str> = err.lines().filter(|l| !l.trim().is_empty() && !l.contains("fixme:")).collect();
+                let tail = tail[tail.len().saturating_sub(2)..].join(" · ");
+                #[cfg(unix)]
+                let code = {
+                    use std::os::unix::process::ExitStatusExt;
+                    status.code().map(|c| format!("exit {c}")).or_else(|| status.signal().map(|s| format!("signal {s}"))).unwrap_or_default()
+                };
+                #[cfg(not(unix))]
+                let code = format!("exit {}", status.code().unwrap_or(-1));
+                return Err(if tail.is_empty() { code } else { format!("{tail} ({code})") });
+            }
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 pub fn spawn_and_reap(cmd: &mut Command) -> std::io::Result<()> {
     let mut child = cmd.spawn()?;
     std::thread::spawn(move || {
@@ -322,20 +364,19 @@ pub fn run_wine_tool(
 
         let raw_runner = runner_path.unwrap_or_default();
         let resolved_runner = resolve_tilde(raw_runner.trim());
+        if crate::runners::foreign_arch(&resolved_runner) {
+            return Err(format!(
+                "Runner-ul jocului e construit pentru alt procesor ({}). Instalează versiunea pentru {} din Runner Manager și alege-o în setările jocului.",
+                resolved_runner, std::env::consts::ARCH
+            ));
+        }
         let is_proton = resolved_runner.contains("compatibilitytools.d")
         || resolved_runner.contains("steamapps/common/Proton")
         || resolved_runner.contains(".nexusdeck/runners");
 
-        let proton_script = if is_proton {
-            Path::new(&resolved_runner)
-            .parent()
-            .and_then(|p| p.parent())
-            .and_then(|p| p.parent())
-            .map(|root| root.join("proton"))
-            .filter(|p| p.exists())
-        } else {
-            None
-        };
+        // Orice runner Proton (<root>/files/bin/wine cu <root>/proton), oriunde ar fi instalat
+        let proton_script = Path::new(&resolved_runner).ancestors().nth(3).map(|root| root.join("proton")).filter(|p| p.is_file());
+        let is_proton = is_proton || proton_script.is_some();
 
         let wine_bin = if !resolved_runner.is_empty()
         && resolved_runner != "native"
@@ -395,20 +436,24 @@ pub fn run_wine_tool(
                 .map_err(|e| format!("Nu s-a putut deschide terminalul: {}", e))?;
             }
             "taskmgr" | "control" | "regedit" | "winecfg" | "wineconsole" => {
-                let mut cmd = if let Some(ref p_script) = proton_script {
-                    let mut c = Command::new(p_script);
-                    c.args(["run", tool.as_str()])
-                    .env("STEAM_COMPAT_DATA_PATH", &resolved_prefix)
-                    .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steam_root);
-                    c
+                if let Some(ref p_script) = proton_script {
+                    // Proton: `runinprefix` pornește unealta direct în prefix (fără steam.exe);
+                    // binarul files/bin/wine nu se poate rula singur (Exec format error)
+                    let proton = |verb: &str| {
+                        let mut c = Command::new(p_script);
+                        c.args([verb, tool.as_str()])
+                        .env("STEAM_COMPAT_DATA_PATH", &resolved_prefix)
+                        .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steam_root);
+                        c
+                    };
+                    if let Err(first) = spawn_checked(&mut proton("runinprefix")) {
+                        spawn_checked(&mut proton("run")).map_err(|e| format!("{}: {} / {}", tool, first, e))?;
+                    }
                 } else {
-                    let mut c = Command::new(&wine_bin);
-                    c.arg(tool.as_str())
-                    .env("WINEPREFIX", &effective_wineprefix);
-                    c
-                };
-                spawn_and_reap(&mut cmd)
-                .map_err(|e| format!("Eroare la lansarea {}: {}", tool, e))?;
+                    let mut cmd = Command::new(&wine_bin);
+                    cmd.arg(tool.as_str()).env("WINEPREFIX", &effective_wineprefix);
+                    spawn_checked(&mut cmd).map_err(|e| format!("{}: {}", tool, e))?;
+                }
             }
             _ => return Err(format!("Tool necunoscut: {}", tool)),
         }

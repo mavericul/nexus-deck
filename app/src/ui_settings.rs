@@ -232,6 +232,8 @@ fn preset_pattern(id: &str) -> &'static str {
 fn preset(id: &str) -> Option<[&'static str; 13]> {
     // mode, bgPrimary, bgSecondary, bgCard, textPrimary, textSecondary, border, accent, accent2, glow, logoStart, logoMid, logoEnd
     Some(match id {
+        "quiet-console" => ["dark", "#0c0d10", "#13151a", "#13151a", "#e8eaf0", "#9aa1b0", "#262a33", "#6474f2", "#2dd4bf", "#6474f2", "#8b97ff", "#6474f2", "#2dd4bf"],
+        "quiet-console-light" => ["light", "#f4f5f7", "#ffffff", "#ffffff", "#14161b", "#525866", "#d9dce3", "#4453d6", "#0f8f80", "#4453d6", "#6474f2", "#4453d6", "#0f8f80"],
         "nexus-default" => ["dark", "#020617", "#0f172a", "#0f172a", "#f8fafc", "#94a3b8", "#1e293b", "#6366f1", "#06b6d4", "#a855f7", "#a855f7", "#4f46e5", "#06b6d4"],
         "cyber-crimson" => ["dark", "#090408", "#160a12", "#180b14", "#fff1f2", "#fda4af", "#3b1226", "#e11d48", "#f97316", "#f43f5e", "#f43f5e", "#be123c", "#fb923c"],
         "emerald-matrix" => ["dark", "#020c08", "#061c14", "#072017", "#ecfdf5", "#6ee7b7", "#064e3b", "#10b981", "#22d3ee", "#34d399", "#10b981", "#059669", "#06b6d4"],
@@ -244,11 +246,14 @@ fn preset(id: &str) -> Option<[&'static str; 13]> {
 }
 
 /// Preseturile, în ordinea din aplicație: (id, nume)
-pub const PRESETS: [(&str, &str); 7] = [
+pub const PRESETS: [(&str, &str); 9] = [
+    // Întâi cele dark, apoi cele light, fiecare grup după contrastul text/fundal (descrescător)
     ("nexus-default", "Nexus Dark (Default)"),
-    ("cyber-crimson", "Cyber Crimson"),
     ("emerald-matrix", "Emerald Matrix"),
+    ("cyber-crimson", "Cyber Crimson"),
+    ("quiet-console", "Quiet Console"),
     ("nordic-frost", "Nordic Frost"),
+    ("quiet-console-light", "Quiet Console Light"),
     ("daylight-clean", "Daylight Clean"),
     ("sakura-blossom", "Sakura Blossom"),
     ("mint-breeze", "Mint Breeze"),

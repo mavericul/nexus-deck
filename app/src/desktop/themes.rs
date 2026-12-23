@@ -259,6 +259,44 @@ fn render_browser(ui: &AppWindow, force: bool) {
     with_state(|st| st.desk.tc.icon_key = key);
 }
 
+/// Raportul de contrast WCAG între două culori
+fn contrast(a: slint::Color, b: slint::Color) -> f32 {
+    let lum = |c: slint::Color| {
+        let ch = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue())
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Avertismentul din Studio: textul secundar prea șters pe fundal (sub 4.5:1), cu o nuanță care trece
+fn contrast_warning(pv: &TcCard) -> String {
+    let r = contrast(pv.text2, pv.bg).min(contrast(pv.text2, pv.bg2));
+    if r >= 4.5 {
+        return String::new();
+    }
+    // Apropie textul secundar de textul principal până trece
+    let (a, b) = (pv.text2, pv.text);
+    let mut fix = None;
+    for i in 1..=20 {
+        let f = i as f32 / 20.0;
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
+        let c = slint::Color::from_rgb_u8(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue()));
+        if contrast(c, pv.bg).min(contrast(c, pv.bg2)) >= 4.5 {
+            fix = Some(c);
+            break;
+        }
+    }
+    let ratio = format!("{r:.1}:1");
+    match fix {
+        Some(c) => tv("tc.contrast_low", &[("ratio", &ratio), ("hex", &format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue()))]),
+        None => tv("tc.contrast_low_nofix", &[("ratio", &ratio)]),
+    }
+}
+
 fn color(hex: &str) -> slint::Color {
     ui_settings::parse_color(hex)
 }
@@ -426,6 +464,7 @@ fn push_studio(ui: &AppWindow) {
     let preview = build(true);
     let mut pv = card(&preview, "", false);
     pv.mode = if light { "LIGHT" } else { "DARK" }.into();
+    d.set_tc_contrast(contrast_warning(&pv).into());
     d.set_tc_preview(pv);
     let c2 = s(&preview, "accentSecondary");
     let glow = s(&preview, "glowColor");
