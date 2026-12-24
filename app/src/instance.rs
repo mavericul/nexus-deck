@@ -37,7 +37,7 @@ pub fn forward() -> bool {
 }
 
 #[cfg(not(unix))]
-pub fn forward() -> bool {
+fn send() -> bool {
     use std::io::Write;
     let Some(port) = std::fs::read_to_string(port_path()).ok().and_then(|p| p.trim().parse::<u16>().ok()) else { return false };
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -45,6 +45,44 @@ pub fn forward() -> bool {
         Ok(mut s) => s.write_all(request().as_bytes()).is_ok(),
         Err(_) => false,
     }
+}
+
+/// Prima instanță ține un mutex cu nume (pe sesiunea utilizatorului) până se închide. Așa două
+/// porniri aproape simultane nu deschid amândouă fereastra, iar un fișier de port rămas de la o
+/// oprire bruscă nu mai contează.
+#[cfg(windows)]
+fn first_instance() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = "Local\\NexusDeck.SingleInstance\0".encode_utf16().collect();
+    // Handle-ul rămâne deschis cât trăiește procesul (Windows îl închide la ieșire)
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    handle.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+}
+
+#[cfg(not(unix))]
+pub fn forward() -> bool {
+    #[cfg(windows)]
+    {
+        if first_instance() {
+            return false;
+        }
+        // Instanța care rulează are voie să-și aducă fereastra în față (altfel Windows doar
+        // clipește butonul din bara de activități)
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows_sys::Win32::UI::WindowsAndMessaging::ASFW_ANY);
+        }
+        // Poate abia pornește și încă nu ascultă: încercăm câteva secunde, apoi ieșim oricum
+        for _ in 0..25 {
+            if send() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        true
+    }
+    #[cfg(not(windows))]
+    send()
 }
 
 /// Citește o cerere (cel mult o linie scurtă, un id de joc) și o execută pe firul UI
@@ -112,8 +150,11 @@ pub fn cleanup() {
 
 /// Fereastra iese din tray / din minimizare
 pub fn show_window(ui: &AppWindow) {
+    use slint::winit_030::WinitWindowAccessor;
     let _ = ui.show();
     ui.window().set_minimized(false);
+    // În față și cu focus (pe Windows rămânea uneori în spatele altor ferestre)
+    ui.window().with_winit_window(|w| w.focus_window());
 }
 
 /// launchGameById: jocul cerut de o scurtătură

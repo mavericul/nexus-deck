@@ -82,7 +82,7 @@ fn source_label(s: &str) -> String {
 }
 
 /// Rânduri de etichete (flex-wrap): lățimea estimată a fiecăreia
-fn wrap_chips(items: Vec<String>, max_w: f32) -> Vec<DTextRow> {
+pub fn wrap_chips(items: Vec<String>, max_w: f32) -> Vec<DTextRow> {
     let mut rows: Vec<Vec<SharedString>> = vec![Vec::new()];
     let mut used = 0.0;
     for it in items {
@@ -143,7 +143,7 @@ pub fn action(ui: &AppWindow, action: &str) {
 // Statisticile
 // ---------------------------------------------------------------------------------------------
 
-fn render_stats(ui: &AppWindow) {
+pub fn render_stats(ui: &AppWindow) {
     let d = ui.global::<Desk>();
     let Some((games, range, lang)) = with_state(|s| (s.games.clone(), s.desk.range, s.lang.clone())) else { return };
 

@@ -191,6 +191,7 @@ pub fn action(ui: &AppWindow, action: &str) {
         "resourceMonitor" => {
             let on = d.get_cfg_monitor();
             d.set_show_stats(on);
+            ui.set_sysmon(on);
             save_key(ui, UI_KEY, "resourceMonitor", json!(on));
         }
         "fontSize" => {

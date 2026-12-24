@@ -28,6 +28,38 @@ fn entries(games: &[Game]) -> Vec<(String, String)> {
     v.into_iter().take(6).map(|g| (g.id.clone(), g.title.clone())).collect()
 }
 
+/// Textele meniului, în limba aplicației. Merg în listă ca intrări „#…” (citite pe firul UI, unde
+/// sunt traducerile), ca meniul să se refacă și la schimbarea limbii.
+fn with_labels(mut list: Vec<(String, String)>) -> Vec<(String, String)> {
+    for k in ["open", "quick", "empty", "quit"] {
+        let v = tr(&format!("tray.{k}"));
+        list.push((format!("#{k}"), v));
+    }
+    list
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn build_menu(list: &[(String, String)]) -> tray_icon::menu::Menu {
+    use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let label = |k: &str, def: &str| {
+        list.iter().find(|(id, _)| id == &format!("#{k}")).map(|x| x.1.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| def.to_string())
+    };
+    let games: Vec<&(String, String)> = list.iter().filter(|(id, _)| !id.starts_with('#')).collect();
+    let menu = Menu::new();
+    let quick = Submenu::new(label("quick", "Quick Launch"), true);
+    if games.is_empty() {
+        let _ = quick.append(&MenuItem::with_id("tray_empty", label("empty", "No installed games"), false, None));
+    }
+    for (id, title) in games {
+        let _ = quick.append(&MenuItem::with_id(format!("quick_launch:{id}"), title, true, None));
+    }
+    let _ = menu.append(&MenuItem::with_id("tray_show", label("open", "Open NexusDeck"), true, None));
+    let _ = menu.append(&quick);
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::with_id("tray_quit", label("quit", "Quit NexusDeck"), true, None));
+    menu
+}
+
 pub fn available() -> bool {
     imp::available()
 }
@@ -39,7 +71,7 @@ pub fn keep_running() -> bool {
 
 /// Pornește tray-ul; fereastra apare dacă nu s-a cerut pornirea în fundal (sau tray-ul lipsește)
 pub fn start(ui: &AppWindow, start_hidden_allowed: bool) -> bool {
-    let list = with_state(|s| entries(&s.games)).unwrap_or_default();
+    let list = with_labels(with_state(|s| entries(&s.games)).unwrap_or_default());
     imp::start(ui, list);
     // Meniul urmează biblioteca (timpul de joc, jocuri noi / șterse)
     let weak = ui.as_weak();
@@ -47,7 +79,7 @@ pub fn start(ui: &AppWindow, start_hidden_allowed: bool) -> bool {
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
         if weak.upgrade().is_some() {
             if let Some(list) = with_state(|s| entries(&s.games)) {
-                imp::update(list);
+                imp::update(with_labels(list));
             }
         }
     });
@@ -126,7 +158,7 @@ mod imp {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::menu::MenuEvent;
     use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     static AVAILABLE: AtomicBool = AtomicBool::new(false);
@@ -137,21 +169,6 @@ mod imp {
         AVAILABLE.load(Ordering::Relaxed)
     }
 
-    fn build_menu(list: &[(String, String)]) -> Menu {
-        let menu = Menu::new();
-        let quick = Submenu::new("Quick Launch", true);
-        if list.is_empty() {
-            let _ = quick.append(&MenuItem::with_id("tray_empty", "No installed games", false, None));
-        }
-        for (id, title) in list {
-            let _ = quick.append(&MenuItem::with_id(format!("quick_launch:{id}"), title, true, None));
-        }
-        let _ = menu.append(&MenuItem::with_id("tray_show", "Open NexusDeck", true, None));
-        let _ = menu.append(&quick);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&MenuItem::with_id("tray_quit", "Quit NexusDeck", true, None));
-        menu
-    }
 
     fn icon() -> Option<tray_icon::Icon> {
         let img = image::load_from_memory(include_bytes!("../assets/icons/64x64.png")).ok()?.to_rgba8();
@@ -231,7 +248,7 @@ mod imp {
 mod imp {
     use super::*;
     use std::cell::RefCell;
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::menu::MenuEvent;
     use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
     thread_local! {
@@ -243,21 +260,6 @@ mod imp {
         TRAY.with(|t| t.borrow().is_some())
     }
 
-    fn build_menu(list: &[(String, String)]) -> Menu {
-        let menu = Menu::new();
-        let quick = Submenu::new("Quick Launch", true);
-        if list.is_empty() {
-            let _ = quick.append(&MenuItem::with_id("tray_empty", "No installed games", false, None));
-        }
-        for (id, title) in list {
-            let _ = quick.append(&MenuItem::with_id(format!("quick_launch:{id}"), title, true, None));
-        }
-        let _ = menu.append(&MenuItem::with_id("tray_show", "Open NexusDeck", true, None));
-        let _ = menu.append(&quick);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&MenuItem::with_id("tray_quit", "Quit NexusDeck", true, None));
-        menu
-    }
 
     fn icon() -> Option<tray_icon::Icon> {
         let img = image::load_from_memory(include_bytes!("../assets/icons/64x64.png")).ok()?.to_rgba8();

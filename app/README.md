@@ -87,9 +87,9 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
   restarts. The `.zip` version doesn't update itself.
 - **The menu entry** (`packaging/nexusdeck.desktop`) has a "Big Picture" action; the window's
   app_id is `nexusdeck`, so KDE shows its icon in the task bar.
-- **Start in background** (Launcher Config → General) also writes
-  `~/.config/autostart/nexusdeck.desktop`, so NexusDeck starts in the tray when you log in;
-  turning it off deletes the file.
+- **Start in background** (Launcher Config → General) also starts NexusDeck in the tray when you
+  log in: on Linux through `~/.config/autostart/nexusdeck.desktop`, on Windows through the
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` registry key. Turning it off removes it.
 - **Resources** all live in `app`: icons in `assets/icons`, fonts in `ui/fonts`, translations in
   `ui/i18n.json`.
 
@@ -193,15 +193,18 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
 - **On start**: GOG updates (after 10 s), the names of Steam games still called "Steam Game 123",
   ProtonDB ratings, and GOG / Epic cloud save sync messages.
 - **Single instance and shortcuts**: `--launch <id>` starts the game; if NexusDeck is already
-  running, the second start only forwards the request (or brings the window to the front).
-- **Tray** (Linux, libayatana-appindicator): Open NexusDeck, Quick launch (the top 6 games by play
-  time), Quit; "Close to tray" and "Start in background" from Launcher Config are respected.
+  running, the second start only forwards the request (or brings the window to the front). On
+  Windows a named mutex decides which start is the first, so two starts at once still open a single
+  window.
+- **Tray** (Linux through libayatana-appindicator, Windows in the notification area): Open
+  NexusDeck, Quick launch (the top 6 games by play time), Quit, in the app's language; "Close to
+  tray" and "Start in background" from Launcher Config are respected.
 - **Discord Rich Presence** (optional, Launcher Config → General): shows the game you're playing and
   for how long on your Discord profile.
 
 ## Big Picture
 
-- **Tabs**: Installed, Favorites, Stores, Sideloaded, Emulation.
+- **Tabs**: Installed, Favorites, Stores, Sideloaded, Emulation, Dashboard.
   - Installed has the Continue / Favorites / All games rows.
   - Stores has three levels: the stores (Steam, Epic, GOG), then a store's installed games plus a
     "Not installed" card (a mosaic of covers), and inside it the games that aren't installed. B goes
@@ -209,6 +212,9 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
   - Sideloaded has the games that don't come from a store: Linux Native, Lutris and Windows games added
     by hand (Wine / Proton), one row each.
   - Emulation shows the systems first (PS2, SNES…), then the games of the chosen system.
+  - Dashboard has the same data as the desktop Dashboard, sized for a TV: last 7 / 30 days, all
+    time and sessions, the per-day chart (A switches between 7 and 30 days), the most played games,
+    the disks with their free space and the library counts.
 - **Hero**: the source or the system and emulator, play time, last played, ProtonDB, runner,
   arguments; the Play / Install / Open button; the blurred background of the selected game.
 - **Game options (X)**: Play / Install / Stop, Favorite, Manage (Hide, Browse local files, Last
@@ -218,6 +224,10 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
   Easy Anti-Cheat; for emulated games, the emulator and RetroArch core.
 - **Last launch log**, scrolled with the D-pad (LB / RB: one page).
 - **Top bar**: network, the device battery (laptop / Steam Deck), the controller battery, the clock.
+- **System monitor** (bottom bar, with "Resource monitor" from Launcher Config): CPU, RAM and the
+  free space on the games folder's disk, each with a bar that turns yellow above 75% and red above
+  90%. Narrow screens keep only CPU. The same readings (through sysinfo) feed the desktop top bar,
+  so it works on Windows too.
 - **Search (Y)**: the on-screen keyboard (A types, X deletes, Y adds a space, B closes) or a
   physical keyboard; filters the current tab by title, source and tags. B on the library clears the
   search.

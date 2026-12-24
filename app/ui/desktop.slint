@@ -3616,9 +3616,12 @@ export component DesktopView inherits Rectangle {
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
-                            spacing: 10px;
+                            // spațiere explicită: iconițele ascunse nu lasă goluri
+                            spacing: 0px;
                             VerticalLayout { alignment: center; Icon { source: @image-url("icons/tag.svg"); tint: #f472b6; size: 16px; } }
+                            Rectangle { width: 10px; }
                             Text { text: tag.name; color: on ? Theme.accent : Theme.text; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Rectangle { width: 10px; }
                             VerticalLayout {
                                 alignment: center;
                                 Rectangle {
@@ -3631,13 +3634,17 @@ export component DesktopView inherits Rectangle {
                             }
                             // creionul și coșul apar la hover (opacity-0 group-hover:opacity-100)
                             Rectangle {
-                                width: 18px;
+                                // nu ocupă loc până la hover: numărul rămâne lipit de margine
+                                width: tta.has-hover || eta.has-hover || dta.has-hover ? 26px : 0px;
+                                visible: self.width > 0;
                                 opacity: tta.has-hover || eta.has-hover || dta.has-hover ? 1 : 0;
                                 eta := TouchArea { mouse-cursor: pointer; clicked => { Desk.tag-action("rename", tag.name); } }
                                 Icon { source: @image-url("icons/pencil.svg"); tint: eta.has-hover ? Theme.accent : Theme.text2; size: 12px; }
                             }
                             Rectangle {
-                                width: 18px;
+                                // nu ocupă loc până la hover: numărul rămâne lipit de margine
+                                width: tta.has-hover || eta.has-hover || dta.has-hover ? 26px : 0px;
+                                visible: self.width > 0;
                                 opacity: tta.has-hover || eta.has-hover || dta.has-hover ? 1 : 0;
                                 dta := TouchArea { mouse-cursor: pointer; clicked => { Desk.tag-action("delete", tag.name); } }
                                 Icon { source: @image-url("icons/trash-2.svg"); tint: dta.has-hover ? #f87171 : Theme.text2; size: 12px; }

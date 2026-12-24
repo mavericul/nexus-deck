@@ -3319,10 +3319,12 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "sysinfo",
  "tray-icon",
  "ureq",
  "wayland-backend",
  "wayland-client",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 

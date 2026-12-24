@@ -11,7 +11,7 @@ use nexusdeck_core::metadata;
 pub mod appupdate;
 mod cfg;
 pub mod menuentry;
-mod dash;
+pub mod dash;
 mod deps;
 mod emus;
 mod filters;
@@ -1495,11 +1495,6 @@ pub fn is_active() -> bool {
     with_state(|s| s.desk.active).unwrap_or(false)
 }
 
-#[derive(Default)]
-pub struct CpuSample {
-    idle: u64,
-    total: u64,
-}
 
 /// Pastila „Playing” din bara de sus: jocul pornit (primul, dacă sunt mai multe) și cât rulează
 pub fn update_now_playing(ui: &AppWindow) {
@@ -1526,31 +1521,34 @@ pub fn update_now_playing(ui: &AppWindow) {
     }
 }
 
-/// get_system_stats: CPU-ul din /proc/stat (între două citiri), RAM-ul din /proc/meminfo
-pub fn update_stats(ui: &AppWindow, prev: &mut CpuSample) {
-    update_now_playing(ui);
-    if let Ok(stat) = std::fs::read_to_string("/proc/stat") {
-        if let Some(line) = stat.lines().next() {
-            let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
-            if v.len() >= 4 {
-                let idle = v[3] + v.get(4).copied().unwrap_or(0);
-                let total: u64 = v.iter().take(8).sum();
-                let (di, dt) = (idle.saturating_sub(prev.idle), total.saturating_sub(prev.total));
-                if prev.total > 0 && dt > 0 {
-                    let pct = ((1.0 - di as f64 / dt as f64) * 1000.0).round() / 10.0;
-                    ui.global::<Desk>().set_cpu(format!("{pct}%").into());
-                }
-                *prev = CpuSample { idle, total };
-            }
-        }
+/// get_system_stats: CPU, RAM (prin sysinfo, și pe Windows) și spațiul liber pe discul jocurilor.
+/// Vederea desktop arată CPU / RAM în bara de sus, Big Picture pe toate trei în bara de jos.
+pub fn update_stats(ui: &AppWindow) {
+    let desk = is_active();
+    if desk {
+        update_now_playing(ui);
     }
-    if let Ok(mem) = std::fs::read_to_string("/proc/meminfo") {
-        let field = |k: &str| mem.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
-        let (total, avail) = (field("MemTotal:"), field("MemAvailable:"));
-        if total > 0.0 {
-            let gb = |kb: f64| (kb / 1024.0 / 1024.0 * 10.0).round() / 10.0;
-            ui.global::<Desk>().set_ram(format!("{} / {}GB", gb(total - avail), gb(total)).into());
+    let games_dir = with_state(|s| s.games_dir.clone()).flatten();
+    let m = crate::sysmon::sample(games_dir.as_deref());
+    let d = ui.global::<Desk>();
+    if let Some(pct) = m.cpu {
+        let txt: SharedString = format!("{:.1}%", pct).into();
+        d.set_cpu(txt.clone());
+        ui.set_sys_cpu(format!("{}%", pct.round() as u32).into());
+        ui.set_sys_cpu_frac(pct / 100.0);
+    }
+    if m.ram_total > 0 {
+        let (used, total) = (crate::sysmon::gb(m.ram_used), crate::sysmon::gb(m.ram_total));
+        d.set_ram(format!("{used} / {total}GB").into());
+        ui.set_sys_ram(format!("{used} / {total} GB").into());
+        ui.set_sys_ram_frac(m.ram_used as f32 / m.ram_total as f32);
+    }
+    match m.disk {
+        Some((free, total)) if total > 0 => {
+            ui.set_sys_disk(tv("bp.sys.free", &[("size", &crate::sysmon::short_size(free))]).into());
+            ui.set_sys_disk_frac(1.0 - free as f32 / total as f32);
         }
+        _ => ui.set_sys_disk(SharedString::new()),
     }
 }
 

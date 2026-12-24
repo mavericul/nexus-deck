@@ -35,7 +35,7 @@ import "fonts/nunito-600.ttf";
 import "fonts/nunito-700.ttf";
 
 import { Theme, Icon, Chip, Logo } from "common.slint";
-import { DesktopView, Desk } from "desktop.slint";
+import { DesktopView, Desk, DDisk, DTextRow } from "desktop.slint";
 export { Theme, Desk }
 
 export struct Card {
@@ -533,6 +533,39 @@ component SetItemView inherits Rectangle {
     TouchArea { clicked => { root.clicked(); } }
 }
 
+// Un indicator din monitorul de sistem: iconiță, valoare și o bară subțire de încărcare
+component SysStat inherits HorizontalLayout {
+    in property <image> icon;
+    in property <color> tint;
+    in property <string> label;
+    in property <string> value;
+    in property <float> frac;
+    spacing: 10px;
+    VerticalLayout { alignment: center; Icon { source: icon; tint: tint; size: 18px; } }
+    VerticalLayout {
+        alignment: center;
+        spacing: 5px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: label; color: Theme.text2; font-size: 11px; font-weight: 700; letter-spacing: 1px; vertical-alignment: center; }
+            Text { text: value; color: Theme.text; font-family: Theme.mono-font; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.border;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(frac, 0, 1);
+                border-radius: 2px;
+                // galben peste 75%, roșu peste 90%
+                background: frac >= 0.9 ? #fb7185 : frac >= 0.75 ? #fbbf24 : tint;
+                animate width { duration: Theme.motion ? 400ms : 0ms; }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "NexusDeck";
     icon: @image-url("../assets/icons/128x128.png");
@@ -587,6 +620,22 @@ export component AppWindow inherits Window {
     in property <string> net-name;
     in property <string> pad-battery;
     in property <string> clock;
+    // Monitorul de sistem din bara de jos (CPU, RAM, spațiul liber pe discul jocurilor)
+    in property <bool> sysmon: true;
+    // Fila Dashboard: în locul eroului și al rândurilor de carduri
+    in property <bool> dash-mode;
+    in property <[DDisk]> bp-disks;
+    in property <[DTextRow]> bp-chips;
+    in property <string> dash-hint: "7 / 30 DAYS";
+    in property <string> dash-title: "DASHBOARD";
+    in property <string> dash-storage: "STORAGE";
+    in property <string> dash-library: "LIBRARY";
+    in property <string> sys-cpu;
+    in property <float> sys-cpu-frac;
+    in property <string> sys-ram;
+    in property <float> sys-ram-frac;
+    in property <string> sys-disk;
+    in property <float> sys-disk-frac;
     in property <string> fps;
     in property <int> dev-battery: -1;
     in property <bool> dev-charging;
@@ -986,6 +1035,7 @@ export component AppWindow inherits Window {
         property <length> hero-title-h: min(92px, max(64px, root.height * 0.085));
         property <length> hero-h: (hero-kind >= 0 ? 44px : 0px) + (crumb-visible ? 26px : 0px) + hero-title-h + 47px + (hero-button != "" ? 78px : 0px);
         hero := VerticalLayout {
+            visible: !dash-mode;
             x: side;
             y: header-h;
             width: min(root.width * 0.72, 1088px);
@@ -1135,6 +1185,7 @@ export component AppWindow inherits Window {
 
         // ------------------------------------------------------------------ rândurile
         rows-area := Rectangle {
+            visible: !dash-mode;
             x: 0;
             y: hero.y + hero-h + 14px;
             width: root.width;
@@ -1193,6 +1244,195 @@ export component AppWindow inherits Window {
             }
         }
 
+        // ------------------------------------------------------------------ dashboard
+        // Aceleași date ca Dashboard-ul din desktop (Desk.dash-*), mari, pentru televizor
+        if dash-mode: VerticalLayout {
+            x: side;
+            y: header-h + 6px;
+            width: root.width - side * 2;
+            height: root.height - self.y - footer-h - 24px;
+            spacing: 18px;
+
+            HorizontalLayout {
+                spacing: 16px;
+                Text { text: dash-title; color: Theme.text; font-family: Theme.display-font; font-size: 34px; font-weight: 700; letter-spacing: 1.5px; vertical-alignment: center; }
+            }
+
+            // Plăcuțele: săptămâna, luna, total, sesiuni
+            HorizontalLayout {
+                spacing: 18px;
+                for st in Desk.dash-stats: Rectangle {
+                    property <bool> on: st.range > 0 && st.range == Desk.dash-range;
+                    // plăcuțe egale, oricât de lung e textul
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    height: 118px;
+                    border-radius: 20px;
+                    background: on ? Theme.accent.with-alpha(0.16) : Theme.bg2.with-alpha(0.9);
+                    border-width: on ? 2px : 1px;
+                    border-color: on ? Theme.accent : Theme.border;
+                    animate background, border-color { duration: Theme.motion ? 180ms : 0ms; }
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 6px;
+                        alignment: center;
+                        Text { text: st.label; color: on ? Theme.accent : Theme.text2; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+                        Text { text: st.value; color: Theme.text; font-family: Theme.mono-font; font-size: 34px; font-weight: 700; overflow: elide; }
+                        if st.sub != "": Text { text: st.sub; color: Theme.text2; font-size: 13px; overflow: elide; }
+                    }
+                }
+            }
+
+            // Graficul pe zile și cele mai jucate
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 18px;
+                Rectangle {
+                    horizontal-stretch: 3;
+                    border-radius: 20px;
+                    background: Theme.bg2.with-alpha(0.9);
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 10px;
+                        Text { text: Desk.dash-chart-title.to-uppercase(); color: Theme.text2; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+                        bpchart := Rectangle {
+                            vertical-stretch: 1;
+                            property <int> n: Desk.dash-bars.length;
+                            property <length> bgap: n > 10 ? 6px : 18px;
+                            property <length> slot: (self.width - bgap * (n - 1)) / max(1, n);
+                            // linia de bază
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                            for b[i] in Desk.dash-bars: Rectangle {
+                                property <length> bw: n > 10 ? bpchart.slot : min(bpchart.slot, 72px);
+                                property <length> bh: b.frac > 0 ? max(0.04, b.frac) * bpchart.height : 0px;
+                                x: i * (bpchart.slot + bpchart.bgap) + (bpchart.slot - self.bw) / 2;
+                                width: bw;
+                                y: bpchart.height - bh;
+                                height: bh;
+                                border-top-left-radius: 6px;
+                                border-top-right-radius: 6px;
+                                background: b.today ? Theme.accent : Theme.accent.with-alpha(0.5);
+                                animate height, y { duration: Theme.motion ? 300ms : 0ms; easing: ease-out; }
+                            }
+                        }
+                        Rectangle {
+                            height: 22px;
+                            for b[i] in Desk.dash-bars: Text {
+                                x: i * (bpchart.slot + bpchart.bgap) + bpchart.slot / 2 - 50px;
+                                width: 100px;
+                                text: b.label;
+                                color: b.today ? Theme.accent : Theme.text2;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 2;
+                    border-radius: 20px;
+                    background: Theme.bg2.with-alpha(0.9);
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        alignment: start;
+                        Text { text: Desk.t("dash.most_played").to-uppercase(); color: Theme.text2; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+                        for tp[ti] in Desk.dash-top: VerticalLayout {
+                            // pe televizoare mai mici încap mai puține
+                            visible: ti < 6;
+                            height: ti < 6 ? self.preferred-height : 0px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: tp.title; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+                                Text { text: tp.value; color: Theme.text2; font-family: Theme.mono-font; font-size: 15px; font-weight: 600; }
+                            }
+                            Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Theme.accent.with-alpha(0.12);
+                                Rectangle { x: 0; width: parent.width * tp.frac; border-radius: 3px; background: Theme.accent; }
+                            }
+                        }
+                        if Desk.dash-top.length == 0: Text { text: Desk.t("dash.no_playtime"); color: Theme.text2; font-size: 15px; wrap: word-wrap; }
+                    }
+                }
+            }
+
+            // Discurile și biblioteca
+            HorizontalLayout {
+                spacing: 18px;
+                Rectangle {
+                    horizontal-stretch: 3;
+                    border-radius: 20px;
+                    background: Theme.bg2.with-alpha(0.9);
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        Text { text: dash-storage; color: Theme.text2; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+                        HorizontalLayout {
+                            spacing: 28px;
+                            for dk in bp-disks: VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout { alignment: center; Icon { source: @image-url("icons/hard-drive.svg"); tint: #34d399; size: 18px; } }
+                                    Text { text: dk.mount; color: Theme.text; font-family: Theme.mono-font; font-size: 15px; font-weight: 700; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Theme.border;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * dk.frac;
+                                        border-radius: 4px;
+                                        background: dk.frac >= 0.9 ? #fb7185 : dk.frac >= 0.75 ? #fbbf24 : #34d399;
+                                    }
+                                }
+                                Text { text: dk.free; color: Theme.text2; font-size: 13px; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 2;
+                    border-radius: 20px;
+                    background: Theme.bg2.with-alpha(0.9);
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 10px;
+                        alignment: start;
+                        Text { text: dash-library; color: Theme.text2; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+                        for row in bp-chips: HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for c in row.items: Rectangle {
+                                height: 30px;
+                                width: dct.preferred-width + 24px;
+                                border-radius: 15px;
+                                background: Theme.accent.with-alpha(0.1);
+                                border-width: 1px;
+                                border-color: Theme.accent.with-alpha(0.3);
+                                dct := Text { text: c; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ bara de jos
         Rectangle {
             y: root.height - footer-h;
@@ -1203,9 +1443,10 @@ export component AppWindow inherits Window {
                 x: side;
                 width: root.width - side * 2;
                 spacing: 32px;
-                Hint { letter: Theme.pad-a; key: "Enter"; tint: Theme.pad-a-color; label: hint-launch; clicked => { root.activate(); } }
+                // Pe Dashboard, A schimbă intervalul graficului, iar detaliile jocului nu au sens
+                Hint { letter: Theme.pad-a; key: "Enter"; tint: Theme.pad-a-color; label: dash-mode ? dash-hint : hint-launch; clicked => { root.activate(); } }
                 Hint { letter: Theme.pad-b; key: "Esc"; tint: Theme.pad-b-color; label: hint-back; clicked => { root.back(); } }
-                Hint { letter: Theme.pad-x; key: "A"; tint: Theme.pad-x-color; label: hint-details; clicked => { root.options(); } }
+                if !dash-mode: Hint { letter: Theme.pad-x; key: "A"; tint: Theme.pad-x-color; label: hint-details; clicked => { root.options(); } }
                 Hint { letter: Theme.pad-y; key: "S"; tint: Theme.pad-y-color; label: hint-search; clicked => { root.search(); } }
                 Rectangle {
                   horizontal-stretch: 0;
@@ -1227,6 +1468,36 @@ export component AppWindow inherits Window {
                     }
                     Text { text: settings-label; color: sel-ta.has-hover ? Theme.text : Theme.text2; animate color { duration: Theme.motion ? 150ms : 0ms; } font-size: 14px; font-weight: 600; vertical-alignment: center; }
                   }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // Monitorul de sistem (setarea „Resource monitor” din Launcher Config); pe ecrane
+                // înguste rămâne doar CPU-ul
+                if sysmon && sys-cpu != "": SysStat {
+                    horizontal-stretch: 0;
+                    width: 150px;
+                    icon: @image-url("icons/cpu.svg");
+                    tint: #22d3ee;
+                    label: "CPU";
+                    value: sys-cpu;
+                    frac: sys-cpu-frac;
+                }
+                if sysmon && sys-ram != "" && root.width >= 1500px: SysStat {
+                    horizontal-stretch: 0;
+                    width: 190px;
+                    icon: @image-url("icons/memory-stick.svg");
+                    tint: #a78bfa;
+                    label: "RAM";
+                    value: sys-ram;
+                    frac: sys-ram-frac;
+                }
+                if sysmon && sys-disk != "" && root.width >= 1300px: SysStat {
+                    horizontal-stretch: 0;
+                    width: 170px;
+                    icon: @image-url("icons/hard-drive.svg");
+                    tint: #34d399;
+                    label: "DISK";
+                    value: sys-disk;
+                    frac: sys-disk-frac;
                 }
             }
         }

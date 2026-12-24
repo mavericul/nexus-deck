@@ -23,6 +23,7 @@ mod instance;
 mod pattern;
 mod quick;
 mod search;
+mod sysmon;
 mod tray;
 mod ui_settings;
 #[cfg(target_os = "linux")]
@@ -469,7 +470,8 @@ fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWin
 
 /// Filele de sus: magazinele sunt într-o singură filă, pe niveluri (ca Emularea), iar jocurile
 /// din afara magazinelor (Lutris, Linux Native, adăugate de mână) în „Sideloaded”
-const TABS: [&str; 5] = ["installed", "favorites", "stores", "sideloaded", "emulator"];
+/// Ultima filă, „dashboard”, nu are carduri: statistici de joc, discuri și biblioteca
+const TABS: [&str; 6] = ["installed", "favorites", "stores", "sideloaded", "emulator", "dashboard"];
 /// Magazinele din fila Stores, în ordine
 const STORES: [&str; 8] = ["steam", "epic", "gog", "itch", "amazon", "ea", "ubisoft", "battlenet"];
 
@@ -715,6 +717,7 @@ fn build_rows(state: &mut State) -> (Vec<(String, String, Vec<Entry>)>, bool) {
     }
     let tr = &state.tr;
     match TABS[state.tab] {
+        "dashboard" => (Vec::new(), true),
         "installed" => {
             let installed: Vec<usize> = all.iter().copied().filter(|&i| games[i].is_installed()).collect();
             let mut recent: Vec<usize> = installed.iter().copied().filter(|&i| games[i].last_played_ms() > 0).collect();
@@ -1236,6 +1239,10 @@ fn apply_bp_texts(ui: &AppWindow, tr: &I18n) {
     ui.set_settings_label(tr.t("bp.settings.btn").into());
     ui.set_exit_label(tr.t("bp.exit").into());
     ui.set_hint_launch(tr.t("bp.hint.launch").into());
+    ui.set_dash_title(tr.t("dash.title").to_uppercase().into());
+    ui.set_dash_hint(tr.t("bp.dash.range").into());
+    ui.set_dash_storage(tr.t("bp.dash.storage").into());
+    ui.set_dash_library(tr.t("dash.library").to_uppercase().into());
     ui.set_hint_back(tr.t("bp.hint.back").into());
     ui.set_hint_details(tr.t("bp.hint.details").into());
     ui.set_hint_search(tr.t("bp.hint.search").into());
@@ -1283,6 +1290,18 @@ fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Op
 
     ui.set_tabs(strings(TABS.iter().map(|t| state.tr.t(&format!("bp.tab.{t}"))).collect()));
     ui.set_tab(state.tab as i32);
+    // Fila Dashboard (fără o căutare activă, care arată rezultatele din toată biblioteca)
+    let dash = state.tab_key() == "dashboard" && state.search.trim().is_empty();
+    if dash && !ui.get_dash_mode() {
+        let ui2 = ui.as_weak();
+        // după ce se eliberează starea (render_stats o citește)
+        Timer::single_shot(Duration::from_millis(0), move || {
+            if let Some(ui) = ui2.upgrade() {
+                bp_dashboard(&ui);
+            }
+        });
+    }
+    ui.set_dash_mode(dash);
 
     let (built, single) = build_rows(state);
     let mut rows = Vec::new();
@@ -1819,7 +1838,35 @@ fn switch_tab(ui: &AppWindow, dir: i32) {
 }
 
 /// A pe un card: intră în sistem / în „Neinstalate”, pornește jocul sau îi deschide opțiunile
+/// Big Picture → Dashboard: aceleași date ca Dashboard-ul din desktop (Desk.dash-*) plus discurile
+fn bp_dashboard(ui: &AppWindow) {
+    desktop::dash::render_stats(ui);
+    let disks: Vec<DDisk> = sysmon::disks()
+        .into_iter()
+        .map(|(mount, free, total)| DDisk {
+            mount: mount.into(),
+            meta: SharedString::new(),
+            free: trv("about.disk_free", &[("free", &sysmon::short_size(free)), ("total", &sysmon::short_size(total))]).into(),
+            frac: if total > 0 { (1.0 - free as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 },
+        })
+        .collect();
+    ui.set_bp_disks(ModelRc::new(VecModel::from(disks)));
+    // Etichetele bibliotecii, reîmpărțite pe rânduri după lățimea cardului din Big Picture
+    // (textul e mai mare decât în desktop: ~7.5px pe caracter în loc de 6)
+    let items: Vec<String> = ui.global::<Desk>().get_dash_chips().iter().flat_map(|r| r.items.iter().map(|x| x.to_string()).collect::<Vec<_>>()).collect();
+    let w = ui.window().size().width as f32 / ui.window().scale_factor();
+    let card = ((w - 96.0 - 18.0) * 2.0 / 5.0 - 44.0).max(240.0);
+    ui.set_bp_chips(ModelRc::new(VecModel::from(desktop::dash::wrap_chips(items, card * 0.72))));
+}
+
 fn activate_selected(ui: &AppWindow) {
+    // Dashboard: A schimbă intervalul graficului (7 / 30 de zile)
+    if ui.get_dash_mode() {
+        play_sound("select");
+        with_state(|s| s.desk.range = if s.desk.range == 30 { 7 } else { 30 });
+        bp_dashboard(ui);
+        return;
+    }
     let Some(entry) = with_state(|s| selected_entry(s)).flatten() else { return };
     play_sound("select");
     match entry {
@@ -3011,6 +3058,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_night_light(state.quick.night_light);
     // Launcher Config: monitorul de resurse și limita de viteză a descărcărilor
     ui.global::<Desk>().set_show_stats(flag(&ui_cfg, "resourceMonitor"));
+    ui.set_sysmon(flag(&ui_cfg, "resourceMonitor"));
     apply_ui_prefs(&ui, &ui_cfg);
     let speed_mb = ui_cfg.get("speedLimitMb").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
     nexusdeck_core::throttle::set_limit((speed_mb * 1024.0 * 1024.0).round() as u64);
@@ -3237,18 +3285,17 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     update_device_status(ui.as_weak());
-    // CPU / RAM în bara de sus a vederii desktop, la 2 secunde
+    // CPU / RAM / spațiu liber (bara de sus în desktop, bara de jos în Big Picture), la 2 secunde
     let stats_timer = Timer::default();
     {
         let w = ui.as_weak();
-        let mut prev = desktop::CpuSample::default();
         if let Some(ui) = w.upgrade() {
-            desktop::update_stats(&ui, &mut prev);
+            desktop::update_stats(&ui);
         }
         stats_timer.start(TimerMode::Repeated, Duration::from_secs(2), move || {
             if let Some(ui) = w.upgrade() {
-                if desktop::is_active() {
-                    desktop::update_stats(&ui, &mut prev);
+                if ui.window().is_visible() {
+                    desktop::update_stats(&ui);
                 }
             }
         });
