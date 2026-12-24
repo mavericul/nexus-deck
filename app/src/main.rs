@@ -470,8 +470,7 @@ fn spawn_workers(rx: Arc<Mutex<Receiver<Job>>>, n: usize, ui: slint::Weak<AppWin
 
 /// Filele de sus: magazinele sunt într-o singură filă, pe niveluri (ca Emularea), iar jocurile
 /// din afara magazinelor (Lutris, Linux Native, adăugate de mână) în „Sideloaded”
-/// Ultima filă, „dashboard”, nu are carduri: statistici de joc, discuri și biblioteca
-const TABS: [&str; 6] = ["installed", "favorites", "stores", "sideloaded", "emulator", "dashboard"];
+const TABS: [&str; 5] = ["installed", "favorites", "stores", "sideloaded", "emulator"];
 /// Magazinele din fila Stores, în ordine
 const STORES: [&str; 8] = ["steam", "epic", "gog", "itch", "amazon", "ea", "ubisoft", "battlenet"];
 
@@ -596,6 +595,8 @@ struct State {
     menu: Option<Menu>,
     props: Option<Props>,
     log_open: bool,
+    /// Dashboard-ul din Big Picture e deschis
+    dash_open: bool,
     emu: Option<Rc<EmulationOverview>>,
     runners: Vec<RunnerInfo>,
 
@@ -717,7 +718,6 @@ fn build_rows(state: &mut State) -> (Vec<(String, String, Vec<Entry>)>, bool) {
     }
     let tr = &state.tr;
     match TABS[state.tab] {
-        "dashboard" => (Vec::new(), true),
         "installed" => {
             let installed: Vec<usize> = all.iter().copied().filter(|&i| games[i].is_installed()).collect();
             let mut recent: Vec<usize> = installed.iter().copied().filter(|&i| games[i].last_played_ms() > 0).collect();
@@ -1239,7 +1239,8 @@ fn apply_bp_texts(ui: &AppWindow, tr: &I18n) {
     ui.set_settings_label(tr.t("bp.settings.btn").into());
     ui.set_exit_label(tr.t("bp.exit").into());
     ui.set_hint_launch(tr.t("bp.hint.launch").into());
-    ui.set_dash_title(tr.t("dash.title").to_uppercase().into());
+    ui.set_dash_title(tr.t("dash.title").into());
+    ui.set_dash_label(tr.t("dash.title").into());
     ui.set_dash_hint(tr.t("bp.dash.range").into());
     ui.set_dash_storage(tr.t("bp.dash.storage").into());
     ui.set_dash_library(tr.t("dash.library").to_uppercase().into());
@@ -1290,18 +1291,6 @@ fn rebuild_rows_in(ui: &AppWindow, state: &mut State, reset: bool, focus_col: Op
 
     ui.set_tabs(strings(TABS.iter().map(|t| state.tr.t(&format!("bp.tab.{t}"))).collect()));
     ui.set_tab(state.tab as i32);
-    // Fila Dashboard (fără o căutare activă, care arată rezultatele din toată biblioteca)
-    let dash = state.tab_key() == "dashboard" && state.search.trim().is_empty();
-    if dash && !ui.get_dash_mode() {
-        let ui2 = ui.as_weak();
-        // după ce se eliberează starea (render_stats o citește)
-        Timer::single_shot(Duration::from_millis(0), move || {
-            if let Some(ui) = ui2.upgrade() {
-                bp_dashboard(&ui);
-            }
-        });
-    }
-    ui.set_dash_mode(dash);
 
     let (built, single) = build_rows(state);
     let mut rows = Vec::new();
@@ -1838,6 +1827,27 @@ fn switch_tab(ui: &AppWindow, dir: i32) {
 }
 
 /// A pe un card: intră în sistem / în „Neinstalate”, pornește jocul sau îi deschide opțiunile
+/// Dashboard-ul din Big Picture (R3 / D / iconița din bara de sus), peste bibliotecă
+fn open_dash(ui: &AppWindow) {
+    play_sound("select");
+    with_state(|s| s.dash_open = true);
+    bp_dashboard(ui);
+    ui.set_dash_open(true);
+}
+
+fn close_dash(ui: &AppWindow) {
+    play_sound("back");
+    with_state(|s| s.dash_open = false);
+    ui.set_dash_open(false);
+}
+
+/// A pe Dashboard: graficul trece între 7 și 30 de zile
+fn dash_toggle_range(ui: &AppWindow) {
+    play_sound("select");
+    with_state(|s| s.desk.range = if s.desk.range == 30 { 7 } else { 30 });
+    bp_dashboard(ui);
+}
+
 /// Big Picture → Dashboard: aceleași date ca Dashboard-ul din desktop (Desk.dash-*) plus discurile
 fn bp_dashboard(ui: &AppWindow) {
     desktop::dash::render_stats(ui);
@@ -1860,13 +1870,6 @@ fn bp_dashboard(ui: &AppWindow) {
 }
 
 fn activate_selected(ui: &AppWindow) {
-    // Dashboard: A schimbă intervalul graficului (7 / 30 de zile)
-    if ui.get_dash_mode() {
-        play_sound("select");
-        with_state(|s| s.desk.range = if s.desk.range == 30 { 7 } else { 30 });
-        bp_dashboard(ui);
-        return;
-    }
     let Some(entry) = with_state(|s| selected_entry(s)).flatten() else { return };
     play_sound("select");
     match entry {
@@ -2576,6 +2579,7 @@ fn close_log(ui: &AppWindow) {
 #[derive(PartialEq)]
 enum Layer {
     Library,
+    Dash,
     Osk,
     Settings,
     Menu,
@@ -2589,6 +2593,8 @@ fn layer() -> Layer {
             Layer::Osk
         } else if s.drawer.is_some() {
             Layer::Settings
+        } else if s.dash_open {
+            Layer::Dash
         } else if s.log_open {
             Layer::Log
         } else if s.props.is_some() {
@@ -2609,7 +2615,17 @@ fn on_nav(ui: &AppWindow, dx: i32, dy: i32) {
         Layer::Log => ui.invoke_scroll_log(if dy.abs() > 1 { dy as f32 * 60.0 } else { dy as f32 * 44.0 }),
         Layer::Props => props_nav(ui, dx, dy),
         Layer::Menu => menu_nav(ui, dx, dy),
+        Layer::Dash => {}
         Layer::Library => navigate(ui, dx, dy),
+    }
+}
+
+/// R3 / D: deschide sau închide Dashboard-ul (doar din bibliotecă)
+fn on_dashboard(ui: &AppWindow) {
+    match layer() {
+        Layer::Library => open_dash(ui),
+        Layer::Dash => close_dash(ui),
+        _ => {}
     }
 }
 
@@ -2620,6 +2636,7 @@ fn on_accept(ui: &AppWindow) {
         Layer::Log => {}
         Layer::Props => props_activate(ui),
         Layer::Menu => menu_activate(ui),
+        Layer::Dash => dash_toggle_range(ui),
         Layer::Library => activate_selected(ui),
     }
 }
@@ -2631,6 +2648,7 @@ fn on_back(ui: &AppWindow) {
         Layer::Log => close_log(ui),
         Layer::Props => close_props(ui),
         Layer::Menu => menu_back(ui),
+        Layer::Dash => close_dash(ui),
         Layer::Library => {
             play_sound("back");
             // B cu o căutare activă o șterge (ca în aplicație)
@@ -2809,9 +2827,11 @@ fn poll_gamepad(gilrs: &mut gilrs::Gilrs, rep: &mut PadRepeat, ui: &AppWindow) {
             EventType::ButtonPressed(Button::East, _) => on_back(ui),
             EventType::ButtonPressed(Button::North, _) => on_search(ui),
             EventType::ButtonPressed(Button::Select, _) => on_settings(ui),
+            EventType::ButtonPressed(Button::RightThumb, _) => on_dashboard(ui),
             EventType::ButtonPressed(Button::Start, _) => match layer() {
                 Layer::Osk => search::close(ui),
                 Layer::Settings => quick::close(ui),
+                Layer::Dash => close_dash(ui),
                 _ => desktop::exit_big_picture(ui),
             },
             EventType::ButtonPressed(Button::LeftTrigger, _) => on_tab(ui, -1),
@@ -3030,6 +3050,7 @@ fn main() -> Result<(), slint::PlatformError> {
         menu: None,
         props: None,
         log_open: false,
+        dash_open: false,
         emu: None,
         runners: Vec::new(),
         search: String::new(),
@@ -3154,6 +3175,12 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_search(move || {
             if let Some(ui) = w.upgrade() {
                 on_search(&ui);
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_dashboard(move || {
+            if let Some(ui) = w.upgrade() {
+                on_dashboard(&ui);
             }
         });
         let w = ui.as_weak();

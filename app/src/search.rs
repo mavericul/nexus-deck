@@ -31,8 +31,6 @@ pub fn search_rows(state: &State, all: &[usize], q: &str) -> Vec<Entry> {
                 "favorites" => g.favorite == Some(true),
                 "emulator" => is_emulated(g) && g.is_installed(),
                 "sideloaded" => is_sideloaded(g) && g.is_installed(),
-                // Dashboard: toată biblioteca
-                "dashboard" => true,
                 // Stores: toate magazinele, sau doar cel deschis
                 _ => match state.store.as_deref() {
                     Some(st) => store_of(g) == Some(st),

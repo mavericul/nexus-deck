@@ -69,14 +69,14 @@ only; `--version` prints the version.
 
 ## Installing and packages
 
-The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the top bar.
+The version is the one in `Cargo.toml` (currently `2.4.1`), also shown in the top bar.
 
 - **Locally, without a package**: `bash app/packaging/install-local.sh` (from the repository root)
   puts the binary in `~/.local/bin` and the menu entry and icons in `~/.local/share`. `--remove`
   deletes them.
 - **Arch / CachyOS**: `packaging/PKGBUILD` builds from the `native-v<version>` tag
   (`makepkg -si`). The package is called `nexusdeck`.
-- **GitHub release**: a `native-v2.4.0` tag starts `.github/workflows/release-native.yml`. It tests
+- **GitHub release**: a `native-v2.4.1` tag starts `.github/workflows/release-native.yml`. It tests
   `nexusdeck-core`; on Linux it builds the archive (binary, `.desktop`, icons) with the PKGBUILD
   (Arch container) and the AppImage (Ubuntu 22.04); on Windows, the Inno Setup installer
   (`packaging/windows/nexusdeck.iss`) and the portable `.zip`. Every file has its SHA-256 checksum
@@ -204,7 +204,7 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
 
 ## Big Picture
 
-- **Tabs**: Installed, Favorites, Stores, Sideloaded, Emulation, Dashboard.
+- **Tabs**: Installed, Favorites, Stores, Sideloaded, Emulation.
   - Installed has the Continue / Favorites / All games rows.
   - Stores has three levels: the stores (Steam, Epic, GOG), then a store's installed games plus a
     "Not installed" card (a mosaic of covers), and inside it the games that aren't installed. B goes
@@ -212,9 +212,6 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
   - Sideloaded has the games that don't come from a store: Linux Native, Lutris and Windows games added
     by hand (Wine / Proton), one row each.
   - Emulation shows the systems first (PS2, SNES…), then the games of the chosen system.
-  - Dashboard has the same data as the desktop Dashboard, sized for a TV: last 7 / 30 days, all
-    time and sessions, the per-day chart (A switches between 7 and 30 days), the most played games,
-    the disks with their free space and the library counts.
 - **Hero**: the source or the system and emulator, play time, last played, ProtonDB, runner,
   arguments; the Play / Install / Open button; the blurred background of the selected game.
 - **Game options (X)**: Play / Install / Stop, Favorite, Manage (Hide, Browse local files, Last
@@ -224,6 +221,10 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
   Easy Anti-Cheat; for emulated games, the emulator and RetroArch core.
 - **Last launch log**, scrolled with the D-pad (LB / RB: one page).
 - **Top bar**: network, the device battery (laptop / Steam Deck), the controller battery, the clock.
+- **Dashboard** (R3, D, or the chart icon in the top bar): its own screen with the same data as
+  the desktop Dashboard, sized for a TV: last 7 / 30 days, all time and sessions, the per-day chart
+  (A switches between 7 and 30 days), the most played games, the disks with their free space and
+  the library counts. B closes it.
 - **System monitor** (bottom bar, with "Resource monitor" from Launcher Config): CPU, RAM and the
   free space on the games folder's disk, each with a bar that turns yellow above 75% and red above
   90%. Narrow screens keep only CPU. The same readings (through sysinfo) feed the desktop top bar,
@@ -248,6 +249,7 @@ The version is the one in `Cargo.toml` (currently `2.4.0`), also shown in the to
 | Enter / Space | A | launch the game, enter a system / "Not installed", choose in menus |
 | A | X | game options |
 | Q / E | LB / RB | previous / next tab |
+| D | R3 | Dashboard |
 | Esc / Backspace | B | back; from the library, back to the desktop |
 | S or / | Y | search (a physical keyboard types directly) |
 | W | View / Select | quick settings (LB / RB or left / right: tab) |
