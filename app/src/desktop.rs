@@ -940,6 +940,8 @@ fn update_page(ui: &AppWindow, state: &mut State) {
             frac: *sec as f32 / max,
             today: false,
             tip: format!("{}: {}", short_date(*ts, lang), if *sec > 0 { fmt_hours(*sec) } else { "—".into() }).into(),
+            secs: *sec as i32,
+            value: if *sec > 0 { fmt_hours(*sec).into() } else { SharedString::new() },
         })
         .collect();
     d.set_p_chart_title(t(if range == 30 { "dash.this_month" } else { "dash.this_week" }).into());

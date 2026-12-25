@@ -1243,6 +1243,7 @@ fn apply_bp_texts(ui: &AppWindow, tr: &I18n) {
     ui.set_dash_label(tr.t("dash.title").into());
     ui.set_dash_hint(tr.t("bp.dash.range").into());
     ui.set_dash_storage(tr.t("bp.dash.storage").into());
+    ui.set_dash_day(tr.t("bp.dash.day").into());
     ui.set_dash_library(tr.t("dash.library").to_uppercase().into());
     ui.set_hint_back(tr.t("bp.hint.back").into());
     ui.set_hint_details(tr.t("bp.hint.details").into());
@@ -1841,6 +1842,20 @@ fn close_dash(ui: &AppWindow) {
     ui.set_dash_open(false);
 }
 
+/// Stânga / dreapta pe Dashboard: ziua din grafic al cărei timp se vede
+fn dash_nav(ui: &AppWindow, dx: i32) {
+    if dx == 0 {
+        return;
+    }
+    let n = ui.global::<Desk>().get_dash_bars().row_count() as i32;
+    let cur = ui.get_bp_dash_sel();
+    let next = (cur + dx.signum()).clamp(0, (n - 1).max(0));
+    if next != cur {
+        play_sound("move");
+        ui.set_bp_dash_sel(next);
+    }
+}
+
 /// A pe Dashboard: graficul trece între 7 și 30 de zile
 fn dash_toggle_range(ui: &AppWindow) {
     play_sound("select");
@@ -1851,6 +1866,20 @@ fn dash_toggle_range(ui: &AppWindow) {
 /// Big Picture → Dashboard: aceleași date ca Dashboard-ul din desktop (Desk.dash-*) plus discurile
 fn bp_dashboard(ui: &AppWindow) {
     desktop::dash::render_stats(ui);
+    // Axa graficului: pași „rotunzi” (15 min, 30 min, 1 h, 2 h…), cel mult 4 linii peste zero
+    let bars = ui.global::<Desk>().get_dash_bars();
+    let max = bars.iter().map(|b| b.secs.max(0) as u64).max().unwrap_or(0);
+    let step = [600u64, 900, 1800, 3600, 7200, 10800, 14400, 21600, 43200, 86400]
+        .into_iter()
+        .find(|st| max.div_ceil(*st) <= 4)
+        .unwrap_or(86400);
+    let lines = max.div_ceil(step).max(1);
+    let axis: Vec<SharedString> = (0..=lines)
+        .map(|k| if k == 0 { "0".into() } else { desktop::dash::fmt_dur(k * step).into() })
+        .collect();
+    ui.set_bp_axis(ModelRc::new(VecModel::from(axis)));
+    ui.set_bp_axis_max((lines * step) as i32);
+    ui.set_bp_dash_sel(bars.row_count() as i32 - 1);
     let disks: Vec<DDisk> = sysmon::disks()
         .into_iter()
         .map(|(mount, free, total)| DDisk {
@@ -2615,7 +2644,7 @@ fn on_nav(ui: &AppWindow, dx: i32, dy: i32) {
         Layer::Log => ui.invoke_scroll_log(if dy.abs() > 1 { dy as f32 * 60.0 } else { dy as f32 * 44.0 }),
         Layer::Props => props_nav(ui, dx, dy),
         Layer::Menu => menu_nav(ui, dx, dy),
-        Layer::Dash => {}
+        Layer::Dash => dash_nav(ui, dx),
         Layer::Library => navigate(ui, dx, dy),
     }
 }

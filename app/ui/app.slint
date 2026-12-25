@@ -35,7 +35,7 @@ import "fonts/nunito-600.ttf";
 import "fonts/nunito-700.ttf";
 
 import { Theme, Icon, Chip, Logo } from "common.slint";
-import { DesktopView, Desk, DDisk, DTextRow } from "desktop.slint";
+import { DesktopView, Desk, DDisk, DTextRow, DBar } from "desktop.slint";
 export { Theme, Desk }
 
 export struct Card {
@@ -593,6 +593,39 @@ export component AppWindow inherits Window {
     in property <[string]> tabs;
     in property <int> tab;
 
+    // Animațiile: la schimbarea tab-ului rândurile și eroul intră din lateral (în direcția tab-ului),
+    // la schimbarea jocului selectat textul eroului apare ușor. snap: saltul la poziția de start
+    property <int> tab-prev: 0;
+    property <length> tab-slide: 0px;
+    property <float> tab-fade: 1;
+    property <bool> tab-snap: false;
+    animate tab-slide { duration: Theme.motion && !tab-snap ? 300ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
+    animate tab-fade { duration: Theme.motion && !tab-snap ? 260ms : 0ms; easing: ease-out; }
+    changed tab => {
+        if (!Theme.motion) { root.tab-prev = root.tab; return; }
+        root.tab-snap = true;
+        root.tab-slide = (root.tab > root.tab-prev ? 1 : -1) * 72px;
+        root.tab-fade = 0;
+        root.tab-prev = root.tab;
+        root.tab-snap = false;
+        root.tab-slide = 0px;
+        root.tab-fade = 1;
+    }
+    property <float> hero-fade: 1;
+    property <length> hero-rise: 0px;
+    property <bool> hero-snap: false;
+    animate hero-fade { duration: Theme.motion && !hero-snap ? 240ms : 0ms; easing: ease-out; }
+    animate hero-rise { duration: Theme.motion && !hero-snap ? 260ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
+    changed hero-title => {
+        if (!Theme.motion) { return; }
+        root.hero-snap = true;
+        root.hero-fade = 0.25;
+        root.hero-rise = 10px;
+        root.hero-snap = false;
+        root.hero-fade = 1;
+        root.hero-rise = 0px;
+    }
+
     // Eroul. hero-kind: 0 joc, 1 sistem, 2 „Neinstalate”, -1 nimic de arătat
     in property <int> hero-kind: 0;
     in property <string> hero-badge;
@@ -631,6 +664,11 @@ export component AppWindow inherits Window {
     in property <string> dash-title: "DASHBOARD";
     in property <string> dash-storage: "STORAGE";
     in property <string> dash-library: "LIBRARY";
+    in property <string> dash-day: "DAY";
+    // axa graficului din Dashboard: etichetele de jos în sus și valoarea de sus, în secunde
+    in property <[string]> bp-axis: ["0", "1 h"];
+    in property <int> bp-axis-max: 3600;
+    in property <int> bp-dash-sel: -1;
     in property <string> sys-cpu;
     in property <float> sys-cpu-frac;
     in property <string> sys-ram;
@@ -1054,8 +1092,9 @@ export component AppWindow inherits Window {
         property <length> hero-title-h: min(92px, max(64px, root.height * 0.085));
         property <length> hero-h: (hero-kind >= 0 ? 44px : 0px) + (crumb-visible ? 26px : 0px) + hero-title-h + 47px + (hero-button != "" ? 78px : 0px);
         hero := VerticalLayout {
-            x: side;
-            y: header-h;
+            x: side + tab-slide;
+            y: header-h + hero-rise;
+            opacity: min(tab-fade, hero-fade);
             width: min(root.width * 0.72, 1088px);
             height: hero-h;
             spacing: 0;
@@ -1219,6 +1258,8 @@ export component AppWindow inherits Window {
             property <length> row-h: label-h + pad-y + card-w * 4 / 3 + info-h + pad-y * 0.6;
 
             Rectangle {
+                x: tab-slide * 1.6;
+                opacity: tab-fade;
                 y: -sel-row * rows-area.row-h;
                 animate y { duration: Theme.motion ? 320ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
                 width: parent.width;
@@ -1354,6 +1395,11 @@ export component AppWindow inherits Window {
         if details-open: Rectangle {
             background: Theme.bg;
             TouchArea { }
+            // apare cu un fade scurt
+            property <float> appear: 0;
+            init => { self.appear = 1; }
+            animate appear { duration: Theme.motion ? 220ms : 0ms; easing: ease-out; }
+            opacity: appear;
             Rectangle {
                 opacity: 0.18;
                 Image { width: parent.width; height: parent.height; source: show-b ? bg-b : bg-a; image-fit: cover; }
@@ -1442,6 +1488,11 @@ export component AppWindow inherits Window {
         if props-open: Rectangle {
             background: Theme.bg;
             TouchArea { }
+            // apare cu un fade scurt
+            property <float> appear: 0;
+            init => { self.appear = 1; }
+            animate appear { duration: Theme.motion ? 220ms : 0ms; easing: ease-out; }
+            opacity: appear;
 
             HorizontalLayout {
                 x: 40px;
@@ -1562,6 +1613,11 @@ export component AppWindow inherits Window {
         if dash-open: Rectangle {
             background: Theme.bg;
             TouchArea { }
+            // apare cu un fade scurt
+            property <float> appear: 0;
+            init => { self.appear = 1; }
+            animate appear { duration: Theme.motion ? 220ms : 0ms; easing: ease-out; }
+            opacity: appear;
 
             HorizontalLayout {
                 x: 40px;
@@ -1622,35 +1678,109 @@ export component AppWindow inherits Window {
                             padding: 22px;
                             spacing: 10px;
                             Text { text: Desk.dash-chart-title.to-uppercase(); color: Theme.text2; font-family: Theme.display-font; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
-                            bpchart := Rectangle {
+                            // Axa cu ore la stânga, liniile ghid și barele (A: 7 / 30 de zile, ◀ ▶: ziua)
+                            HorizontalLayout {
                                 vertical-stretch: 1;
-                                property <int> n: Desk.dash-bars.length;
-                                property <length> bgap: n > 10 ? 6px : 18px;
-                                property <length> slot: (self.width - bgap * (n - 1)) / max(1, n);
-                                // linia de bază
-                                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-                                for b[i] in Desk.dash-bars: Rectangle {
-                                    property <length> bw: n > 10 ? bpchart.slot : min(bpchart.slot, 72px);
-                                    property <length> bh: b.frac > 0 ? max(0.04, b.frac) * bpchart.height : 0px;
-                                    x: i * (bpchart.slot + bpchart.bgap) + (bpchart.slot - self.bw) / 2;
-                                    width: bw;
-                                    y: bpchart.height - bh;
-                                    height: bh;
-                                    border-top-left-radius: 6px;
-                                    border-top-right-radius: 6px;
-                                    background: b.today ? Theme.accent : Theme.accent.with-alpha(0.5);
-                                    animate height, y { duration: Theme.motion ? 300ms : 0ms; easing: ease-out; }
+                                spacing: 0;
+                                padding-top: 12px;
+                                // etichetele axei, aliniate cu liniile ghid din grafic
+                                Rectangle {
+                                    width: 78px;
+                                    for a[ai] in bp-axis: Text {
+                                        x: 0;
+                                        width: 66px;
+                                        y: bpchart.y + bpchart.height - ai / max(1, bp-axis.length - 1) * bpchart.height - 9px;
+                                        height: 18px;
+                                        text: a;
+                                        color: Theme.text2;
+                                        font-family: Theme.mono-font;
+                                        font-size: 13px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
                                 }
-                            }
-                            Rectangle {
-                                height: 22px;
-                                for b[i] in Desk.dash-bars: Text {
-                                    x: i * (bpchart.slot + bpchart.bgap) + bpchart.slot / 2 - 50px;
-                                    width: 100px;
-                                    text: b.label;
-                                    color: b.today ? Theme.accent : Theme.text2;
-                                    font-size: 13px;
-                                    horizontal-alignment: center;
+                                VerticalLayout {
+                                    spacing: 10px;
+                                    bpchart := Rectangle {
+                                        vertical-stretch: 1;
+                                        property <int> n: Desk.dash-bars.length;
+                                        property <length> bgap: n > 10 ? 6px : 18px;
+                                        property <length> slot: (self.width - bgap * (n - 1)) / max(1, n);
+                                        // barele cresc de la zero când se deschide Dashboard-ul
+                                        property <float> grow: 0;
+                                        init => { self.grow = 1; }
+                                        animate grow { duration: Theme.motion ? 520ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
+                                        // liniile ghid (cea de jos e linia de bază)
+                                        for a[ai] in bp-axis: Rectangle {
+                                            y: bpchart.height - ai / max(1, bp-axis.length - 1) * bpchart.height - (ai == 0 ? 1px : 0px);
+                                            height: 1px;
+                                            background: ai == 0 ? Theme.border : Theme.border.with-alpha(0.45);
+                                        }
+                                        for b[i] in Desk.dash-bars: Rectangle {
+                                            property <bool> on: i == bp-dash-sel;
+                                            property <length> bw: n > 10 ? bpchart.slot : min(bpchart.slot, 72px);
+                                            property <length> bh: b.secs > 0 ? max(6px, b.secs / max(1, bp-axis-max) * bpchart.height) * bpchart.grow : 0px;
+                                            x: i * (bpchart.slot + bpchart.bgap) + (bpchart.slot - self.bw) / 2;
+                                            width: bw;
+                                            y: bpchart.height - bh;
+                                            height: bh;
+                                            border-top-left-radius: 6px;
+                                            border-top-right-radius: 6px;
+                                            background: on ? Theme.accent : b.today ? Theme.accent.with-alpha(0.75) : Theme.accent.with-alpha(0.45);
+                                            drop-shadow-blur: on ? 18px : 0px;
+                                            drop-shadow-color: Theme.accent.with-alpha(0.45);
+                                            animate height, y { duration: Theme.motion ? 300ms : 0ms; easing: ease-out; }
+                                            animate background { duration: Theme.motion ? 140ms : 0ms; }
+                                        }
+                                        // pe 7 zile: timpul deasupra fiecărei bare
+                                        if n <= 10: Rectangle {
+                                            for b[i] in Desk.dash-bars: Text {
+                                                property <length> bh: b.secs > 0 ? max(6px, b.secs / max(1, bp-axis-max) * bpchart.height) * bpchart.grow : 0px;
+                                                visible: b.secs > 0 && i != bp-dash-sel;
+                                                x: i * (bpchart.slot + bpchart.bgap) + bpchart.slot / 2 - 60px;
+                                                width: 120px;
+                                                y: bpchart.height - bh - 26px;
+                                                height: 22px;
+                                                text: b.value;
+                                                color: Theme.text2;
+                                                font-family: Theme.mono-font;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        // eticheta zilei selectate: data și timpul exact
+                                        if bp-dash-sel >= 0 && bp-dash-sel < n: Rectangle {
+                                            property <DBar> sb: Desk.dash-bars[bp-dash-sel];
+                                            property <length> sh: sb.secs > 0 ? max(6px, sb.secs / max(1, bp-axis-max) * bpchart.height) * bpchart.grow : 0px;
+                                            property <length> cx: bp-dash-sel * (bpchart.slot + bpchart.bgap) + bpchart.slot / 2;
+                                            width: tip-t.preferred-width + 28px;
+                                            height: 34px;
+                                            x: clamp(cx - self.width / 2, 0px, bpchart.width - self.width);
+                                            y: max(0px, bpchart.height - sh - self.height - 10px);
+                                            border-radius: 10px;
+                                            background: Theme.bg2;
+                                            border-width: 1px;
+                                            border-color: Theme.accent;
+                                            drop-shadow-blur: 14px;
+                                            drop-shadow-color: #00000080;
+                                            animate x, y { duration: Theme.motion ? 160ms : 0ms; easing: ease-out; }
+                                            tip-t := Text { text: sb.tip; color: Theme.text; font-family: Theme.mono-font; font-size: 15px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 22px;
+                                        for b[i] in Desk.dash-bars: Text {
+                                            x: i * (bpchart.slot + bpchart.bgap) + bpchart.slot / 2 - 50px;
+                                            width: 100px;
+                                            text: i == bp-dash-sel && b.label == "" ? "•" : b.label;
+                                            color: i == bp-dash-sel ? Theme.accent : b.today ? Theme.text : Theme.text2;
+                                            font-size: 13px;
+                                            font-weight: i == bp-dash-sel ? 700 : 400;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1765,6 +1895,12 @@ export component AppWindow inherits Window {
                 height: 91px;
                 spacing: 12px;
                 Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; KeyCap { text: Theme.kb ? "← →" : "‹ ›"; } }
+                    Text { text: dash-day; color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                }
+                Rectangle { width: 20px; }
                 OverlayHint { letter: Theme.pad-a; key: "Enter"; label: dash-hint; }
                 Rectangle { width: 20px; }
                 OverlayHint { letter: Theme.pad-b; key: "Esc"; label: hint-back-only; }
@@ -1833,8 +1969,13 @@ export component AppWindow inherits Window {
         if settings-open: Rectangle {
             background: Theme.bg.with-alpha(0.9);
             TouchArea { clicked => { root.back(); } }
+            // panoul intră din dreapta
+            property <float> appear: 0;
+            init => { self.appear = 1; }
+            animate appear { duration: Theme.motion ? 240ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
+            opacity: min(1, appear * 1.6);
             Rectangle {
-                x: parent.width - self.width;
+                x: parent.width - self.width + (1 - parent.appear) * 80px;
                 width: min(540px, parent.width);
                 height: parent.height;
                 background: Theme.bg2;
@@ -1949,11 +2090,16 @@ export component AppWindow inherits Window {
         if osk-open: Rectangle {
             background: Theme.bg.with-alpha(0.85);
             TouchArea { clicked => { root.osk-key("DONE"); } }
+            // tastatura urcă de jos
+            property <float> appear: 0;
+            init => { self.appear = 1; }
+            animate appear { duration: Theme.motion ? 240ms : 0ms; easing: cubic-bezier(0.2, 0.7, 0.2, 1); }
+            opacity: min(1, appear * 1.6);
             Rectangle {
                 width: min(768px, parent.width - 48px);
                 height: osk-box.preferred-height;
                 x: (parent.width - self.width) / 2;
-                y: parent.height - self.height - 40px;
+                y: parent.height - self.height - 40px + (1 - parent.appear) * 60px;
                 border-radius: 24px;
                 background: Theme.bg2.with-alpha(0.97);
                 border-width: 1px;

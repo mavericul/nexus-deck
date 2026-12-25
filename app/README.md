@@ -223,8 +223,13 @@ The version is the one in `Cargo.toml` (currently `2.4.1`), also shown in the to
 - **Top bar**: network, the device battery (laptop / Steam Deck), the controller battery, the clock.
 - **Dashboard** (R3, D, or the chart icon in the top bar): its own screen with the same data as
   the desktop Dashboard, sized for a TV: last 7 / 30 days, all time and sessions, the per-day chart
-  (A switches between 7 and 30 days), the most played games, the disks with their free space and
-  the library counts. B closes it.
+  with an hour axis (A switches between 7 and 30 days; left / right picks a day and shows its exact
+  time, and on 7 days every bar has its time on top), the most played games, the disks with their
+  free space and the library counts. B closes it.
+- **Animations** (off in Performance mode): the rows and the hero slide in from the side of the
+  tab you move to, the hero text fades in when the selection changes, the game options, properties
+  and Dashboard screens fade in, the chart bars grow, Quick Settings slides in from the right and the
+  on-screen keyboard rises from the bottom.
 - **System monitor** (bottom bar, with "Resource monitor" from Launcher Config): CPU, RAM and the
   free space on the games folder's disk, each with a bar that turns yellow above 75% and red above
   90%. Narrow screens keep only CPU. The same readings (through sysinfo) feed the desktop top bar,
