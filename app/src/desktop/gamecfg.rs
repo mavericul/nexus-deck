@@ -864,6 +864,7 @@ pub fn wizard_open(ui: &AppWindow) {
     d.set_add_menu(false);
     d.set_wiz_runners(strings(labels));
     d.set_wiz_runner_index(0);
+    d.set_wiz_args(SharedString::new());
     d.set_modal("wizard".into());
 }
 
@@ -902,21 +903,36 @@ fn wiz_start(ui: &AppWindow) {
         dtoast(ui, &t("toast.installer_missing_fields"), 2);
         return;
     }
+    if super::instlog::running() {
+        // un singur instalator odată: arătăm jurnalul celui care rulează
+        super::instlog::reopen(ui);
+        return;
+    }
     let Some((runner, prefix_base)) = with_state(|s| {
         (s.desk.gm.wiz_paths.get(d.get_wiz_runner_index().max(0) as usize).cloned().unwrap_or_default(), s.prefix_dir.clone())
     }) else {
         return;
     };
-    d.set_modal(SharedString::new());
-    dtoast(ui, &tv("toast.installer_running", &[("title", &title)]), 0);
+    let args = nexusdeck_core::launch::split_launch_args(&d.get_wiz_args());
+    // ID-ul jocului se alege de acum, ca jurnalul să rămână legat de el
+    let id = now_ms().to_string();
+    let log = super::instlog::log_path_for(&id).unwrap_or_else(|| std::env::temp_dir().join("nexusdeck-install.log"));
+    let prefix = nexusdeck_core::wine_tools::installer_prefix(&title, prefix_base.as_deref()).display().to_string();
+    super::instlog::begin(ui, &title, log.clone(), prefix, runner.clone());
     let (t2, r2) = (title.clone(), runner.clone());
     background(
         ui,
-        move || nexusdeck_core::events::block_on(nexusdeck_core::wine_tools::run_game_installer(installer, t2, r2, prefix_base)),
-        move |ui, res| match res {
+        move || nexusdeck_core::events::block_on(nexusdeck_core::wine_tools::run_game_installer_logged(installer, t2, r2, prefix_base, args, Some(log))),
+        move |ui, res| {
+            let ok = matches!(&res, Ok(r) if r.success && r.detected_exe.is_some());
+            if super::instlog::finish(ui, ok) {
+                dtoast(ui, &t("toast.installer_cancelled"), 0);
+                return;
+            }
+            match res {
             Ok(r) if r.success && r.detected_exe.is_some() => {
                 let g = Game {
-                    id: now_ms().to_string(),
+                    id: id.clone(),
                     title: title.clone(),
                     exe_path: r.detected_exe.unwrap_or_default(),
                     runner_path: runner,
@@ -943,6 +959,7 @@ fn wiz_start(ui: &AppWindow) {
             }
             Ok(r) => dtoast(ui, &if r.message.is_empty() { t("toast.installer_cancelled") } else { r.message }, 0),
             Err(e) => dtoast(ui, &tv("toast.error_generic", &[("err", &e)]), 2),
+            }
         },
     );
 }

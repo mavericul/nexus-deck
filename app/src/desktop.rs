@@ -16,6 +16,7 @@ mod deps;
 mod emus;
 mod filters;
 mod gamecfg;
+mod instlog;
 mod runmgr;
 mod stores;
 mod themes;
@@ -846,6 +847,7 @@ fn update_page(ui: &AppWindow, state: &mut State) {
     let inst = g.is_installed();
     d.set_p_id(g.id.clone().into());
     d.set_p_title(g.title.clone().into());
+    d.set_p_install_log(instlog::saved_path(&g.id).is_some());
     let art = banner(state, &g);
     d.set_p_has_art(art.is_some());
     d.set_p_art(art.unwrap_or_default());
@@ -1849,6 +1851,7 @@ fn context_menu(ui: &AppWindow, id: &str, x: f32, y: f32) {
     let d = ui.global::<Desk>();
     d.set_add_menu(false);
     d.set_ctx_hidden(g.hidden == Some(true));
+    d.set_ctx_install_log(instlog::saved_path(&g.id).is_some());
     let has_update = with_state(|s| s.desk.updates.contains(&g.id)).unwrap_or(false);
     d.set_ctx_epic_update(has_update && g.is_installed());
     d.set_ctx_shortcut(can_shortcut);
@@ -1878,6 +1881,7 @@ fn ctx_action(ui: &AppWindow, action: &str) {
         "play" => launch(ui, &g.id),
         "browse" => browse_files(ui, &g),
         "log" => open_log(ui, &g),
+        "install-log" => instlog::open_saved(ui, &g),
         "prefix" => {
             d.set_prefix_path(SharedString::new());
             d.set_modal("prefix".into());
@@ -2236,6 +2240,10 @@ fn pick_exe() -> Option<String> {
 
 fn modal_action(ui: &AppWindow, action: &str) {
     let d = ui.global::<Desk>();
+    if action.starts_with("inst-") {
+        instlog::action(ui, action);
+        return;
+    }
     match action {
         "remove-confirm" => {
             d.set_modal(SharedString::new());

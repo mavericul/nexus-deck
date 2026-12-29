@@ -8,6 +8,8 @@ import { ListView } from "std-widgets.slint";
 // Zonă derulabilă cu bară de derulare subțire (ca în WebKitGTK), pentru ferestre și liste
 component ScrollArea inherits Rectangle {
     in property <length> content-height;
+    // poziția derulării (jurnalul de instalare o mută la final, ca un terminal)
+    in-out property <length> content-y <=> fl.content-y;
     // Ca un Flickable: vrea înălțimea conținutului, dar se poate strânge până la 0
     min-height: 0px;
     preferred-height: root.content-height;
@@ -820,6 +822,19 @@ export global Desk {
     in-out property <string> wiz-exe;
     in property <[string]> wiz-runners;
     in-out property <int> wiz-runner-index;
+    // argumentele instalatorului (ex. -DXInstalled)
+    in-out property <string> wiz-args;
+
+    // Jurnalul de instalare (modal == "instlog"). inst-state: 0 rulează, 1 terminat, 2 eșuat, 3 oprit
+    in property <string> inst-title;
+    in property <string> inst-text;
+    in property <string> inst-meta;
+    in property <string> inst-status;
+    in property <int> inst-state;
+    // fereastra arată instalarea pornită acum (cu Oprește / Ascunde), nu un jurnal salvat
+    in property <bool> inst-has-run;
+    in property <bool> p-install-log;
+    in property <bool> ctx-install-log;
 
     // Tag-urile (modal == "tags")
     in property <string> tags-title;
@@ -4809,6 +4824,7 @@ export component DesktopView inherits Rectangle {
                                 Text { text: Desk.t("gp.tab.files"); color: Theme.text; font-family: Theme.display-font; font-size: 14 * Theme.fpx; font-weight: 700; }
                                 DButton { h: 36px; icon: @image-url("icons/folder-open.svg"); icon-size: 14px; text: Desk.t("ctx.browse"); clicked => { Desk.page-action("browse"); } }
                                 DButton { h: 36px; icon: @image-url("icons/file-text.svg"); icon-size: 14px; text: Desk.t("ctx.launch_log"); clicked => { Desk.page-action("log"); } }
+                                if Desk.p-install-log: DButton { h: 36px; icon: @image-url("icons/scroll-text.svg"); icon-size: 14px; text: Desk.t("inst.title"); clicked => { Desk.page-action("install-log"); } }
                                 if Desk.p-wine: DButton { h: 36px; icon: @image-url("icons/terminal.svg"); icon-size: 14px; text: Desk.t("ctx.run_prefix"); clicked => { Desk.page-action("prefix"); } }
                                 DButton { h: 36px; icon: @image-url("icons/monitor.svg"); icon-size: 14px; text: Desk.t("ctx.desktop_shortcut"); clicked => { Desk.page-action("shortcut"); } }
                                 if !Theme.windows: DButton { h: 36px; icon: @image-url("icons/gamepad-2.svg"); icon-size: 14px; text: Desk.t("ctx.add_steam"); clicked => { Desk.page-action("steam"); } }
@@ -4904,6 +4920,7 @@ export component DesktopView inherits Rectangle {
                 MenuItem { text: Desk.t("ctx.browse"); icon: @image-url("icons/folder-open.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("browse"); } }
                 if Desk.ctx-epic-update: MenuItem { text: Desk.t("epic.update_action"); icon: @image-url("icons/arrow-up-circle.svg"); icon-tint: #fbbf24; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("epic-update"); } }
                 MenuItem { text: Desk.t("ctx.launch_log"); icon: @image-url("icons/scroll-text.svg"); icon-tint: Theme.text2; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("log"); } }
+                if Desk.ctx-install-log: MenuItem { text: Desk.t("inst.title"); icon: @image-url("icons/scroll-text.svg"); icon-tint: Theme.text2; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("install-log"); } }
                 if Desk.ctx-wine: MenuItem { text: Desk.t("ctx.run_prefix"); icon: @image-url("icons/terminal.svg"); icon-tint: Theme.accent; hovered => { wine-open = false; coll-open = false; } clicked => { Desk.ctx-action("prefix"); } }
                 if Desk.ctx-wine: MenuItem {
                     text: Desk.t("ctx.wine_tools");
@@ -5086,7 +5103,7 @@ export component DesktopView inherits Rectangle {
                     height: parent.height - 32px;
                     content-height: lt.preferred-height;
                     lt := Text {
-                        width: lf.width;
+                        width: lf.width - 8px;
                         height: self.preferred-height;
                         text: Desk.log-text;
                         color: Theme.text;
@@ -5114,6 +5131,115 @@ export component DesktopView inherits Rectangle {
                     icon: @image-url("icons/copy.svg");
                     text: Desk.t("log.copy");
                     clicked => { Desk.modal-action("log-copy"); }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ jurnalul de instalare
+    if Desk.shown-modal == "instlog": ModalShell {
+        box-w: 1024px;
+        box-h: min(root.height * 0.88, il.preferred-height);
+        close => { Desk.modal-action("inst-hide"); }
+        il := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            ModalHeader {
+                title: Desk.t("inst.title");
+                sub: Desk.inst-title;
+                title-size: 18 * Theme.fpx;
+                line: false;
+                icon: @image-url("icons/scroll-text.svg");
+                close => { Desk.modal-action("inst-hide"); }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                // starea: rulează (punct care pulsează), terminat, eșuat, oprit
+                Rectangle {
+                    width: ist.preferred-width + 34px;
+                    height: 26px;
+                    border-radius: 13px;
+                    property <color> c: Desk.inst-state == 0 ? Theme.accent : Desk.inst-state == 1 ? #34d399 : Desk.inst-state == 2 ? #f87171 : #fbbf24;
+                    background: c.with-alpha(0.14);
+                    border-width: 1px;
+                    border-color: c.with-alpha(0.4);
+                    dot := Rectangle {
+                        x: 11px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: parent.c;
+                        opacity: Desk.inst-state == 0 ? (Math.mod(animation-tick() / 1ms, 1200) < 600 ? 1 : 0.35) : 1;
+                    }
+                    ist := Text { x: 26px; text: Desk.inst-status; color: parent.c; font-size: 12 * Theme.fpx; font-weight: 700; vertical-alignment: center; }
+                }
+                Text { text: Desk.inst-meta; color: Theme.text2.with-alpha(0.8); font-family: Theme.mono-font; font-size: 11 * Theme.fpx; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            }
+            Rectangle {
+                height: max(200px, min(root.height * 0.6, ilt.preferred-height + 32px));
+                border-radius: 12px;
+                background: Theme.bg.with-alpha(0.8);
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+                ilf := ScrollArea {
+                    x: 16px;
+                    y: 16px;
+                    width: parent.width - 32px;
+                    height: parent.height - 32px;
+                    content-height: ilt.preferred-height;
+                    // urmărește finalul jurnalului cât timp ești jos (ca un terminal)
+                    property <bool> follow: true;
+                    property <string> txt: Desk.inst-text;
+                    changed txt => {
+                        if (self.follow) { self.content-y = min(0px, self.height - ilt.preferred-height); }
+                    }
+                    changed content-y => { self.follow = self.content-y <= self.height - ilt.preferred-height + 24px; }
+                    ilt := Text {
+                        width: ilf.width - 8px;
+                        height: self.preferred-height;
+                        text: Desk.inst-text;
+                        color: Theme.text;
+                        font-family: Theme.mono-font;
+                        font-size: 11 * Theme.fpx;
+                        wrap: char-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: Desk.inst-has-run && Desk.inst-state == 0 ? Desk.t("inst.hide_note") : ""; color: Theme.text2.with-alpha(0.8); font-size: 11 * Theme.fpx; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                ModalButton {
+                    radius: 8px;
+                    pad-x: 12px;
+                    has-icon: true;
+                    icon: @image-url("icons/file-text.svg");
+                    text: Desk.t("log.open_file");
+                    clicked => { Desk.modal-action("inst-open"); }
+                }
+                ModalButton {
+                    radius: 8px;
+                    pad-x: 12px;
+                    has-icon: true;
+                    icon: @image-url("icons/copy.svg");
+                    text: Desk.t("log.copy");
+                    clicked => { Desk.modal-action("inst-copy"); }
+                }
+                if Desk.inst-has-run && Desk.inst-state == 0: ModalButton {
+                    kind: 2;
+                    radius: 8px;
+                    pad-x: 12px;
+                    has-icon: true;
+                    icon: @image-url("icons/square-fill.svg");
+                    text: Desk.t("inst.stop");
+                    clicked => { Desk.modal-action("inst-stop"); }
+                }
+                ModalButton {
+                    kind: 1;
+                    radius: 8px;
+                    pad-x: 16px;
+                    text: Desk.t(Desk.inst-has-run && Desk.inst-state == 0 ? "inst.hide" : "inst.close");
+                    clicked => { Desk.modal-action("inst-hide"); }
                 }
             }
         }
@@ -7710,6 +7836,12 @@ export component DesktopView inherits Rectangle {
                     spacing: 4px;
                     FieldLabel { text: Desk.t("modal.wiz.runner"); }
                     DSelect { options: Desk.wiz-runners; index <=> Desk.wiz-runner-index; }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    FieldLabel { text: Desk.t("modal.wiz.args"); }
+                    Field { text <=> Desk.wiz-args; placeholder: "-DXInstalled"; }
+                    Text { text: Desk.t("modal.wiz.args_hint"); color: Theme.text2; font-size: 11 * Theme.fpx; wrap: word-wrap; }
                 }
             }
             VerticalLayout {

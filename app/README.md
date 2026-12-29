@@ -69,14 +69,14 @@ only; `--version` prints the version.
 
 ## Installing and packages
 
-The version is the one in `Cargo.toml` (currently `2.4.2`), also shown in the top bar.
+The version is the one in `Cargo.toml` (currently `2.4.3`), also shown in the top bar.
 
 - **Locally, without a package**: `bash app/packaging/install-local.sh` (from the repository root)
   puts the binary in `~/.local/bin` and the menu entry and icons in `~/.local/share`. `--remove`
   deletes them.
 - **Arch / CachyOS**: `packaging/PKGBUILD` builds from the `native-v<version>` tag
   (`makepkg -si`). The package is called `nexusdeck`.
-- **GitHub release**: a `native-v2.4.2` tag starts `.github/workflows/release-native.yml`. It tests
+- **GitHub release**: a `native-v2.4.3` tag starts `.github/workflows/release-native.yml`. It tests
   `nexusdeck-core`; on Linux it builds the archive (binary, `.desktop`, icons) with the PKGBUILD
   (Arch container) and the AppImage (Ubuntu 22.04); on Windows, the Inno Setup installer
   (`packaging/windows/nexusdeck.iss`) and the portable `.zip`. Every file has its SHA-256 checksum
@@ -147,8 +147,14 @@ The version is the one in `Cargo.toml` (currently `2.4.2`), also shown in the to
   their card and "Update" in the Settings tab, with progress on the card.
 - **Sidebar sources**: Steam / Lutris rescan and add new games; Epic and GOG open the login window
   (login page, code / address, Authenticate and Sync); a connected GOG account resyncs the library.
-- **.exe installer** (Add Game → Install .exe Setup): name, file (Browse also fills in the name)
-  and runner; when it's done the game is added with the prefix it created, and a cover is fetched.
+- **.exe installer** (Add Game → Install .exe Setup): name, file (Browse also fills in the name),
+  runner and optional installer arguments (quotes group words, e.g. `-DXInstalled` for old EA games
+  that think DirectX is missing); when it's done the game is added with the prefix it created, and a
+  cover is fetched.
+- **Install log** (like Lutris): while the installer runs, a window shows everything it and Wine
+  write, following the end like a terminal, with Stop (stops everything in the prefix), Hide (the
+  install keeps going), Copy and Open file. It's kept in `~/.local/share/nexusdeck/logs/<game>.install.log`
+  and opens later from the game page (Files & Wine) or the right-click menu.
 - **Emulator Manager** (Management, "Setup" next to Emulation, Add Game → Scan ROM folders): the ROM
   folder, creating missing folders, emulators (Flatpak install, picking the executable manually),
   systems (chosen emulator, RetroArch cores, BIOS import) and scanning ROMs into the library (ROMs

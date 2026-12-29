@@ -68,41 +68,79 @@ pub fn spawn_and_reap(cmd: &mut Command) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Prefixul în care se instalează un joc nou: `<prefixe>/<titlu cu caractere sigure>`
+pub fn installer_prefix(game_title: &str, prefix_base: Option<&str>) -> PathBuf {
+    // Doar caractere sigure: un titlu ca ".." sau gol dădea ~/Games sau ~/Games/Prefixes
+    // (folderul comun al TUTUROR prefixelor) ca prefix al jocului.
+    let mut sanitized_title: String = game_title
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+        .collect();
+    sanitized_title = sanitized_title.trim_start_matches('.').to_string();
+    if sanitized_title.trim_matches('_').is_empty() {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        sanitized_title = format!("game_{}", ts);
+    }
+    prefix_base_dir(prefix_base).join(&sanitized_title)
+}
+
+/// Wine-ul cu care rulează instalatoarele: Proton nu se poate porni direct pe un .exe, așa că
+/// pentru el se folosește Wine-ul sistemului
+pub fn installer_runner(runner_path: &str) -> String {
+    if runner_path.is_empty() || runner_path.contains("Proton") || runner_path.contains("compatibilitytools") {
+        "/usr/bin/wine".to_string()
+    } else {
+        runner_path.to_string()
+    }
+}
+
+fn wineserver_for(runner: &str) -> PathBuf {
+    let candidate = Path::new(runner).parent().map(|p| p.join("wineserver"));
+    match candidate {
+        Some(c) if c.exists() => c,
+        _ => PathBuf::from("wineserver"),
+    }
+}
+
+/// Oprește tot ce rulează în prefix (instalatorul și procesele pornite de el)
+pub fn kill_prefix(runner_path: &str, prefix: &str) {
+    let runner = installer_runner(runner_path);
+    let _ = Command::new(wineserver_for(&runner)).arg("-k").env("WINEPREFIX", prefix).status();
+}
+
 pub async fn run_game_installer(
     installer_path: String,
     game_title: String,
     runner_path: String,
     prefix_base: Option<String>,
 ) -> Result<InstallResult, String> {
+    run_game_installer_logged(installer_path, game_title, runner_path, prefix_base, Vec::new(), None).await
+}
+
+/// Rulează instalatorul cu argumentele date (ex. `-DXInstalled`). Cu `log`, tot ce scriu
+/// instalatorul și Wine pe stdout / stderr ajunge în fișier, ca jurnalul de instalare din Lutris.
+pub async fn run_game_installer_logged(
+    installer_path: String,
+    game_title: String,
+    runner_path: String,
+    prefix_base: Option<String>,
+    args: Vec<String>,
+    log: Option<PathBuf>,
+) -> Result<InstallResult, String> {
     tokio::task::spawn_blocking(move || {
-        // Doar caractere sigure: un titlu ca ".." sau gol dădea ~/Games sau ~/Games/Prefixes
-        // (folderul comun al TUTUROR prefixelor) ca prefix al jocului.
-        let mut sanitized_title: String = game_title
-            .trim()
-            .chars()
-            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
-            .collect();
-        sanitized_title = sanitized_title.trim_start_matches('.').to_string();
-        if sanitized_title.trim_matches('_').is_empty() {
-            let ts = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            sanitized_title = format!("game_{}", ts);
-        }
-        let prefix_dir = prefix_base_dir(prefix_base.as_deref()).join(&sanitized_title);
+        use std::io::Write;
+        let prefix_dir = installer_prefix(&game_title, prefix_base.as_deref());
 
         if let Err(e) = fs::create_dir_all(&prefix_dir) {
             return Err(format!("Eroare la crearea directorului prefix: {}", e));
         }
 
         let prefix_str = prefix_dir.to_string_lossy().to_string();
-
-        let runner = if runner_path.is_empty() || runner_path.contains("Proton") || runner_path.contains("compatibilitytools") {
-            "/usr/bin/wine".to_string()
-        } else {
-            runner_path
-        };
+        let runner = installer_runner(&runner_path);
 
         let installer_file = PathBuf::from(&installer_path);
         let mut cmd = Command::new(&runner);
@@ -113,24 +151,58 @@ pub async fn run_game_installer(
         }
 
         cmd.arg(&installer_path);
+        cmd.args(&args);
 
-        let _ = cmd.status().map_err(|e| format!("Eroare la rularea installer-ului: {}", e))?;
+        // Jurnalul: antetul, apoi ieșirea procesului (stdout și stderr în același fișier)
+        let mut log_file = log.as_ref().and_then(|p| {
+            if let Some(dir) = p.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            fs::File::create(p).ok()
+        });
+        if let Some(f) = log_file.as_mut() {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let quoted: Vec<String> = std::iter::once(installer_path.clone())
+                .chain(args.iter().cloned())
+                .map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a })
+                .collect();
+            let _ = writeln!(f, "# NexusDeck · {}", game_title);
+            let _ = writeln!(f, "# {}", crate::launch_log::format_utc(now));
+            let _ = writeln!(f, "# Prefix: {}", prefix_str);
+            let _ = writeln!(f, "$ WINEPREFIX=\"{}\" {} {}\n", prefix_str, runner, quoted.join(" "));
+            let _ = f.flush();
+            if let (Ok(a), Ok(b)) = (f.try_clone(), f.try_clone()) {
+                cmd.stdout(std::process::Stdio::from(a)).stderr(std::process::Stdio::from(b));
+            }
+        }
+        cmd.stdin(std::process::Stdio::null());
 
-        let runner_path_buf = PathBuf::from(&runner);
-        let wineserver_bin = if let Some(parent) = runner_path_buf.parent() {
-            let candidate = parent.join("wineserver");
-            if candidate.exists() { candidate } else { PathBuf::from("wineserver") }
-        } else {
-            PathBuf::from("wineserver")
+        let status = match cmd.status() {
+            Ok(st) => st,
+            Err(e) => {
+                if let Some(f) = log_file.as_mut() {
+                    let _ = writeln!(f, "\n# Eroare la rularea installer-ului: {}", e);
+                }
+                return Err(format!("Eroare la rularea installer-ului: {}", e));
+            }
         };
 
-        let _ = Command::new(wineserver_bin)
+        let _ = Command::new(wineserver_for(&runner))
         .arg("-w")
         .env("WINEPREFIX", &prefix_str)
         .status();
 
         let drive_c = prefix_dir.join("drive_c");
         let detected = scan_for_game_exe(&drive_c);
+
+        if let Some(f) = log_file.as_mut() {
+            let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "-".into());
+            let _ = writeln!(f, "\n# exit {}", code);
+            match &detected {
+                Some(p) => { let _ = writeln!(f, "# exe: {}", p.display()); }
+                None => { let _ = writeln!(f, "# exe: -"); }
+            }
+        }
 
         match detected {
             Some(exe_path) => Ok(InstallResult {
